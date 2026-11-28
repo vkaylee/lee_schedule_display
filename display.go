@@ -300,8 +300,8 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			return
 		}
 		defer tx.Rollback()
-		var raw, language string
-		err = tx.QueryRow("SELECT display_config,language FROM devices WHERE public_id=? AND revoked=0", value).Scan(&raw, &language)
+		var raw, language, name string
+		err = tx.QueryRow("SELECT display_config,language,name FROM devices WHERE public_id=? AND revoked=0", value).Scan(&raw, &language, &name)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -335,8 +335,9 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 		json.NewEncoder(w).Encode(struct {
 			Config   displayConfig         `json:"config"`
 			Language string                `json:"language"`
+			Name     string                `json:"name"`
 			Now      int64                 `json:"now"`
 			Rooms    map[string]publicRoom `json:"rooms"`
-		}{c, language, now, rooms})
+		}{c, language, name, now, rooms})
 	})
 }

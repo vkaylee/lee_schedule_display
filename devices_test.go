@@ -236,7 +236,7 @@ func TestDeviceRoomPrivacyAndRevocation(t *testing.T) {
 		t.Fatal(gotName, gotPublicID, err)
 	}
 	w = request("GET", "/api/display/"+publicID, "", false, "")
-	if w.Code != 200 || strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "other room") || !strings.Contains(w.Body.String(), fmt.Sprintf(`"starts":%d`, now+100)) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"renamed"`) || strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "other room") || !strings.Contains(w.Body.String(), fmt.Sprintf(`"starts":%d`, now+100)) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if w = request("PUT", "/api/devices/1/language", `{"language":"en"}`, false, ""); w.Code != 401 {

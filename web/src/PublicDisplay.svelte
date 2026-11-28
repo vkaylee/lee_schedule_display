@@ -19,7 +19,7 @@
       const result = await response.json();
       const elapsed = performance.now() - start, wallElapsed = Date.now() - wall;
       if (current !== generation || document.hidden || elapsed < 0 || wallElapsed < 0 || Math.abs(elapsed - wallElapsed) > 1000) throw new Error();
-      data = result; config = result.config; language = ['en', 'zh-CN'].includes(result.language) ? result.language : 'vi'; document.documentElement.lang = language; syncClock = performance.now(); syncWall = Date.now(); serverNow = result.now; uncertainty = Math.max(elapsed, wallElapsed); error = ''; tick();
+      data = result; config = result.config; document.title = result.name || document.title; language = ['en', 'zh-CN'].includes(result.language) ? result.language : 'vi'; document.documentElement.lang = language; syncClock = performance.now(); syncWall = Date.now(); serverNow = result.now; uncertainty = Math.max(elapsed, wallElapsed); error = ''; tick();
     } catch { if (current === generation) { data = null; statuses = {}; scheduleNow = null; error = ['Không thể kết nối hoặc thiết bị không còn hoạt động.', 'Connection lost or device is no longer active.']; } }
     finally { syncing = false; if (current !== generation && !document.hidden) sync(); }
   }
