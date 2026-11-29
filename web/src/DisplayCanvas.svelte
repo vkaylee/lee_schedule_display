@@ -436,6 +436,7 @@
   .editing .block.is-selected .resize.sw::after { bottom: 2px; left: 2px; }
 
   .viewport.fixed:not(.editing) { overflow: hidden; }
+  .viewport.fixed:not(.editing) .canvas-size { margin-left: auto; }
   .canvas.fixed {
     box-sizing: border-box;
     min-height: 0;
