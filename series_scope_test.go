@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lee_schedule_display/recurrence"
 )
 
 func setupSeriesScopeTest(t *testing.T, loc *time.Location) (*sql.DB, http.Handler, string, string) {
@@ -478,6 +480,70 @@ func TestCancelFromThenEditSeriesAndUntilTruncation(t *testing.T) {
 	var untilRule string
 	if err := db.QueryRow("SELECT rule FROM booking_series WHERE id=2").Scan(&untilRule); err != nil || !strings.Contains(untilRule, "2028-05-02") {
 		t.Fatalf("expected Until truncated to 2028-05-02, got %s %v", untilRule, err)
+	}
+}
+
+func TestCancelFromWeeklyUnboundedSeries(t *testing.T) {
+	db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+	start := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+	cancelFrom := start
+	weeks := 0
+	for cancelFrom.Before(start.AddDate(0, 1, 0)) {
+		cancelFrom = cancelFrom.AddDate(0, 0, 7)
+		weeks++
+	}
+	created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{
+		"room_id": 1, "title": "Weekly", "organizer": "admin", "starts": start.Unix(),
+		"duration_seconds": 1800, "frequency": recurrence.Weekly, "interval": 1, "weekdays": []time.Weekday{start.Weekday()},
+	}, nil)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create series: %d %s", created.Code, created.Body.String())
+	}
+	canceled := doSeriesReq(t, h, "POST", "/api/series/1/cancel", token, csrf,
+		map[string]any{"scope": "from", "original_starts": cancelFrom.Unix()}, map[string]string{"If-Match": "1"})
+	if canceled.Code != http.StatusNoContent {
+		t.Fatalf("cancel from: %d %s", canceled.Code, canceled.Body.String())
+	}
+	if err := runConflictScan(db, cancelFrom); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query("SELECT starts,ends FROM series_occurrences WHERE series_id=1 AND canceled=0 ORDER BY starts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var starts, ends int64
+	for i := 0; i < weeks; i++ {
+		if !rows.Next() {
+			t.Fatalf("missing retained occurrence %d: %v", i, rows.Err())
+		}
+		if err := rows.Scan(&starts, &ends); err != nil {
+			t.Fatal(err)
+		}
+		if want := start.AddDate(0, 0, 7*i).Unix(); starts != want || ends != want+1800 {
+			t.Fatalf("occurrence %d: got %d–%d, want %d–%d", i, starts, ends, want, want+1800)
+		}
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatalf("unexpected occurrence after cancellation: %v", rows.Err())
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		start time.Time
+		want  int
+	}{
+		{cancelFrom.AddDate(0, 0, -7), http.StatusConflict},
+		{cancelFrom, http.StatusCreated},
+		{cancelFrom.AddDate(1, 0, 0), http.StatusCreated},
+	} {
+		booking := doSeriesReq(t, h, "POST", "/api/bookings", token, csrf, map[string]any{
+			"room_id": 1, "title": "Single", "organizer": "admin", "starts": tc.start.Unix(), "ends": tc.start.Unix() + 1800,
+		}, nil)
+		if booking.Code != tc.want {
+			t.Fatalf("booking at %s: got %d %s, want %d", tc.start, booking.Code, booking.Body.String(), tc.want)
+		}
 	}
 }
 
