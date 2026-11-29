@@ -1,6 +1,6 @@
 # Xử lý trùng lịch lặp
 
-Status: Approved — đang triển khai
+Status: Done
 
 ## Mục tiêu và quyết định UX
 
@@ -30,14 +30,14 @@ Khi worker phát hiện trùng về sau, cảnh báo tại chuỗi và buổi li
 
 ## Công việc
 
-- [ ] Chốt hợp đồng với code hiện có: rà API tạo/sửa/hủy, biểu diễn exception, quyền riêng tư, conflict alerts/worker và các client; xác định cách lưu buổi bỏ qua không bị materialize lại. Chốt trạng thái xung đột sau phát hiện, quy tắc ưu tiên hiển thị công khai và phục hồi; không tự đánh dấu buổi trùng là đã giữ phòng chắc chắn. Nếu cần migration, thiết kế tương thích DB cũ, kiểm thử nâng cấp, sao lưu và đường khôi phục không mất dữ liệu trước khi triển khai.
-- [ ] Viết test trước cho API xem trước và quyền: finite/unbounded, một/nhiều lịch trùng, lịch đơn/lặp/ngoại lệ, phân trang và che dữ liệu riêng tư. Bổ sung API xem trước không ghi dữ liệu, trả buổi gốc, các khoảng trùng được phép xem, phạm vi thực sự đã kiểm tra và trạng thái chưa kiểm tra/lỗi. Giữ định dạng lỗi cũ cho client cũ.
-- [ ] Viết test trước cho tạo chuỗi có lựa chọn ngoại lệ; mở rộng API tạo bằng trường tùy chọn cho bỏ qua hoặc đổi phòng/giờ theo `original_starts`. Kiểm tra đầu vào, quyền và xung đột của từng buổi thay thế; lưu rule, buổi và ngoại lệ nguyên tử. Từ chối quyết định lỗi thời hoặc trùng mới bằng `409` kèm thông tin được phép; kiểm thử đồng thời, rollback và retry không tạo bản sao.
-- [ ] Bảo vệ vòng đời ngoại lệ: test worker chạy lại, restart, sửa một buổi/cả chuỗi, hủy từ buổi, DST và các mốc xa. Worker không tạo lại buổi bị bỏ qua, không ghi đè thay đổi; nêu rõ hành vi khi quy tắc sửa khiến ngoại lệ cũ không còn khớp, tránh âm thầm mất dữ liệu.
-- [ ] Hoàn thiện cảnh báo phát hiện muộn dựa trên cơ chế hiện có: test tạo/cập nhật/giải quyết cảnh báo lặp lại, quyền xem và chỉnh sửa, đổi giờ/phòng hoặc hủy một buổi, cùng trạng thái worker lỗi/phục hồi. Không tự hủy lịch; không rò dữ liệu lịch riêng tư. Kiểm tra màn hình công khai không khẳng định phòng rảnh/đã đặt chắc chắn khi dữ liệu không đáng tin.
-- [ ] Xây luồng tạo trong UI theo component sẵn có: giữ nguyên dữ liệu form, danh sách theo ngày với chi tiết lịch trùng, xử lý từng buổi hoặc bỏ qua tất cả có xác nhận; kiểm tra giờ/phòng thay thế và tóm tắt trước khi tạo. Khi `409` hoặc mất mạng, giữ lựa chọn hợp lệ, yêu cầu kiểm tra lại; chỉ báo thành công sau commit. Hỗ trợ bàn phím, focus dialog, screen reader, mobile và bản dịch mọi locale dự án.
-- [ ] Bổ sung trạng thái sau tạo: thể hiện buổi bỏ qua, cảnh báo chưa xử lý và màn hình xử lý riêng buổi; phân biệt đã giải quyết, chưa kiểm tra và lỗi. Nội dung và liên kết lịch đối chiếu tuân thủ quyền; không dựa vào màu sắc để biểu thị trạng thái.
-- [ ] Xác minh cuối: chạy `leedevkit test all --json`; chạy test tập trung và kiểm thử trình duyệt trên DB thử theo `docs/dev-accounts.md`: một/nhiều xung đột, lịch riêng tư, bỏ qua/đổi phòng/giờ, xác nhận lỗi thời, worker phát hiện muộn/lỗi/phục hồi, restart, mobile và bàn phím. Kiểm tra nâng cấp/khôi phục nếu có migration; báo rõ mọi kiểm tra không chạy được.
+- [x] Chốt hợp đồng với code hiện có: rà API tạo/sửa/hủy, biểu diễn exception, quyền riêng tư, conflict alerts/worker và các client; xác định cách lưu buổi bỏ qua không bị materialize lại. Chốt trạng thái xung đột sau phát hiện, quy tắc ưu tiên hiển thị công khai và phục hồi; không tự đánh dấu buổi trùng là đã giữ phòng chắc chắn. Nếu cần migration, thiết kế tương thích DB cũ, kiểm thử nâng cấp, sao lưu và đường khôi phục không mất dữ liệu trước khi triển khai.
+- [x] Viết test trước cho API xem trước và quyền: finite/unbounded, một/nhiều lịch trùng, lịch đơn/lặp/ngoại lệ, phân trang và che dữ liệu riêng tư. Bổ sung API xem trước không ghi dữ liệu, trả buổi gốc, các khoảng trùng được phép xem, phạm vi thực sự đã kiểm tra và trạng thái chưa kiểm tra/lỗi. Giữ định dạng lỗi cũ cho client cũ.
+- [x] Viết test trước cho tạo chuỗi có lựa chọn ngoại lệ; mở rộng API tạo bằng trường tùy chọn cho bỏ qua hoặc đổi phòng/giờ theo `original_starts`. Kiểm tra đầu vào, quyền và xung đột của từng buổi thay thế; lưu rule, buổi và ngoại lệ nguyên tử. Từ chối quyết định lỗi thời hoặc trùng mới bằng `409` kèm thông tin được phép; kiểm thử đồng thời, rollback và retry không tạo bản sao.
+- [x] Bảo vệ vòng đời ngoại lệ: test worker chạy lại, restart, sửa một buổi/cả chuỗi, hủy từ buổi, DST và các mốc xa. Worker không tạo lại buổi bị bỏ qua, không ghi đè thay đổi; nêu rõ hành vi khi quy tắc sửa khiến ngoại lệ cũ không còn khớp, tránh âm thầm mất dữ liệu.
+- [x] Hoàn thiện cảnh báo phát hiện muộn dựa trên cơ chế hiện có: test tạo/cập nhật/giải quyết cảnh báo lặp lại, quyền xem và chỉnh sửa, đổi giờ/phòng hoặc hủy một buổi, cùng trạng thái worker lỗi/phục hồi. Không tự hủy lịch; không rò dữ liệu lịch riêng tư. Kiểm tra màn hình công khai không khẳng định phòng rảnh/đã đặt chắc chắn khi dữ liệu không đáng tin.
+- [x] Xây luồng tạo trong UI theo component sẵn có: giữ nguyên dữ liệu form, danh sách theo ngày với chi tiết lịch trùng, xử lý từng buổi hoặc bỏ qua tất cả có xác nhận; kiểm tra giờ/phòng thay thế và tóm tắt trước khi tạo. Khi `409` hoặc mất mạng, giữ lựa chọn hợp lệ, yêu cầu kiểm tra lại; chỉ báo thành công sau commit. Hỗ trợ bàn phím, focus dialog, screen reader, mobile và bản dịch mọi locale dự án.
+- [x] Bổ sung trạng thái sau tạo: thể hiện buổi bỏ qua, cảnh báo chưa xử lý và màn hình xử lý riêng buổi; phân biệt đã giải quyết, chưa kiểm tra và lỗi. Nội dung và liên kết lịch đối chiếu tuân thủ quyền; không dựa vào màu sắc để biểu thị trạng thái.
+- [x] Xác minh cuối: chạy `leedevkit test all --json`; chạy test tập trung và kiểm thử trình duyệt trên DB thử theo `docs/dev-accounts.md`: một/nhiều xung đột, lịch riêng tư, bỏ qua/đổi phòng/giờ, xác nhận lỗi thời, worker phát hiện muộn/lỗi/phục hồi, restart, mobile và bàn phím. Kiểm tra nâng cấp/khôi phục nếu có migration; báo rõ mọi kiểm tra không chạy được.
 
 ## Hoàn tất khi
 

@@ -378,7 +378,7 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	}
 
 	rows, err := tx.Query(`SELECT original_starts,starts,ends,version,canceled,room_id,
-		(version>1 OR canceled=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))
+		(version>1 OR canceled=1 OR skipped=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))
 		FROM series_occurrences WHERE series_id=? ORDER BY original_starts`, id)
 	if err != nil {
 		return err
@@ -567,7 +567,7 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 
 	now := time.Now().Unix()
 	if inPlace {
-		if _, err = tx.Exec(`DELETE FROM series_occurrences WHERE series_id=? AND NOT (version>1 OR canceled=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))`, id); err != nil {
+		if _, err = tx.Exec(`DELETE FROM series_occurrences WHERE series_id=? AND NOT (version>1 OR canceled=1 OR skipped=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))`, id); err != nil {
 			return err
 		}
 		for i := 0; i < len(occurrences); {
@@ -636,7 +636,7 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`UPDATE series_occurrences SET series_id=? WHERE series_id=? AND original_starts>=? AND (version>1 OR canceled=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))`, newID, id, splitOrig); err != nil {
+	if _, err = tx.Exec(`UPDATE series_occurrences SET series_id=? WHERE series_id=? AND original_starts>=? AND (version>1 OR canceled=1 OR skipped=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))`, newID, id, splitOrig); err != nil {
 		return err
 	}
 	if _, err = tx.Exec("UPDATE occurrence_audit SET series_id=? WHERE series_id=? AND original_starts>=?", newID, id, splitOrig); err != nil {

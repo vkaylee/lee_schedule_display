@@ -74,9 +74,27 @@ func loadPublicRoom(tx *sql.Tx, roomID, now int64) publicRoom {
 	if rows.Close() != nil {
 		return unavailable
 	}
+	var maxEnd int64
+	for i, e := range result.Entries {
+		if i > 0 && e.Starts < maxEnd {
+			conflictAt := e.Starts
+			if conflictAt < now {
+				conflictAt = now
+			}
+			if result.ValidUntil == nil || conflictAt < *result.ValidUntil {
+				result.ValidUntil = &conflictAt
+			}
+			break
+		}
+		if e.Ends > maxEnd {
+			maxEnd = e.Ends
+		}
+	}
 	if len(result.Entries) > 100 {
 		cutoff := result.Entries[100].Starts
-		result.ValidUntil = &cutoff
+		if result.ValidUntil == nil || cutoff < *result.ValidUntil {
+			result.ValidUntil = &cutoff
+		}
 		result.Entries = result.Entries[:100]
 	}
 	coverage, err := trustedDisplayCoverage(tx, roomID, now)

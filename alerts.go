@@ -272,26 +272,62 @@ func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 		if _, _, _, ok := session(w, r); !ok {
 			return
 		}
-		rows, err := db.Query(`SELECT id,series_a,original_a,series_b,original_b,acknowledged FROM conflict_alerts WHERE active=1 ORDER BY id`)
+		rows, err := db.Query(`SELECT ca.id,ca.series_a,ca.original_a,ca.series_b,ca.original_b,ca.acknowledged,
+			COALESCE(oa.room_id,sa.room_id),r.name,
+			oa.starts,oa.ends,COALESCE(oa.title,sa.title),COALESCE(oa.organizer,sa.organizer),COALESCE(oa.private,sa.private),oa.version,
+			ob.starts,ob.ends,COALESCE(ob.title,sb.title),COALESCE(ob.organizer,sb.organizer),COALESCE(ob.private,sb.private),ob.version
+			FROM conflict_alerts ca
+			JOIN booking_series sa ON sa.id=ca.series_a
+			JOIN series_occurrences oa ON oa.series_id=ca.series_a AND oa.original_starts=ca.original_a
+			JOIN booking_series sb ON sb.id=ca.series_b
+			JOIN series_occurrences ob ON ob.series_id=ca.series_b AND ob.original_starts=ca.original_b
+			JOIN rooms r ON r.id=COALESCE(oa.room_id,sa.room_id)
+			WHERE ca.active=1 AND sa.canceled=0 AND oa.canceled=0 AND sb.canceled=0 AND ob.canceled=0
+			AND COALESCE(oa.room_id,sa.room_id)=COALESCE(ob.room_id,sb.room_id)
+			AND oa.starts<ob.ends AND oa.ends>ob.starts
+			ORDER BY ca.id`)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		defer rows.Close()
 		type alert struct {
-			ID           int64 `json:"id"`
-			SeriesA      int64 `json:"series_a"`
-			OriginalA    int64 `json:"original_a"`
-			SeriesB      int64 `json:"series_b"`
-			OriginalB    int64 `json:"original_b"`
-			Acknowledged bool  `json:"acknowledged"`
+			ID           int64  `json:"id"`
+			RoomID       int64  `json:"room_id"`
+			RoomName     string `json:"room_name"`
+			SeriesA      int64  `json:"series_a"`
+			OriginalA    int64  `json:"original_a"`
+			StartsA      int64  `json:"starts_a"`
+			EndsA        int64  `json:"ends_a"`
+			TitleA       string `json:"title_a,omitempty"`
+			OrganizerA   string `json:"organizer_a,omitempty"`
+			PrivateA     bool   `json:"private_a"`
+			VersionA     int64  `json:"version_a"`
+			SeriesB      int64  `json:"series_b"`
+			OriginalB    int64  `json:"original_b"`
+			StartsB      int64  `json:"starts_b"`
+			EndsB        int64  `json:"ends_b"`
+			TitleB       string `json:"title_b,omitempty"`
+			OrganizerB   string `json:"organizer_b,omitempty"`
+			PrivateB     bool   `json:"private_b"`
+			VersionB     int64  `json:"version_b"`
+			Acknowledged bool   `json:"acknowledged"`
 		}
 		items := []alert{}
 		for rows.Next() {
 			var a alert
-			if rows.Scan(&a.ID, &a.SeriesA, &a.OriginalA, &a.SeriesB, &a.OriginalB, &a.Acknowledged) != nil {
+			if rows.Scan(&a.ID, &a.SeriesA, &a.OriginalA, &a.SeriesB, &a.OriginalB, &a.Acknowledged,
+				&a.RoomID, &a.RoomName,
+				&a.StartsA, &a.EndsA, &a.TitleA, &a.OrganizerA, &a.PrivateA, &a.VersionA,
+				&a.StartsB, &a.EndsB, &a.TitleB, &a.OrganizerB, &a.PrivateB, &a.VersionB) != nil {
 				http.Error(w, "internal error", 500)
 				return
+			}
+			if a.PrivateA {
+				a.TitleA, a.OrganizerA = "", ""
+			}
+			if a.PrivateB {
+				a.TitleB, a.OrganizerB = "", ""
 			}
 			items = append(items, a)
 		}

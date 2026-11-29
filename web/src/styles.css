@@ -594,7 +594,7 @@ button, a, select, input, textarea {
   font-weight: 600;
 }
 
-.workspace-content input:not([type='checkbox']):not([type='color']),
+.workspace-content input:not([type='checkbox']):not([type='radio']):not([type='color']),
 .workspace-content select,
 .workspace-content textarea {
   width: 100%;
@@ -609,13 +609,14 @@ button, a, select, input, textarea {
   transition: border-color var(--duration-fast) var(--ease-out);
 }
 
-.workspace-content input:not([type='checkbox']):not([type='color']):focus,
+.workspace-content input:not([type='checkbox']):not([type='radio']):not([type='color']):focus,
 .workspace-content select:focus,
 .workspace-content textarea:focus {
   border-color: var(--accent);
 }
 
-.workspace-content input[type='checkbox'] {
+.workspace-content input[type='checkbox'],
+.workspace-content input[type='radio'] {
   accent-color: var(--accent);
   width: 1.1rem;
   height: 1.1rem;

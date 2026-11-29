@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -18,139 +21,244 @@ var errSeriesConflict = errors.New("series conflict")
 var errSeriesInvalid = errors.New("invalid series")
 var errSeriesUnauthorized = errors.New("unauthorized")
 
-func storeSeries(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule) error {
-	if b.RoomID <= 0 || b.Title == "" || strings.TrimSpace(b.Title) != b.Title || len(b.Title) > 256 || b.Organizer == "" || strings.TrimSpace(b.Organizer) != b.Organizer || len(b.Organizer) > 128 {
-		return errSeriesInvalid
-	}
-	if rule.Start.Nanosecond() != 0 || rule.Duration%time.Second != 0 {
-		return errSeriesInvalid
-	}
-	if rule.Location == nil {
-		return errSeriesInvalid
-	}
-	anchor := time.Now().In(rule.Location).Truncate(time.Second)
-	if rule.Start.After(anchor) {
-		anchor = rule.Start.In(rule.Location)
-	}
-	horizon := anchor.AddDate(1, 0, 0)
-	unbounded := rule.Count == 0 && rule.Until.IsZero()
-	end := time.Date(2401, 1, 2, 0, 0, 0, 0, time.UTC).Add(recurrence.MaxDuration)
-	from := rule.Start
-	if unbounded {
-		if horizon.After(time.Date(2401, 1, 1, 0, 0, 0, 0, time.UTC)) {
-			return recurrence.ErrLimit
-		}
-		from = anchor
-		end = horizon
-	} else if err := recurrence.ValidateForStorage(rule); err != nil {
-		return err
-	}
-	occurrences, err := recurrence.Expand(rule, from, end)
+type seriesExceptionInput struct {
+	OriginalStarts int64  `json:"original_starts"`
+	Action         string `json:"action"`
+	RoomID         int64  `json:"room_id,omitempty"`
+	Starts         int64  `json:"starts,omitempty"`
+	Ends           int64  `json:"ends,omitempty"`
+}
+
+type seriesCreateOptions struct {
+	Exceptions     []seriesExceptionInput
+	IdempotencyKey string
+}
+
+func seriesCreatePayloadHash(b booking, encodedRule []byte, exceptions []seriesExceptionInput) ([]byte, error) {
+	sorted := make([]seriesExceptionInput, len(exceptions))
+	copy(sorted, exceptions)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].OriginalStarts < sorted[j].OriginalStarts })
+	canonical, err := json.Marshal(struct {
+		RoomID     int64                  `json:"room_id"`
+		Title      string                 `json:"title"`
+		Organizer  string                 `json:"organizer"`
+		Private    bool                   `json:"private"`
+		Rule       json.RawMessage        `json:"rule"`
+		Exceptions []seriesExceptionInput `json:"exceptions,omitempty"`
+	}{b.RoomID, b.Title, b.Organizer, b.Private, json.RawMessage(encodedRule), sorted})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(occurrences) == 0 {
-		return errSeriesInvalid
+	sum := sha256.Sum256(canonical)
+	return sum[:], nil
+}
+
+func storeSeries(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule) error {
+	_, _, err := storeSeriesWithOptions(db, token, csrf, b, rule, seriesCreateOptions{})
+	return err
+}
+
+func storeSeriesWithOptions(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule, opts seriesCreateOptions) (seriesPreviewResult, bool, error) {
+	if err := validateSeriesInputCore(b, rule); err != nil {
+		return seriesPreviewResult{}, false, err
 	}
-	for i := 1; i < len(occurrences); i++ {
-		if occurrences[i].Start.Before(occurrences[i-1].End) {
-			return errSeriesConflict
-		}
+	if len(opts.IdempotencyKey) > 128 || strings.TrimSpace(opts.IdempotencyKey) != opts.IdempotencyKey {
+		return seriesPreviewResult{}, false, errSeriesInvalid
+	}
+	w, err := expandSeriesWindow(rule)
+	if err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+	resolved, rooms, selfOverlap, err := resolveSeriesExceptions(b, w.occurrences, opts.Exceptions)
+	if err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+	if selfOverlap && len(opts.Exceptions) == 0 {
+		return seriesPreviewResult{}, false, errSeriesConflict
 	}
 	encoded, err := json.Marshal(struct {
 		Rule     recurrence.Rule `json:"rule"`
 		Location string          `json:"location"`
 	}{rule, rule.Location.String()})
 	if err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
+	payloadHash, err := seriesCreatePayloadHash(b, encoded, opts.Exceptions)
+	if err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+
 	tx, err := db.Begin()
 	if err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("CREATE TEMP TABLE pending_occurrences(starts INTEGER NOT NULL, ends INTEGER NOT NULL)"); err != nil {
-		return err
-	}
-	for i := 0; i < len(occurrences); {
-		var query strings.Builder
-		query.WriteString("INSERT INTO pending_occurrences VALUES ")
-		args := make([]any, 0, 400)
-		for n := 0; i < len(occurrences) && n < 200; n++ {
-			if n > 0 {
-				query.WriteByte(',')
-			}
-			query.WriteString("(?,?)")
-			args = append(args, occurrences[i].Start.Unix(), occurrences[i].End.Unix())
-			i++
-		}
-		if _, err = tx.Exec(query.String(), args...); err != nil {
-			return err
-		}
-	}
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
 	var actor int64
 	if err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor); errors.Is(err, sql.ErrNoRows) {
-		return errSeriesUnauthorized
+		return seriesPreviewResult{}, false, errSeriesUnauthorized
 	} else if err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
-	var active bool
-	if err = tx.QueryRow("SELECT active FROM rooms WHERE id=?", b.RoomID).Scan(&active); errors.Is(err, sql.ErrNoRows) || err == nil && !active {
-		return errSeriesInvalid
-	} else if err != nil {
-		return err
+	if opts.IdempotencyKey != "" {
+		var storedHash []byte
+		err = tx.QueryRow("SELECT payload_hash FROM series_creation_keys WHERE actor_id=? AND idempotency_key=?", actor, opts.IdempotencyKey).Scan(&storedHash)
+		if err == nil {
+			if !bytes.Equal(storedHash, payloadHash) {
+				return seriesPreviewResult{}, false, errSeriesConflict
+			}
+			return seriesPreviewResult{}, false, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return seriesPreviewResult{}, false, err
+		}
 	}
-	if err = materializeUnboundedRoomTx(tx, anchor, horizon, b.RoomID); err != nil {
-		return err
+	if err = validateActiveRoomsTx(tx, rooms); err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+	if err = materializeResolvedRoomsTx(tx, w, b.RoomID, resolved); err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+
+	if selfOverlap {
+		scanUnhealthy, scanErr := checkScanUnhealthyTx(tx, rooms)
+		if scanErr != nil {
+			return seriesPreviewResult{}, false, scanErr
+		}
+		preview, prevErr := buildPreviewResultTx(tx, b, w, resolved, scanUnhealthy)
+		if prevErr != nil {
+			return seriesPreviewResult{}, false, prevErr
+		}
+		return preview, true, errSeriesConflict
+	}
+
+	if _, err = tx.Exec("CREATE TEMP TABLE pending_occurrences(room_id INTEGER NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL, is_exc INTEGER NOT NULL)"); err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+	activeEntries := make([]resolvedSeriesOccurrence, 0, len(resolved))
+	for _, r := range resolved {
+		if r.action != "skip" {
+			activeEntries = append(activeEntries, r)
+		}
+	}
+	for i := 0; i < len(activeEntries); {
+		var query strings.Builder
+		query.WriteString("INSERT INTO pending_occurrences VALUES ")
+		args := make([]any, 0, 800)
+		for n := 0; i < len(activeEntries) && n < 200; n++ {
+			if n > 0 {
+				query.WriteByte(',')
+			}
+			query.WriteString("(?,?,?,?)")
+			isExc := 0
+			if activeEntries[i].action == "override" {
+				isExc = 1
+			}
+			args = append(args, activeEntries[i].roomID, activeEntries[i].starts, activeEntries[i].ends, isExc)
+			i++
+		}
+		if _, err = tx.Exec(query.String(), args...); err != nil {
+			return seriesPreviewResult{}, false, err
+		}
 	}
 	var conflict bool
-	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pending_occurrences p JOIN bookings b ON b.room_id=? AND b.canceled=0 AND b.starts<p.ends AND b.ends>p.starts UNION ALL SELECT 1 FROM pending_occurrences p JOIN booking_series s ON s.canceled=0 JOIN series_occurrences o ON o.series_id=s.id AND COALESCE(o.room_id,s.room_id)=? AND o.canceled=0 AND o.starts<p.ends AND o.ends>p.starts WHERE o.version>1 OR (p.starts<? AND p.ends>? AND o.starts<? AND o.ends>?) OR (p.starts<s.checked_through AND o.starts<s.checked_through))`, b.RoomID, b.RoomID, horizon.Unix(), anchor.Unix(), horizon.Unix(), anchor.Unix()).Scan(&conflict)
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pending_occurrences p JOIN bookings b ON b.room_id=p.room_id AND b.canceled=0 AND b.starts<p.ends AND b.ends>p.starts UNION ALL SELECT 1 FROM pending_occurrences p JOIN booking_series s ON s.canceled=0 JOIN series_occurrences o ON o.series_id=s.id AND COALESCE(o.room_id,s.room_id)=p.room_id AND o.canceled=0 AND o.starts<p.ends AND o.ends>p.starts WHERE p.is_exc=1 OR o.version>1 OR (p.starts<? AND p.ends>? AND o.starts<? AND o.ends>?) OR (p.starts<s.checked_through AND o.starts<s.checked_through))`, w.horizon.Unix(), w.anchor.Unix(), w.horizon.Unix(), w.anchor.Unix()).Scan(&conflict)
 	if err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
 	if conflict {
-		return errSeriesConflict
+		if len(opts.Exceptions) > 0 {
+			scanUnhealthy, scanErr := checkScanUnhealthyTx(tx, rooms)
+			if scanErr != nil {
+				return seriesPreviewResult{}, false, scanErr
+			}
+			preview, prevErr := buildPreviewResultTx(tx, b, w, resolved, scanUnhealthy)
+			if prevErr != nil {
+				return seriesPreviewResult{}, false, prevErr
+			}
+			return preview, true, errSeriesConflict
+		}
+		return seriesPreviewResult{}, false, errSeriesConflict
 	}
-	result, err := tx.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(?,?,?,?,?,?,?)", b.RoomID, b.Title, b.Organizer, b.Private, string(encoded), actor, horizon.Unix())
+	if _, err = tx.Exec("DROP TABLE pending_occurrences"); err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+
+	result, err := tx.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(?,?,?,?,?,?,?)", b.RoomID, b.Title, b.Organizer, b.Private, string(encoded), actor, w.horizon.Unix())
 	if err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
-		return err
+		return seriesPreviewResult{}, false, err
 	}
-	if _, err = tx.Exec("INSERT INTO series_occurrences(series_id,original_starts,starts,ends) SELECT ?,starts,starts,ends FROM pending_occurrences", id); err != nil {
-		return err
-	}
-	if unbounded {
-		if _, err = tx.Exec("INSERT INTO materialization_coverage(series_id,starts,ends) VALUES(?,?,?)", id, anchor.Unix(), horizon.Unix()); err != nil {
-			return err
+	for i := 0; i < len(resolved); {
+		var query strings.Builder
+		query.WriteString("INSERT INTO series_occurrences(series_id,original_starts,starts,ends,canceled,skipped,room_id) VALUES ")
+		args := make([]any, 0, 700)
+		for n := 0; i < len(resolved) && n < 100; n++ {
+			if n > 0 {
+				query.WriteByte(',')
+			}
+			query.WriteString("(?,?,?,?,?,?,?)")
+			r := resolved[i]
+			canceled, skipped := 0, 0
+			var roomArg any
+			if r.action == "skip" {
+				canceled, skipped = 1, 1
+			} else if r.action == "override" {
+				roomArg = r.roomID
+			}
+			args = append(args, id, r.originalStarts, r.starts, r.ends, canceled, skipped, roomArg)
+			i++
+		}
+		if _, err = tx.Exec(query.String(), args...); err != nil {
+			return seriesPreviewResult{}, false, err
 		}
 	}
-	if _, err = tx.Exec("DROP TABLE pending_occurrences"); err != nil {
-		return err
+	nowUnix := time.Now().Unix()
+	for _, r := range resolved {
+		if r.action == "skip" || r.action == "override" {
+			if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) VALUES(?,?,?,?,?)", actor, id, r.originalStarts, r.action, nowUnix); err != nil {
+				return seriesPreviewResult{}, false, err
+			}
+		}
 	}
-	return tx.Commit()
+	if w.unbounded {
+		if _, err = tx.Exec("INSERT INTO materialization_coverage(series_id,starts,ends) VALUES(?,?,?)", id, w.anchor.Unix(), w.horizon.Unix()); err != nil {
+			return seriesPreviewResult{}, false, err
+		}
+	}
+	if opts.IdempotencyKey != "" {
+		if _, err = tx.Exec("INSERT INTO series_creation_keys(actor_id,idempotency_key,payload_hash,series_id,created_at) VALUES(?,?,?,?,?)", actor, opts.IdempotencyKey, payloadHash, id, nowUnix); err != nil {
+			return seriesPreviewResult{}, false, err
+		}
+	}
+	if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'create',?)", actor, id, nowUnix); err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+	return seriesPreviewResult{}, false, tx.Commit()
 }
 
 type seriesInput struct {
-	RoomID     int64                `json:"room_id"`
-	Title      string               `json:"title"`
-	Organizer  string               `json:"organizer"`
-	Private    bool                 `json:"private"`
-	Starts     int64                `json:"starts"`
-	Duration   int64                `json:"duration_seconds"`
-	Frequency  recurrence.Frequency `json:"frequency"`
-	Interval   int                  `json:"interval"`
-	Weekdays   []time.Weekday       `json:"weekdays"`
-	MonthDay   int                  `json:"month_day"`
-	Nth        int                  `json:"nth"`
-	NthWeekday time.Weekday         `json:"nth_weekday"`
-	Until      string               `json:"until"`
-	Count      int                  `json:"count"`
+	RoomID         int64                  `json:"room_id"`
+	Title          string                 `json:"title"`
+	Organizer      string                 `json:"organizer"`
+	Private        bool                   `json:"private"`
+	Starts         int64                  `json:"starts"`
+	Duration       int64                  `json:"duration_seconds"`
+	Frequency      recurrence.Frequency   `json:"frequency"`
+	Interval       int                    `json:"interval"`
+	Weekdays       []time.Weekday         `json:"weekdays"`
+	MonthDay       int                    `json:"month_day"`
+	Nth            int                    `json:"nth"`
+	NthWeekday     time.Weekday           `json:"nth_weekday"`
+	Until          string                 `json:"until"`
+	Count          int                    `json:"count"`
+	Exceptions     []seriesExceptionInput `json:"exceptions"`
+	IdempotencyKey string                 `json:"idempotency_key"`
 }
 
 func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
@@ -159,7 +267,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 		if _, _, _, ok := session(w, r); !ok {
 			return
 		}
-		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,o.starts,o.ends,o.original_starts,o.version,o.canceled,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private) FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
+		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private) FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -171,6 +279,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			Original  int64  `json:"original_starts"`
 			Version   int64  `json:"version"`
 			Canceled  bool   `json:"canceled"`
+			Skipped   bool   `json:"skipped"`
 			RoomID    int64  `json:"room_id"`
 			Title     string `json:"title"`
 			Organizer string `json:"organizer"`
@@ -193,7 +302,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			var x item
 			var raw string
 			var o occurrence
-			if rows.Scan(&x.ID, &x.RoomID, &x.Title, &x.Organizer, &x.Private, &raw, &x.CheckedThrough, &x.Version, &x.Canceled, &o.Starts, &o.Ends, &o.Original, &o.Version, &o.Canceled, &o.RoomID, &o.Title, &o.Organizer, &o.Private) != nil || !json.Valid([]byte(raw)) {
+			if rows.Scan(&x.ID, &x.RoomID, &x.Title, &x.Organizer, &x.Private, &raw, &x.CheckedThrough, &x.Version, &x.Canceled, &o.Starts, &o.Ends, &o.Original, &o.Version, &o.Canceled, &o.Skipped, &o.RoomID, &o.Title, &o.Organizer, &o.Private) != nil || !json.Valid([]byte(raw)) {
 				http.Error(w, "internal error", 500)
 				return
 			}
@@ -277,7 +386,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			return
 		}
 		var x seriesInput
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&x) != nil || decoder.Decode(&struct{}{}) != io.EOF || x.Starts < 0 || x.Starts > 253402300799 || x.Duration <= 0 || x.Duration > int64(recurrence.MaxDuration/time.Second) {
 			http.Error(w, "invalid request", 400)
@@ -292,13 +401,26 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 				return
 			}
 		}
-		err := storeSeries(db, token, csrf, booking{RoomID: x.RoomID, Title: x.Title, Organizer: x.Organizer, Private: x.Private}, rule)
+		preview, hasPreview, err := storeSeriesWithOptions(db, token, csrf, booking{RoomID: x.RoomID, Title: x.Title, Organizer: x.Organizer, Private: x.Private}, rule, seriesCreateOptions{
+			Exceptions:     x.Exceptions,
+			IdempotencyKey: x.IdempotencyKey,
+		})
 		switch {
 		case err == nil:
 			w.WriteHeader(201)
 		case errors.Is(err, errSeriesUnauthorized):
 			http.Error(w, "unauthorized", 401)
 		case errors.Is(err, errSeriesConflict):
+			if hasPreview {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(struct {
+					Error   string              `json:"error"`
+					Preview seriesPreviewResult `json:"preview"`
+				}{"conflict", preview})
+				return
+			}
 			http.Error(w, "conflict", 409)
 		case errors.Is(err, errSeriesInvalid), errors.Is(err, recurrence.ErrInvalid), errors.Is(err, recurrence.ErrLimit), errors.Is(err, recurrence.ErrUnbounded), errors.Is(err, recurrence.ErrLocalTime):
 			http.Error(w, "invalid recurrence or ambiguous/nonexistent local time", 400)
