@@ -266,6 +266,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 	mux.HandleFunc("POST /api/series/{id}/occurrences/{original}", mutate(false))
 	mux.HandleFunc("POST /api/series/{id}/occurrences/{original}/cancel", mutate(true))
 	registerSeriesScopeHandlers(mux, db, post, session, zone)
+	registerSeriesPreview(mux, db, post, session, zone)
 	mux.HandleFunc("POST /api/series", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
 		if !ok {
