@@ -45,6 +45,12 @@ Mã thiết bị là bearer token riêng theo phòng, chỉ cấp một lần v�
 - Request bị từ chối vẫn tiêu thụ tài nguyên; giữ giới hạn hiện có và kiểm thử giới hạn preview. Sao lưu trước migration, kiểm tra toàn vẹn và diễn tập khôi phục; cân nhắc mất dữ liệu sau thời điểm backup khi rollback.
 - Rủi ro còn lại: rò URL màn hình, XSS cùng origin, cấu hình phòng công khai nhầm, quyền quá rộng và quyền truy cập DB/backup. Chủ hệ thống cần chỉ định người chịu trách nhiệm, rà soát khi đổi luồng dữ liệu/quyền và tổ chức review bảo mật độc lập trước phát hành. Các kiểm soát RBAC nêu trên chưa được triển khai hoặc xác minh.
 
+## SSE thông báo thay đổi lịch (đang triển khai)
+
+- Tài sản: quyền truy cập phiên, trạng thái thiết bị và thời điểm thay đổi lịch. Stream quản lý dùng cookie phiên và quyền đọc lịch; stream màn hình dựa trên ID thiết bị công khai hiện có. Mỗi thông báo chỉ là tín hiệu vô danh, không chứa nội dung lịch hoặc ID phòng; thời điểm phát vẫn có thể tiết lộ có hoạt động.
+- Kẻ tấn công có thể mở nhiều kết nối, đọc stream sau khi bị thu hồi quyền, hoặc lợi dụng proxy đệm/giữ kết nối. Giới hạn số stream và thời gian ghi, kiểm tra quyền và trạng thái thiết bị trong suốt kết nối, dùng heartbeat và kiểm thử proxy; snapshot vẫn được API hiện tại kiểm soát quyền. Tín hiệu mất khi kết nối gián đoạn được bù bằng tải lại và polling.
+- Rủi ro còn lại: ID màn hình công khai không phải bí mật an toàn; stream một process không đồng bộ tức thời giữa các instance; giới hạn nội bộ không thay thế giới hạn tổng ở proxy. Chủ hệ thống cần kiểm thử cấu hình mạng/proxy thực tế và rà soát trước phát hành.
+
 ## Rủi ro còn lại và vận hành
 
 Mạng nội bộ không thay thế TLS. Trước vận hành, chủ hệ thống phải chỉ định cách cấp chứng chỉ tin cậy, bảo vệ máy chủ và backup, quy trình khôi phục quyền quản trị, xử lý các rủi ro hạn mức nêu trên và kiểm thử proxy trên hạ tầng thực. Rà soát lại mô hình khi thêm API quản trị, thiết bị kiosk, proxy hoặc tích hợp ngoài.

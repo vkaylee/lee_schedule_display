@@ -77,5 +77,9 @@ func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b 
 	if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) VALUES(?,?,?,?,?)", actor, series, original, action, time.Now().Unix()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	publishScheduleChange(db)
+	return nil
 }

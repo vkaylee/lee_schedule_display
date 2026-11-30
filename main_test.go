@@ -35,6 +35,7 @@ func TestHandler(t *testing.T) {
 		{http.MethodHead, "/api/health", http.StatusOK},
 		{http.MethodPost, "/api/health", http.StatusNotFound},
 		{http.MethodGet, "/api/missing/nested", http.StatusNotFound},
+		{http.MethodGet, "/api/session/events", http.StatusNotFound},
 		{http.MethodPost, "/schedule", http.StatusMethodNotAllowed},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {

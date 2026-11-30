@@ -145,6 +145,7 @@ func registerRoomHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 				http.Error(w, "internal error", 500)
 				return
 			}
+			publishScheduleChange(db)
 			if create {
 				w.WriteHeader(201)
 			} else {

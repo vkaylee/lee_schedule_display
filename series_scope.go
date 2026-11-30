@@ -268,7 +268,11 @@ func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in ser
 		if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'cancel_all',?)", actor, id, now); err != nil {
 			return err
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		publishScheduleChange(db)
+		return nil
 	}
 
 	var stored storedSeriesRule
@@ -308,7 +312,11 @@ func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in ser
 	if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'cancel_from',?)", actor, id, now); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	publishScheduleChange(db)
+	return nil
 }
 
 func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdateInput, rule recurrence.Rule) error {
@@ -618,7 +626,11 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 		if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'update_all',?)", actor, id, now); err != nil {
 			return err
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		publishScheduleChange(db)
+		return nil
 	}
 
 	var storedOld storedSeriesRule
@@ -692,5 +704,9 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'split_old',?),(?,?,'split_new',?)", actor, id, now, actor, newID, now); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	publishScheduleChange(db)
+	return nil
 }

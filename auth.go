@@ -1060,6 +1060,8 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 	registerAlertHandlers(mux, db, post, session)
 	registerDeviceHandlers(mux, db, post, session)
 	registerDisplayHandlers(mux, db, post, session)
+	mux.HandleFunc("GET /api/session/events", scheduleStream(db, session))
+	mux.HandleFunc("GET /api/display/{id}/events", scheduleStream(db, session))
 	return mux
 }
 

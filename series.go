@@ -244,7 +244,11 @@ func storeSeriesWithOptions(db *sql.DB, token, csrf string, b booking, rule recu
 	if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'create',?)", actor, id, nowUnix); err != nil {
 		return seriesPreviewResult{}, false, err
 	}
-	return seriesPreviewResult{}, false, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return seriesPreviewResult{}, false, err
+	}
+	publishScheduleChange(db)
+	return seriesPreviewResult{}, false, nil
 }
 
 type seriesInput struct {

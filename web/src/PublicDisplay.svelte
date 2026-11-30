@@ -2,17 +2,18 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { roomStatuses } from './kiosk-time.js';
+  import { coalescedReload } from './reload.js';
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { defaultDisplayLayout } from './display-layout.js';
   import { translate } from './i18n.js';
   let { id } = $props();
   let data = $state(null), config = $state({ organization:'', logo:'', blocks:defaultDisplayLayout }), zone = $state('UTC'), statuses = $state({}), clock = $state(new Date()), scheduleNow = $state(null), language = $state('vi'), error = $state('');
   const t = (vi, en) => translate(vi, en, language);
-  let syncClock = 0, syncWall = 0, serverNow = 0, uncertainty = 0, generation = 0, syncing = false;
+  let syncClock = 0, syncWall = 0, serverNow = 0, uncertainty = 0, generation = 0;
   function tick() { const elapsed = performance.now() - syncClock; const wall = Date.now() - syncWall; statuses = roomStatuses(data?.rooms, elapsed, wall, serverNow, uncertainty, 30000); scheduleNow = data && elapsed >= 0 && wall >= 0 && Math.abs(elapsed - wall) <= 1000 && Math.max(elapsed, wall) + uncertainty + 30000 < 900000 ? serverNow + elapsed / 1000 : null; if (scheduleNow !== null) clock = new Date(scheduleNow * 1000); }
-  async function sync() {
-    if (syncing || document.hidden) return;
-    syncing = true; const current = generation, start = performance.now(), wall = Date.now();
+  const sync = coalescedReload(async () => {
+    if (document.hidden) return;
+    const current = generation, start = performance.now(), wall = Date.now();
     try {
       const response = await fetch(`/api/display/${encodeURIComponent(id)}`, { cache:'no-store', signal:AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error();
@@ -21,15 +22,21 @@
       if (current !== generation || document.hidden || elapsed < 0 || wallElapsed < 0 || Math.abs(elapsed - wallElapsed) > 1000) throw new Error();
       data = result; config = result.config; document.title = result.name || document.title; language = ['en', 'zh-CN'].includes(result.language) ? result.language : 'vi'; document.documentElement.lang = language; syncClock = performance.now(); syncWall = Date.now(); serverNow = result.now; uncertainty = Math.max(elapsed, wallElapsed); error = ''; tick();
     } catch { if (current === generation) { data = null; statuses = {}; scheduleNow = null; error = ['Không thể kết nối hoặc thiết bị không còn hoạt động.', 'Connection lost or device is no longer active.']; } }
-    finally { syncing = false; if (current !== generation && !document.hidden) sync(); }
-  }
+  });
   onMount(() => {
     fetch('/api/timezone').then(r => r.ok ? r.json() : Promise.reject()).then(v => zone = v.timezone).catch(() => {});
-    sync(); const timer = setInterval(() => { tick(); sync(); }, 30000); const clockTimer = setInterval(tick, 1000);
-    const invalidate = () => { generation++; data = null; statuses = {}; scheduleNow = null; };
-    const visibility = () => { invalidate(); if (!document.hidden) sync(); };
-    window.addEventListener('offline', invalidate); window.addEventListener('pagehide', invalidate); window.addEventListener('pageshow', visibility); document.addEventListener('visibilitychange', visibility);
-    return () => { clearInterval(timer); clearInterval(clockTimer); window.removeEventListener('offline', invalidate); window.removeEventListener('pagehide', invalidate); window.removeEventListener('pageshow', visibility); document.removeEventListener('visibilitychange', visibility); };
+    let events;
+    const connect = () => {
+      if (events || document.hidden || !navigator.onLine) return;
+      events = new EventSource(`/api/display/${encodeURIComponent(id)}/events`);
+      events.addEventListener('open', sync);
+      events.addEventListener('schedule', sync);
+    };
+    const invalidate = () => { events?.close(); events = null; generation++; data = null; statuses = {}; scheduleNow = null; };
+    const visibility = () => { invalidate(); if (!document.hidden && navigator.onLine) { connect(); sync(); } };
+    connect(); sync(); const timer = setInterval(() => { tick(); sync(); }, 30000); const clockTimer = setInterval(tick, 1000);
+    window.addEventListener('offline', invalidate); window.addEventListener('online', visibility); window.addEventListener('pagehide', invalidate); window.addEventListener('pageshow', visibility); document.addEventListener('visibilitychange', visibility);
+    return () => { invalidate(); clearInterval(timer); clearInterval(clockTimer); window.removeEventListener('offline', invalidate); window.removeEventListener('online', visibility); window.removeEventListener('pagehide', invalidate); window.removeEventListener('pageshow', visibility); document.removeEventListener('visibilitychange', visibility); };
   });
 </script>
 <main class="public-display">

@@ -189,6 +189,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				http.Error(w, "internal error", 500)
 				return
 			}
+			publishScheduleChange(db)
 			if action == "create" {
 				w.WriteHeader(201)
 			} else {

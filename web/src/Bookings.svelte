@@ -1,5 +1,6 @@
 <script>
   import { apiFetch } from './api.js';
+  import { coalescedReload } from './reload.js';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -74,7 +75,7 @@
     }
   });
 
-  async function load() {
+  const load = coalescedReload(async () => {
     try {
       const [r, b, z, s, a, status] = await Promise.all([apiFetch('/api/rooms'), apiFetch('/api/bookings'), apiFetch('/api/timezone'), seriesEnabled ? apiFetch('/api/series') : Promise.resolve(null), apiFetch('/api/alerts'), apiFetch('/api/alerts/status')]);
       if (!r.ok || !b.ok || !z.ok || !a.ok || !status.ok || (s && !s.ok)) throw new Error();
@@ -82,7 +83,7 @@
       nowSec = Math.floor(Date.now() / 1000);
     } catch { scanStatus = null; error = ['Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.']; }
     finally { loading = false; }
-  }
+  });
   async function acknowledge(a) {
     busy = true;
     try { const response = await apiFetch(`/api/alerts/${a.id}/acknowledge`, {method:'POST',headers:{'X-CSRF-Token':csrf}}); if (!response.ok) throw new Error(); await load(); }
@@ -289,9 +290,25 @@
     syncFromHash();
     window.addEventListener('rooms-changed', load);
     window.addEventListener('hashchange', syncFromHash);
+    let events, lastStreamError = 0;
+    function connectEvents() {
+      events?.close();
+      events = new EventSource('/api/session/events');
+      events.addEventListener('open', load);
+      events.addEventListener('schedule', load);
+      events.addEventListener('error', () => {
+        if (Date.now() - lastStreamError < 60000) return;
+        lastStreamError = Date.now();
+        load();
+      });
+    }
+    document.addEventListener('session-csrf', connectEvents);
+    connectEvents();
     const loadTimer = setInterval(load, 60000);
     const clockTimer = setInterval(() => { nowSec = Math.floor(Date.now() / 1000); }, 15000);
     return () => {
+      events.close();
+      document.removeEventListener('session-csrf', connectEvents);
       clearInterval(loadTimer);
       clearInterval(clockTimer);
       window.removeEventListener('rooms-changed', load);

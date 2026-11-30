@@ -330,6 +330,7 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			http.Error(w, "internal error", 500)
 			return
 		}
+		publishScheduleChange(db)
 		w.WriteHeader(204)
 	}))
 	mux.HandleFunc("GET /api/display/{id}", func(w http.ResponseWriter, r *http.Request) {

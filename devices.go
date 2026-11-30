@@ -105,6 +105,7 @@ func cloneDevice(db *sql.DB, session sessionCheck) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
+		publishScheduleChange(db)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(clone)
@@ -243,6 +244,7 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 				http.Error(w, "internal error", 500)
 				return
 			}
+			publishScheduleChange(db)
 			if action == "create" {
 				w.WriteHeader(201)
 			} else {
@@ -317,6 +319,7 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			http.Error(w, "internal error", 500)
 			return
 		}
+		publishScheduleChange(db)
 		w.WriteHeader(204)
 	}))
 }
