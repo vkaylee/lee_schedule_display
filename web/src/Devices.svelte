@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import LanguageMenu from './LanguageMenu.svelte';
   import Modal from './Modal.svelte';
   import DisplayEditor from './DisplayEditor.svelte';
   let confirmDialog = $state();
@@ -70,15 +71,15 @@
     } catch { createError = renameTarget ? ['Không thể đổi tên thiết bị.', 'Could not rename device.'] : cloneSource ? ['Không thể nhân bản thiết bị. Kiểm tra thiết bị nguồn và thử lại.', 'Could not clone device. Check the source device and try again.'] : ['Không thể tạo thiết bị.', 'Could not create device.']; }
     finally { busy = false; }
   }
-  async function setLanguage(device, event) {
-    const select = event.currentTarget, language = select.value;
+  async function setLanguage(device, language) {
+    if (!language || language === device.language) return;
     busy = true; error = '';
     try {
       const response = await fetch(`/api/devices/${device.id}/language`, {method:'PUT', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify({language})});
       if (!response.ok) throw new Error();
       device.language = language;
       await load();
-    } catch { select.value = device.language; error = ['Không thể cập nhật ngôn ngữ thiết bị.', 'Could not update device language.']; }
+    } catch { error = ['Không thể cập nhật ngôn ngữ thiết bị.', 'Could not update device language.']; }
     finally { busy = false; }
   }
   async function revoke(device) {
@@ -168,14 +169,17 @@
                   {t('Nhân bản', 'Clone')}
                 </button>
 
-                <label class="inline-lang">
-                  <span>{t('Ngôn ngữ', 'Language')} <span class="sr-only">{device.name}</span></span>
-                  <select value={device.language} disabled={busy} onchange={(event) => setLanguage(device, event)}>
-                    <option value="vi">Tiếng Việt</option>
-                    <option value="en">English</option>
-                    <option value="zh-CN">简体中文</option>
-                  </select>
-                </label>
+                <div class="inline-lang">
+                  <span aria-hidden="true">{t('Ngôn ngữ', 'Language')}</span>
+                  <LanguageMenu
+                    id={`device-language-${device.id}`}
+                    value={device.language}
+                    label={`${t('Ngôn ngữ', 'Language')} ${device.name}`}
+                    surface="light"
+                    disabled={busy}
+                    onchange={(lang) => setLanguage(device, lang)}
+                  />
+                </div>
 
                 <a class="display-link" href={`/display/${device.public_id}`} target="_blank" rel="noopener noreferrer">
                   <span>{t('Mở màn hình', 'Open display')}</span>
@@ -249,15 +253,12 @@
   }
 
   .inline-lang {
-    display: inline-flex !important;
+    display: inline-flex;
     align-items: center;
     gap: 0.45rem;
     font-size: 0.85rem;
-  }
-
-  .inline-lang select {
-    width: auto !important;
-    min-width: 7.5rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
   }
 
   .display-link {

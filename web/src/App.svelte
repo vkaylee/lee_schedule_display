@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import LanguageMenu from './LanguageMenu.svelte';
   import Modal from './Modal.svelte';
   let confirmDialog;
   import Rooms from './Rooms.svelte';
@@ -242,9 +243,8 @@
     }
   }
 
-  async function changeLanguage(event) {
-    const select = event.currentTarget;
-    const language = select.value;
+  async function changeLanguage(language) {
+    if (!language || language === session.language) return;
     busy = true;
     error = '';
     try {
@@ -256,7 +256,6 @@
       if (!response.ok) throw new Error();
       session = { ...session, language };
     } catch {
-      select.value = session.language;
       error = ['Không thể lưu ngôn ngữ. Vui lòng thử lại.', 'Could not save language. Please try again.'];
     } finally { busy = false; }
   }
@@ -350,12 +349,13 @@
             <Icon name="user" />
             <span class="account-name">{session.username}</span>
           </span>
-          <label class="sr-only" for="account-language">{t('Ngôn ngữ', 'Language')}</label>
-          <select id="account-language" value={session.language} onchange={changeLanguage} disabled={busy} aria-label={t('Ngôn ngữ', 'Language')}>
-            <option value="vi">{t('Tiếng Việt', 'Vietnamese')}</option>
-            <option value="en">English</option>
-            <option value="zh-CN">{t('简体中文', 'Chinese (Simplified)')}</option>
-          </select>
+          <LanguageMenu
+            id="account-language"
+            value={session.language}
+            label={t('Ngôn ngữ', 'Language')}
+            disabled={busy}
+            onchange={changeLanguage}
+          />
           <button class="topbar-logout" type="button" onclick={logout} disabled={busy}>
             <Icon name="logout" />
             <span>{t('Đăng xuất', 'Log out')}</span>
@@ -651,23 +651,6 @@
     background: rgba(255, 255, 255, 0.1);
     color: var(--ink-on-header);
     font-weight: 600;
-  }
-
-  .account-bar select {
-    min-height: 2.35rem;
-    padding: 0.3rem 0.65rem;
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--ink-on-header);
-    font: inherit;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .account-bar select option {
-    background: var(--bg-surface);
-    color: var(--ink-primary);
   }
 
   .topbar-logout {
