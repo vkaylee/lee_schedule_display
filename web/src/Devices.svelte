@@ -1,4 +1,5 @@
 <script>
+  import { apiFetch } from './api.js';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -16,7 +17,7 @@
   async function load() {
     error = '';
     try {
-      const [d, r] = await Promise.all([fetch('/api/devices'), fetch('/api/rooms')]);
+      const [d, r] = await Promise.all([apiFetch('/api/devices'), apiFetch('/api/rooms')]);
       if (!d.ok || !r.ok) throw new Error();
       devices = await d.json(); rooms = await r.json();
     } catch { error = ['Không thể tải thiết bị.', 'Could not load devices.']; }
@@ -65,7 +66,7 @@
         return;
       }
       const url = renameTarget ? `/api/devices/${renameTarget.id}/name` : cloneSource ? `/api/devices/${cloneSource.id}/clone` : '/api/devices';
-      const response = await fetch(url, {method:renameTarget ? 'PUT' : 'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify({name:name.trim()})});
+      const response = await apiFetch(url, {method:renameTarget ? 'PUT' : 'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify({name:name.trim()})});
       if (!response.ok) throw new Error();
       createModalOpen = false; name = ''; await load();
     } catch { createError = renameTarget ? ['Không thể đổi tên thiết bị.', 'Could not rename device.'] : cloneSource ? ['Không thể nhân bản thiết bị. Kiểm tra thiết bị nguồn và thử lại.', 'Could not clone device. Check the source device and try again.'] : ['Không thể tạo thiết bị.', 'Could not create device.']; }
@@ -75,7 +76,7 @@
     if (!language || language === device.language) return;
     busy = true; error = '';
     try {
-      const response = await fetch(`/api/devices/${device.id}/language`, {method:'PUT', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify({language})});
+      const response = await apiFetch(`/api/devices/${device.id}/language`, {method:'PUT', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify({language})});
       if (!response.ok) throw new Error();
       device.language = language;
       await load();
@@ -86,7 +87,7 @@
     if (!await confirmDialog.ask(t(`Thu hồi thiết bị ${device.name}?`, `Revoke device ${device.name}?`))) return;
     busy = true; error = '';
     try {
-      const response = await fetch(`/api/devices/${device.id}/revoke`, {method:'POST',headers:{'X-CSRF-Token':csrf}});
+      const response = await apiFetch(`/api/devices/${device.id}/revoke`, {method:'POST',headers:{'X-CSRF-Token':csrf}});
       if (!response.ok) throw new Error();
       await load();
     } catch { error = ['Không thể thu hồi thiết bị.', 'Could not revoke device.']; }
@@ -95,7 +96,7 @@
   async function reactivate(device) {
     busy = true; error = '';
     try {
-      const response = await fetch(`/api/devices/${device.id}/reactivate`, {method:'POST',headers:{'X-CSRF-Token':csrf}});
+      const response = await apiFetch(`/api/devices/${device.id}/reactivate`, {method:'POST',headers:{'X-CSRF-Token':csrf}});
       if (!response.ok) throw new Error();
       await load();
     } catch { error = ['Không thể kích hoạt lại thiết bị.', 'Could not reactivate device.']; }

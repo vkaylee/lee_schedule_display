@@ -1,4 +1,5 @@
 <script>
+  import { apiFetch } from './api.js';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -25,7 +26,7 @@
     if (rooms.length === 0) loading = true;
     error = '';
     try {
-      const response = await fetch('/api/rooms', { cache: 'no-store' });
+      const response = await apiFetch('/api/rooms', { cache: 'no-store' });
       if (!response.ok) throw new Error();
       rooms = await response.json();
     } catch { error = ['Không thể tải danh sách phòng.', 'Could not load rooms.']; }
@@ -60,7 +61,7 @@
     if (editing && !active && !await confirmDialog.ask(t('Vô hiệu hóa phòng này? Dữ liệu lịch sẽ được giữ lại.', 'Disable this room? Booking data will be retained.'))) return;
     busy = true; modalError = ''; notice = '';
     try {
-      const response = await fetch(editing ? `/api/rooms/${editing}` : '/api/rooms', {
+      const response = await apiFetch(editing ? `/api/rooms/${editing}` : '/api/rooms', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify({ name: name.trim(), active, show_title: showTitle, show_organizer: showOrganizer }),
       });

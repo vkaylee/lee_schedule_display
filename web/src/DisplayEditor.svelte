@@ -1,4 +1,5 @@
 <script>
+  import { apiFetch } from './api.js';
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -172,7 +173,7 @@
     busy = true; setMessage('');
     try {
       const submitted = JSON.stringify(config);
-      const response = await fetch(`/api/devices/${device.id}/display`, { method:'POST', headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf }, body:submitted });
+      const response = await apiFetch(`/api/devices/${device.id}/display`, { method:'POST', headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf }, body:submitted });
       if (!response.ok) throw new Error();
       saved = submitted;
       if (JSON.stringify(config) === submitted) setMessage('Đã lưu bố cục.', 'Layout saved.', 'success');
@@ -181,7 +182,7 @@
   }
   async function close() { if (!config || (!resolutionPending && JSON.stringify(config) === saved) || await confirmDialog.ask(t('Bỏ các thay đổi chưa lưu?', 'Discard unsaved changes?'))) onclose(); }
   onMount(async () => {
-    try { const r = await fetch(`/api/devices/${device.id}/display`, { cache:'no-store' }); if (!r.ok) throw new Error(); config = await r.json(); width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config); }
+    try { const r = await apiFetch(`/api/devices/${device.id}/display`, { cache:'no-store' }); if (!r.ok) throw new Error(); config = await r.json(); width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config); }
     catch { setMessage('Không thể tải bố cục.', 'Could not load layout.'); }
   });
 </script>

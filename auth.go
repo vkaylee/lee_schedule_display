@@ -43,6 +43,7 @@ var ldapConfig = struct {
 	ldapSettings
 }{}
 var ldapWriteMu sync.Mutex
+var refreshMu sync.Mutex
 
 func currentLDAPSettings() ldapSettings {
 	ldapConfig.RLock()
@@ -187,6 +188,14 @@ func ldapAuthenticate(username, password string) (string, bool, error) {
 	return subject, true, nil
 }
 
+func sqliteDSN(path string) string {
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "_pragma=foreign_keys(1)"
+}
+
 //go:embed migrations/*.sql
 var embeddedMigrations embed.FS
 
@@ -267,7 +276,7 @@ func migrateContextWithFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 			return err
 		}
 	}
-	return verifyPostMigration(ctx, db)
+	return verifyPostMigration(ctx, db, target)
 }
 
 type dbMigrationState struct {
@@ -434,7 +443,7 @@ PRAGMA user_version=23`); err != nil {
 	return nil
 }
 
-func verifyPostMigration(ctx context.Context, db *sql.DB) error {
+func verifyPostMigration(ctx context.Context, db *sql.DB, version int64) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -449,6 +458,18 @@ func verifyPostMigration(ctx context.Context, db *sql.DB) error {
 
 	if err := verifyCompatibleSchema(ctx, tx); err != nil {
 		return err
+	}
+	if version >= 2 {
+		var hasTokenTables bool
+		if err := tx.QueryRowContext(ctx, `SELECT
+(SELECT COUNT(*) FROM pragma_table_info('refresh_sessions') WHERE name IN ('session_hash','refresh_hash','access_hash','csrf','refresh_expires'))=5 AND
+(SELECT COUNT(*) FROM pragma_table_info('token_lifetime_config') WHERE name IN ('id','access_minutes','refresh_hours'))=3 AND
+(SELECT COUNT(*) FROM token_lifetime_config WHERE id=1)=1`).Scan(&hasTokenTables); err != nil {
+			return err
+		}
+		if !hasTokenTables {
+			return errors.New("unsupported or incomplete token lifetime schema")
+		}
 	}
 	return verifyForeignKeys(ctx, tx)
 }
@@ -569,6 +590,51 @@ func randomToken() (string, error) {
 }
 func tokenHash(token string) []byte { h := sha256.Sum256([]byte(token)); return h[:] }
 
+type tokenLifetime struct {
+	AccessMinutes int `json:"access_minutes"`
+	RefreshHours  int `json:"refresh_hours"`
+}
+
+func loadTokenLifetime(db *sql.DB) (tokenLifetime, error) {
+	var lifetime tokenLifetime
+	err := db.QueryRow("SELECT access_minutes, refresh_hours FROM token_lifetime_config WHERE id=1").Scan(&lifetime.AccessMinutes, &lifetime.RefreshHours)
+	return lifetime, err
+}
+
+func isSQLiteBusy(err error) bool {
+	var coded interface{ Code() int }
+	if errors.As(err, &coded) {
+		code := coded.Code() & 0xff
+		if code == 5 || code == 6 {
+			return true
+		}
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "database is locked") || strings.Contains(message, "database is busy")
+}
+
+func validTokenLifetime(lifetime tokenLifetime) bool {
+	return lifetime.AccessMinutes >= 1 && lifetime.AccessMinutes <= 60 && lifetime.RefreshHours >= 1 && lifetime.RefreshHours <= 720 && time.Duration(lifetime.RefreshHours)*time.Hour > time.Duration(lifetime.AccessMinutes)*time.Minute
+}
+
+func setTokenCookie(w http.ResponseWriter, name, value string, secure, httpOnly bool, expires time.Time, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: httpOnly, Secure: secure, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: maxAge})
+}
+
+func cleanupExpiredSessions(ctx context.Context, db *sql.DB, now time.Time) error {
+	if _, err := db.ExecContext(ctx, "DELETE FROM refresh_sessions WHERE refresh_expires<=?", now.Unix()); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "DELETE FROM sessions WHERE expires<=? AND NOT EXISTS (SELECT 1 FROM refresh_sessions WHERE session_hash=sessions.token_hash AND refresh_expires>?)", now.Unix(), now.Unix())
+	return err
+}
+
+func clearTokenCookies(w http.ResponseWriter, secure bool) {
+	for _, name := range []string{"__Host-session", "__Host-refresh", "__Host-refresh-csrf", "dev-session", "dev-refresh", "dev-refresh-csrf"} {
+		http.SetCookie(w, &http.Cookie{Name: name, Path: "/", Secure: secure, HttpOnly: !strings.HasSuffix(name, "-csrf"), SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	}
+}
+
 type loginLimit struct {
 	mu       sync.Mutex
 	attempts map[string][]time.Time
@@ -600,9 +666,11 @@ func (l *loginLimit) allow(host string) bool {
 func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
 	limit := &loginLimit{attempts: make(map[string][]time.Time)}
 	cookieName := "__Host-session"
+	refreshCookieName := "__Host-refresh"
 	secureCookie := true
 	if u, err := url.Parse(origin); err == nil && u.Scheme == "http" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" {
 		cookieName = "dev-session"
+		refreshCookieName = "dev-refresh"
 		secureCookie = false
 	}
 	mux := http.NewServeMux()
@@ -742,8 +810,20 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			http.Error(w, "internal error", 500)
 			return
 		}
-		expires := time.Now().Add(sessionDuration)
-		result, err := db.Exec("INSERT INTO sessions (token_hash, user_id, csrf, expires) SELECT ?, id, ?, ? FROM users WHERE id = ? AND active = 1 AND password_hash = ? AND salt = ?", tokenHash(token), csrf, expires.Unix(), id, hash, salt)
+		lifetime, err := loadTokenLifetime(db)
+		if err != nil || !validTokenLifetime(lifetime) {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		refresh, err := randomToken()
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		now := time.Now()
+		accessExpires := now.Add(time.Duration(lifetime.AccessMinutes) * time.Minute)
+		refreshExpires := now.Add(time.Duration(lifetime.RefreshHours) * time.Hour)
+		result, err := db.Exec("INSERT INTO sessions (token_hash, user_id, csrf, expires) SELECT ?, id, ?, ? FROM users WHERE id = ? AND active = 1 AND password_hash = ? AND salt = ?", tokenHash(token), csrf, accessExpires.Unix(), id, hash, salt)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -752,7 +832,18 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			http.Error(w, "invalid credentials", 401)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: secureCookie, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: int(sessionDuration.Seconds())})
+		if _, err := db.Exec("INSERT INTO refresh_sessions(session_hash,refresh_hash,access_hash,csrf,refresh_expires) VALUES(?,?,?,?,?)", tokenHash(token), tokenHash(refresh), tokenHash(token), csrf, refreshExpires.Unix()); err != nil {
+			_, _ = db.Exec("DELETE FROM sessions WHERE token_hash=?", tokenHash(token))
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			http.Error(w, "internal error", 500)
+			return
+		}
+		setTokenCookie(w, cookieName, token, secureCookie, true, accessExpires, int(time.Until(accessExpires).Seconds()))
+		setTokenCookie(w, refreshCookieName, refresh, secureCookie, true, refreshExpires, int(time.Until(refreshExpires).Seconds()))
+		setTokenCookie(w, refreshCookieName+"-csrf", csrf, secureCookie, false, refreshExpires, int(time.Until(refreshExpires).Seconds()))
 		var language string
 		if err := db.QueryRow("SELECT language FROM users WHERE id = ?", id).Scan(&language); err != nil {
 			http.Error(w, "internal error", 500)
@@ -771,8 +862,8 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		c := cookies[0]
 		var username, csrf, subject string
 		var isAdmin bool
-		err := db.QueryRow("SELECT users.username, sessions.csrf, users.ldap_subject, users.is_admin FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires > ? AND users.active = 1", tokenHash(c.Value), time.Now().Unix()).Scan(&username, &csrf, &subject, &isAdmin)
-		if err == sql.ErrNoRows {
+		err := db.QueryRow("SELECT users.username, sessions.csrf, users.ldap_subject, users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(c.Value), tokenHash(c.Value), tokenHash(c.Value), time.Now().Unix()).Scan(&username, &csrf, &subject, &isAdmin)
+		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", 401)
 			return "", "", "", false
 		}
@@ -796,6 +887,162 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		}
 		return c.Value, username, csrf, true
 	}
+	mux.HandleFunc("POST /api/session/refresh", post(func(w http.ResponseWriter, r *http.Request) {
+		refreshMu.Lock()
+		defer refreshMu.Unlock()
+		cookies := r.CookiesNamed(refreshCookieName)
+		csrfCookies := r.CookiesNamed(refreshCookieName + "-csrf")
+		if len(csrfCookies) != 1 || len(csrfCookies[0].Value) != 43 || subtle.ConstantTimeCompare([]byte(csrfCookies[0].Value), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if len(cookies) != 1 || len(cookies[0].Value) != 43 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		refreshToken, err := randomToken()
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		accessToken, err := randomToken()
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		csrf, err := randomToken()
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		lifetime, err := loadTokenLifetime(db)
+		if err != nil || !validTokenLifetime(lifetime) {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		now := time.Now()
+		accessExpires := now.Add(time.Duration(lifetime.AccessMinutes) * time.Minute)
+		refreshExpires := now.Add(time.Duration(lifetime.RefreshHours) * time.Hour)
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		defer tx.Rollback()
+		var userID int64
+		var subject, currentCSRF string
+		err = tx.QueryRow("SELECT users.id, users.ldap_subject, refresh_sessions.csrf FROM sessions JOIN users ON users.id=sessions.user_id JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE refresh_sessions.refresh_hash=? AND refresh_sessions.refresh_expires>? AND users.active=1", tokenHash(cookies[0].Value), now.Unix()).Scan(&userID, &subject, &currentCSRF)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if err != nil {
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(currentCSRF), []byte(csrfCookies[0].Value)) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if subject != "" {
+			valid, statusErr := checkLDAPSubject(subject)
+			if !valid {
+				if statusErr == nil {
+					_, _ = tx.Exec("DELETE FROM sessions WHERE user_id=?", userID)
+					_ = tx.Commit()
+				}
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		result, err := tx.Exec("UPDATE sessions SET token_hash=?, csrf=?, expires=? WHERE token_hash=(SELECT session_hash FROM refresh_sessions WHERE refresh_hash=? AND refresh_expires>?)", tokenHash(accessToken), csrf, accessExpires.Unix(), tokenHash(cookies[0].Value), now.Unix())
+		if err != nil {
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if rows, err := result.RowsAffected(); err != nil || rows != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if _, err := tx.Exec("UPDATE refresh_sessions SET session_hash=?, refresh_hash=?, access_hash=?, csrf=?, refresh_expires=? WHERE refresh_hash=? AND refresh_expires>?", tokenHash(accessToken), tokenHash(refreshToken), tokenHash(accessToken), csrf, refreshExpires.Unix(), tokenHash(cookies[0].Value), now.Unix()); err != nil {
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		setTokenCookie(w, cookieName, accessToken, secureCookie, true, accessExpires, int(time.Until(accessExpires).Seconds()))
+		setTokenCookie(w, refreshCookieName, refreshToken, secureCookie, true, refreshExpires, int(time.Until(refreshExpires).Seconds()))
+		setTokenCookie(w, refreshCookieName+"-csrf", csrf, secureCookie, false, refreshExpires, int(time.Until(refreshExpires).Seconds()))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"csrf_token": csrf})
+	}))
+	mux.HandleFunc("GET /api/admin/token-lifetime", func(w http.ResponseWriter, r *http.Request) {
+		token, _, _, ok := session(w, r)
+		if !ok {
+			return
+		}
+		var admin bool
+		if err := db.QueryRow("SELECT users.is_admin FROM users JOIN sessions ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(token), tokenHash(token), time.Now().Unix()).Scan(&admin); err != nil || !admin {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		lifetime, err := loadTokenLifetime(db)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]int{"access_minutes": lifetime.AccessMinutes, "refresh_hours": lifetime.RefreshHours})
+	})
+	mux.HandleFunc("PUT /api/admin/token-lifetime", post(func(w http.ResponseWriter, r *http.Request) {
+		token, _, csrf, ok := session(w, r)
+		if !ok {
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var input tokenLifetime
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || !validTokenLifetime(input) {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		result, err := db.Exec("UPDATE token_lifetime_config SET access_minutes=?, refresh_hours=? WHERE id=1 AND EXISTS (SELECT 1 FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE (sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) AND sessions.csrf=? AND sessions.expires>? AND users.active=1 AND users.is_admin=1)", input.AccessMinutes, input.RefreshHours, tokenHash(token), tokenHash(token), csrf, time.Now().Unix())
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if rows, err := result.RowsAffected(); err != nil || rows != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, username, csrf, ok := session(w, r)
 		if !ok {
@@ -828,7 +1075,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			http.Error(w, "invalid request", 400)
 			return
 		}
-		result, err := db.Exec("UPDATE users SET language = ? WHERE active = 1 AND id = (SELECT user_id FROM sessions WHERE token_hash = ? AND expires > ?)", input.Language, tokenHash(token), time.Now().Unix())
+		result, err := db.Exec("UPDATE users SET language = ? WHERE active = 1 AND id = (SELECT user_id FROM sessions LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>?)", input.Language, tokenHash(token), tokenHash(token), time.Now().Unix())
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -840,19 +1087,94 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /api/logout", post(func(w http.ResponseWriter, r *http.Request) {
-		token, _, csrf, ok := session(w, r)
-		if !ok {
-			return
+		accessCookies := r.CookiesNamed(cookieName)
+		accessValid := false
+		if len(accessCookies) == 1 && len(accessCookies[0].Value) == 43 {
+			var csrf string
+			accessHash := tokenHash(accessCookies[0].Value)
+			if err := db.QueryRow("SELECT sessions.csrf FROM sessions LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>?", accessHash, accessHash, time.Now().Unix()).Scan(&csrf); err == nil {
+				if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+					http.Error(w, "forbidden", 403)
+					return
+				}
+				tx, err := db.BeginTx(r.Context(), nil)
+				if err != nil {
+					http.Error(w, "internal error", 500)
+					return
+				}
+				defer tx.Rollback()
+				if _, err := tx.Exec("DELETE FROM refresh_sessions WHERE session_hash=? AND access_hash=?", accessHash, accessHash); err != nil {
+					http.Error(w, "internal error", 500)
+					return
+				}
+				if _, err := tx.Exec("DELETE FROM sessions WHERE token_hash=? AND NOT EXISTS (SELECT 1 FROM refresh_sessions WHERE session_hash=?)", accessHash, accessHash); err != nil {
+					http.Error(w, "internal error", 500)
+					return
+				}
+				if err := tx.Commit(); err != nil {
+					http.Error(w, "internal error", 500)
+					return
+				}
+				accessValid = true
+			}
 		}
-		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
-			return
+		if !accessValid {
+			refresh := r.CookiesNamed(refreshCookieName)
+			csrfCookies := r.CookiesNamed(refreshCookieName + "-csrf")
+			if len(refresh) != 1 || len(refresh[0].Value) != 43 || len(csrfCookies) != 1 || len(csrfCookies[0].Value) != 43 || subtle.ConstantTimeCompare([]byte(csrfCookies[0].Value), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			tx, err := db.BeginTx(r.Context(), nil)
+			if err != nil {
+				if isSQLiteBusy(err) {
+					http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			defer tx.Rollback()
+			var sessionHash []byte
+			err = tx.QueryRow("SELECT session_hash FROM refresh_sessions WHERE refresh_hash=? AND csrf=? AND refresh_expires>?", tokenHash(refresh[0].Value), csrfCookies[0].Value, time.Now().Unix()).Scan(&sessionHash)
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if err != nil {
+				if isSQLiteBusy(err) {
+					http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			if _, err := tx.Exec("DELETE FROM refresh_sessions WHERE session_hash=?", sessionHash); err != nil {
+				if isSQLiteBusy(err) {
+					http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			if _, err := tx.Exec("DELETE FROM sessions WHERE token_hash=?", sessionHash); err != nil {
+				if isSQLiteBusy(err) {
+					http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			if err := tx.Commit(); err != nil {
+				if isSQLiteBusy(err) {
+					http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
 		}
-		if _, err := db.Exec("DELETE FROM sessions WHERE token_hash = ?", tokenHash(token)); err != nil {
-			http.Error(w, "internal error", 500)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", Secure: secureCookie, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+		clearTokenCookies(w, secureCookie)
 		w.WriteHeader(204)
 	}))
 	registerUserHandlers(mux, db, post, session)

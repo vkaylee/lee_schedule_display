@@ -1,4 +1,5 @@
 <script>
+  import { apiFetch } from './api.js';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -554,7 +555,7 @@
         : id
           ? `/api/bookings/${id}`
           : '/api/bookings';
-      const response = await fetch(url, {
+      const response = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify({
@@ -588,7 +589,7 @@
     if (builtExc.error) { formError = builtExc.error; return; }
     busy = true;
     try {
-      const response = await fetch('/api/series/preview', {
+      const response = await apiFetch('/api/series/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify({ ...builtBase.payload, exceptions: builtExc.exceptions }),
@@ -620,7 +621,7 @@
       const payload = { ...builtBase.payload };
       if (exceptions.length > 0) payload.exceptions = exceptions;
       if (key) payload.idempotency_key = key;
-      const response = await fetch('/api/series', {
+      const response = await apiFetch('/api/series', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(payload),
@@ -669,7 +670,7 @@
       if (editingSeries) {
         const payload = { ...builtBase.payload, scope: editingSeries.scope, version: editingSeries.version };
         if (editingSeries.scope === 'from') payload.original_starts = editingSeries.originalStarts;
-        const response = await fetch(`/api/series/${editingSeries.id}`, {
+        const response = await apiFetch(`/api/series/${editingSeries.id}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
           body: JSON.stringify(payload),
@@ -689,7 +690,7 @@
         return;
       }
 
-      const prevRes = await fetch('/api/series/preview', {
+      const prevRes = await apiFetch('/api/series/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(builtBase.payload),

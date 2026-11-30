@@ -1,4 +1,5 @@
 <script>
+  import { apiFetch } from './api.js';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -46,7 +47,7 @@
 
   async function load() {
     try {
-      const [r, b, z, s, a, status] = await Promise.all([fetch('/api/rooms'), fetch('/api/bookings'), fetch('/api/timezone'), seriesEnabled ? fetch('/api/series') : Promise.resolve(null), fetch('/api/alerts'), fetch('/api/alerts/status')]);
+      const [r, b, z, s, a, status] = await Promise.all([apiFetch('/api/rooms'), apiFetch('/api/bookings'), apiFetch('/api/timezone'), seriesEnabled ? apiFetch('/api/series') : Promise.resolve(null), apiFetch('/api/alerts'), apiFetch('/api/alerts/status')]);
       if (!r.ok || !b.ok || !z.ok || !a.ok || !status.ok || (s && !s.ok)) throw new Error();
       rooms = await r.json(); bookings = await b.json(); zone = (await z.json()).timezone; series = s ? await s.json() : []; alerts = await a.json(); scanStatus = await status.json();
       nowSec = Math.floor(Date.now() / 1000);
@@ -55,7 +56,7 @@
   }
   async function acknowledge(a) {
     busy = true;
-    try { const response = await fetch(`/api/alerts/${a.id}/acknowledge`, {method:'POST',headers:{'X-CSRF-Token':csrf}}); if (!response.ok) throw new Error(); await load(); }
+    try { const response = await apiFetch(`/api/alerts/${a.id}/acknowledge`, {method:'POST',headers:{'X-CSRF-Token':csrf}}); if (!response.ok) throw new Error(); await load(); }
     catch { error = ['Không thể xác nhận cảnh báo.', 'Could not acknowledge alert.']; }
     finally { busy = false; }
   }
@@ -105,7 +106,7 @@
     busy = true; error = ''; notice = '';
     try {
       const body = scope === 'all' ? { scope: 'all' } : { scope: 'from', original_starts: originalStarts };
-      const response = await fetch(`/api/series/${s.id}/cancel`, {
+      const response = await apiFetch(`/api/series/${s.id}/cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'If-Match': String(s.version) },
         body: JSON.stringify(body),
@@ -130,7 +131,7 @@
     if (!await confirmDialog.ask(t('Hủy buổi này?', 'Cancel this occurrence?'))) return;
     busy = true; error = ''; notice = '';
     try {
-      const response = await fetch(`/api/series/${s.id}/occurrences/${o.original_starts}/cancel`, {method:'POST', headers:{'X-CSRF-Token':csrf, 'If-Match':String(o.version)}});
+      const response = await apiFetch(`/api/series/${s.id}/occurrences/${o.original_starts}/cancel`, {method:'POST', headers:{'X-CSRF-Token':csrf, 'If-Match':String(o.version)}});
       if (!response.ok) throw new Error();
       await load(); notice = ['Đã hủy buổi.', 'Occurrence canceled.'];
     } catch { error = ['Không thể hủy buổi; hãy tải lại.', 'Could not cancel occurrence; reload and retry.']; }
@@ -147,7 +148,7 @@
     if (!await confirmDialog.ask(t('Hủy lịch này?', 'Cancel this booking?'))) return;
     busy = true; error = ''; notice = '';
     try {
-      const response = await fetch(`/api/bookings/${b.id}/cancel`, { method:'POST', headers:{'X-CSRF-Token':csrf, 'If-Match': String(b.version)} });
+      const response = await apiFetch(`/api/bookings/${b.id}/cancel`, { method:'POST', headers:{'X-CSRF-Token':csrf, 'If-Match': String(b.version)} });
       if (!response.ok) throw new Error();
       await load(); notice = ['Đã hủy lịch.', 'Booking canceled.'];
     } catch { error = ['Không thể hủy lịch.', 'Could not cancel booking.']; }

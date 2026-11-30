@@ -132,7 +132,26 @@ const zhCN = {
   'Pending': '待选择',
   'Skip': '跳过',
   'Conflicts are checked 12 months ahead before creating the series.': '创建重复日程前将检查未来 12 个月的冲突。',
-  'Select at least one weekday.': '请至少选择一个星期几。'
+  'Select at least one weekday.': '请至少选择一个星期几。',
+  'Token lifetime': '令牌有效期',
+  'SESSION SECURITY': '会话安全',
+  'Changes apply only to newly issued tokens.': '更改仅适用于新签发的令牌。',
+  'Access token': '访问令牌',
+  'Refresh token': '刷新令牌',
+  'minutes': '分钟',
+  'hours': '小时',
+  'Range: 1–60 minutes.': '范围：1–60 分钟。',
+  'Range: 1–720 hours, longer than access token.': '范围：1–720 小时，且必须长于访问令牌。',
+  'Loading settings…': '正在加载设置…',
+  'Could not load token lifetime settings.': '无法加载令牌有效期设置。',
+  'Invalid values. Refresh lifetime must exceed access lifetime.': '值无效。刷新令牌有效期必须长于访问令牌。',
+  'Could not save token lifetime settings. Please try again.': '无法保存令牌有效期设置，请重试。',
+  'Token lifetime settings saved.': '令牌有效期设置已保存。',
+  'Saving…': '正在保存…',
+  'Save settings': '保存设置',
+  'Your session expired. Please sign in again.': '会话已过期，请重新登录。',
+  'Could not refresh your session right now. Please try again.': '暂时无法刷新会话，请重试。',
+  'Session expired before the change was confirmed. Check current data before trying again.': '操作尚未确认前会话已过期。请先检查当前数据，再决定是否重试。'
 };
 
 export function translate(vi, en, language) {

@@ -1,4 +1,5 @@
 <script>
+  import { apiFetch, logoutFetch, setCsrfToken, validateTokenLifetime } from './api.js';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -32,6 +33,11 @@
   let ldapLoading = false;
   let ldapError = '';
   let ldapNotice = '';
+  let tokenLifetime = { access_minutes: 15, refresh_hours: 12 };
+  let tokenLifetimeLoading = false;
+  let tokenLifetimeSaving = false;
+  let tokenLifetimeError = '';
+  let tokenLifetimeNotice = '';
   let ldapModalOpen = false;
   let notice = '';
   let createUserModalOpen = false;
@@ -43,7 +49,7 @@
   let resetPassword = '';
   let showResetPassword = false;
   let resetPasswordError = '';
-  const views = ['overview', 'rooms', 'bookings', 'devices', 'users'];
+  const views = ['overview', 'rooms', 'bookings', 'devices', 'users', 'token-lifetime'];
   const parseViewFromHash = (hash = window.location.hash) => {
     const view = hash.slice(1).split('/')[0];
     return views.includes(view) ? view : 'overview';
@@ -61,7 +67,7 @@
     overviewLoading = true;
     overviewError = false;
     try {
-      const responses = await Promise.all(['/api/rooms', '/api/bookings', '/api/series', '/api/devices'].map(url => fetch(url, { cache: 'no-store' })));
+      const responses = await Promise.all(['/api/rooms', '/api/bookings', '/api/series', '/api/devices'].map(url => apiFetch(url, { cache: 'no-store' })));
       if (responses.some(response => !response.ok)) throw new Error();
       const [rooms, bookings, series, devices] = await Promise.all(responses.map(response => response.json()));
       if (request === overviewRequest) overview = { rooms, bookings, series, devices };
@@ -73,6 +79,7 @@
   }
 
   $: if (session && activeView === 'overview') loadOverview();
+  $: if (session?.is_admin && activeView === 'token-lifetime') loadTokenLifetime();
   $: scheduleCounts = overview ? countScheduleStatus(overview.bookings, overview.series, Math.floor(Date.now() / 1000)) : { live: 0, upcoming: 0 };
 
   onMount(() => {
@@ -83,6 +90,36 @@
     };
     window.addEventListener('hashchange', syncView);
     return () => window.removeEventListener('hashchange', syncView);
+  });
+
+  onMount(() => {
+    const updateCsrf = (event) => {
+      setCsrfToken(event.detail);
+      if (session) session = { ...session, csrf_token: event.detail };
+    };
+    const expireSession = () => {
+      session = null;
+      setCsrfToken('');
+      users = [];
+      usersError = '';
+      error = ['Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'Your session expired. Please sign in again.'];
+    };
+    const failRefresh = () => {
+      error = ['Không thể gia hạn phiên lúc này. Vui lòng thử lại.', 'Could not refresh your session right now. Please try again.'];
+    };
+    const rejectMutation = () => {
+      notice = ['Phiên hết hạn trước khi xác nhận thay đổi. Kiểm tra dữ liệu hiện tại trước khi thử lại.', 'Session expired before the change was confirmed. Check current data before trying again.'];
+    };
+    document.addEventListener('session-csrf', updateCsrf);
+    document.addEventListener('session-expired', expireSession);
+    document.addEventListener('session-refresh-error', failRefresh);
+    document.addEventListener('session-mutation-unauthorized', rejectMutation);
+    return () => {
+      document.removeEventListener('session-csrf', updateCsrf);
+      document.removeEventListener('session-expired', expireSession);
+      document.removeEventListener('session-refresh-error', failRefresh);
+      document.removeEventListener('session-mutation-unauthorized', rejectMutation);
+    };
   });
 
   function openLDAPModal() {
@@ -97,11 +134,49 @@
     ldap.bind_password = '';
   }
 
+  async function loadTokenLifetime() {
+    tokenLifetimeLoading = true;
+    tokenLifetimeError = '';
+    try {
+      const response = await apiFetch('/api/admin/token-lifetime', { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      tokenLifetime = await response.json();
+    } catch {
+      tokenLifetimeError = ['Không thể tải thời hạn token.', 'Could not load token lifetime settings.'];
+    } finally {
+      tokenLifetimeLoading = false;
+    }
+  }
+
+  async function saveTokenLifetime(event) {
+    event.preventDefault();
+    tokenLifetimeError = '';
+    tokenLifetimeNotice = '';
+    if (!validateTokenLifetime(tokenLifetime)) {
+      tokenLifetimeError = ['Giá trị không hợp lệ. Refresh phải dài hơn access.', 'Invalid values. Refresh lifetime must exceed access lifetime.'];
+      return;
+    }
+    tokenLifetimeSaving = true;
+    try {
+      const response = await apiFetch('/api/admin/token-lifetime', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
+        body: JSON.stringify(tokenLifetime),
+      });
+      if (!response.ok) throw new Error();
+      tokenLifetimeNotice = ['Đã lưu thời hạn token.', 'Token lifetime settings saved.'];
+    } catch {
+      tokenLifetimeError = ['Không thể lưu thời hạn token. Vui lòng thử lại.', 'Could not save token lifetime settings. Please try again.'];
+    } finally {
+      tokenLifetimeSaving = false;
+    }
+  }
+
   async function loadLDAP() {
     ldapLoading = true;
     ldapError = '';
     try {
-      const response = await fetch('/api/admin/ldap', { cache: 'no-store' });
+      const response = await apiFetch('/api/admin/ldap', { cache: 'no-store' });
       if (!response.ok) throw new Error();
       const result = await response.json();
       ldap = { url: result.url, bind_dn: result.bind_dn, base_dn: result.base_dn, bind_password: '' };
@@ -118,7 +193,7 @@
     ldapError = '';
     ldapNotice = '';
     try {
-      const response = await fetch('/api/admin/ldap/test', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token }, body: JSON.stringify(ldap) });
+      const response = await apiFetch('/api/admin/ldap/test', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token }, body: JSON.stringify(ldap) });
       if (!response.ok) {
         const code = (await response.text()).trim();
         const messages = {
@@ -142,7 +217,7 @@
     ldapError = '';
     ldapNotice = '';
     try {
-      const response = await fetch('/api/admin/ldap', {
+      const response = await apiFetch('/api/admin/ldap', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
         body: JSON.stringify(ldap),
@@ -163,7 +238,7 @@
     usersLoading = true;
     usersError = '';
     try {
-      const response = await fetch('/api/users', { cache: 'no-store' });
+      const response = await apiFetch('/api/users', { cache: 'no-store' });
       if (!response.ok) throw new Error();
       const result = await response.json();
       if (session === currentSession) users = result;
@@ -216,7 +291,7 @@
     usersError = '';
     notice = '';
     try {
-      const response = await fetch(path, {
+      const response = await apiFetch(path, {
         method: 'POST',
         headers: {
           'X-CSRF-Token': session.csrf_token,
@@ -287,9 +362,10 @@
     loading = true;
     error = '';
     try {
-      const response = await fetch('/api/session', { cache: 'no-store' });
+      const response = await apiFetch('/api/session', { cache: 'no-store' });
       if (response.ok) {
         session = await response.json();
+        setCsrfToken(session.csrf_token);
         await loadUsers();
       }
       else if (response.status !== 401) error = ['Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.', 'Could not check your session. Please try again.'];
@@ -312,6 +388,7 @@
       });
       if (response.ok) {
         session = await response.json();
+        setCsrfToken(session.csrf_token);
         password = '';
         showPassword = false;
         await loadUsers();
@@ -334,7 +411,7 @@
     busy = true;
     error = '';
     try {
-      const response = await fetch('/api/session/language', {
+      const response = await apiFetch('/api/session/language', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
         body: JSON.stringify({ language }),
@@ -350,12 +427,10 @@
     busy = true;
     error = '';
     try {
-      const response = await fetch('/api/logout', {
-        method: 'POST',
-        headers: { 'X-CSRF-Token': session.csrf_token },
-      });
-      if (response.ok || response.status === 401) {
+      const response = await logoutFetch();
+      if (response.ok) {
         session = null;
+        setCsrfToken('');
         users = [];
         usersError = '';
         notice = '';
@@ -465,6 +540,7 @@
       <a href="#bookings" aria-current={activeView === 'bookings' ? 'page' : undefined}><Icon name="calendar" /><span>{t('Lịch phòng', 'Bookings')}</span></a>
       <a href="#devices" aria-current={activeView === 'devices' ? 'page' : undefined}><Icon name="monitor" /><span>{t('Thiết bị', 'Devices')}</span></a>
       <a href="#users" aria-current={activeView === 'users' ? 'page' : undefined}><Icon name="users" /><span>{t('Tài khoản', 'Accounts')}</span></a>
+      {#if session.is_admin}<a href="#token-lifetime" aria-current={activeView === 'token-lifetime' ? 'page' : undefined}><Icon name="clock" /><span>{t('Thời hạn token', 'Token lifetime')}</span></a>{/if}
     </nav>
 
     <div class="workspace-content" class:is-composer={isBookingComposerPage}>
@@ -556,6 +632,38 @@
       <div class="view" hidden={activeView !== 'rooms'}><Rooms csrf={session.csrf_token} language={session.language} /></div>
       <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} onComposerChange={(open) => bookingComposerOpen = open} /></div>
       <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} /></div>
+
+      {#if session.is_admin && activeView === 'token-lifetime'}
+        <section class="token-lifetime" aria-labelledby="token-lifetime-heading">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">{t('BẢO MẬT PHIÊN', 'SESSION SECURITY')}</p>
+              <h2 id="token-lifetime-heading">{t('Thời hạn token', 'Token lifetime')}</h2>
+              <p>{t('Thay đổi chỉ áp dụng cho token được cấp mới.', 'Changes apply only to newly issued tokens.')}</p>
+            </div>
+          </div>
+          {#if tokenLifetimeError}<Banner kind="error" text={t(...tokenLifetimeError)} />{/if}
+          {#if tokenLifetimeNotice}<Banner kind="success" text={t(...tokenLifetimeNotice)} />{/if}
+          {#if tokenLifetimeLoading}
+            <p role="status" class="ui-loading">
+              <span class="ui-spinner" aria-hidden="true"></span>
+              <span>{t('Đang tải cấu hình…', 'Loading settings…')}</span>
+            </p>
+          {:else}
+            <div class="ui-view-body">
+              <form class="ui-card token-lifetime-form" onsubmit={saveTokenLifetime}>
+                <label for="access-minutes">{t('Access token', 'Access token')} ({t('phút', 'minutes')}) <small>{t('Từ 1 đến 60 phút.', 'Range: 1–60 minutes.')}</small></label>
+                <input id="access-minutes" type="number" min="1" max="60" step="1" required bind:value={tokenLifetime.access_minutes} />
+                <label for="refresh-hours">{t('Refresh token', 'Refresh token')} ({t('giờ', 'hours')}) <small>{t('Từ 1 đến 720 giờ và phải dài hơn access token.', 'Range: 1–720 hours, longer than access token.')}</small></label>
+                <input id="refresh-hours" type="number" min="1" max="720" step="1" required bind:value={tokenLifetime.refresh_hours} />
+                <div class="ui-form-actions">
+                  <button type="submit" disabled={tokenLifetimeSaving}>{tokenLifetimeSaving ? t('Đang lưu…', 'Saving…') : t('Lưu cấu hình', 'Save settings')}</button>
+                </div>
+              </form>
+            </div>
+          {/if}
+        </section>
+      {/if}
 
       {#if session.is_admin}
         <Modal open={ldapModalOpen} title={t('Cấu hình LDAP', 'LDAP settings')} {busy} closeLabel={t('Đóng', 'Close')} onclose={closeLDAPModal}>

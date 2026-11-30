@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -176,6 +178,531 @@ func TestAuthenticationOverLocalHTTP(t *testing.T) {
 	}
 }
 
+func TestTokenLifetimeConfigurationAndRefresh(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject) VALUES('member',X'01',X'02',0,'example.test/member')"); err != nil {
+		t.Fatal(err)
+	}
+	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
+	request := func(method, path, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
+		r.RemoteAddr = "192.0.2.1:1234"
+		if method != http.MethodGet {
+			r.Header.Set("Origin", "https://example.test")
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		if csrf != "" {
+			r.Header.Set("X-CSRF-Token", csrf)
+			if strings.HasSuffix(path, "/refresh") || path == "/api/logout" {
+				r.AddCookie(&http.Cookie{Name: "__Host-refresh-csrf", Value: csrf})
+			}
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := request("POST", "/api/login", `{"username":"admin","password":"long-password-123"}`, nil, "")
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status = %d, body=%s", login.Code, login.Body.String())
+	}
+	var loginBody struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(login.Body.Bytes(), &loginBody); err != nil {
+		t.Fatal(err)
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) != 3 {
+		t.Fatalf("login cookies = %d, want access, refresh, and refresh CSRF", len(cookies))
+	}
+	access, refresh := cookies[0], cookies[1]
+	var csrfCookie *http.Cookie
+	for _, cookie := range cookies {
+		if cookie.Name == "__Host-refresh-csrf" {
+			csrfCookie = cookie
+		}
+	}
+	if csrfCookie == nil || csrfCookie.HttpOnly {
+		t.Fatal("refresh CSRF cookie missing or HttpOnly")
+	}
+	if access.Name != "__Host-session" || refresh.Name != "__Host-refresh" || access.MaxAge < 15*60-2 || access.MaxAge > 15*60 || refresh.MaxAge < 12*60*60-2 || refresh.MaxAge > 12*60*60 {
+		t.Fatalf("unexpected cookies: %#v", cookies)
+	}
+	got := request("GET", "/api/admin/token-lifetime", "", access, "")
+	if got.Code != http.StatusOK || got.Body.String() != "{\"access_minutes\":15,\"refresh_hours\":12}\n" {
+		t.Fatalf("default settings = %d %q", got.Code, got.Body.String())
+	}
+	nonAdminToken := strings.Repeat("m", 43)
+	if _, err := db.Exec("INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(?,2,'member-csrf',?)", tokenHash(nonAdminToken), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	memberCookie := &http.Cookie{Name: "__Host-session", Value: nonAdminToken}
+	if res := request("GET", "/api/admin/token-lifetime", "", memberCookie, ""); res.Code != http.StatusForbidden {
+		t.Fatalf("non-admin GET token-lifetime = %d, want 403", res.Code)
+	}
+	if res := request("PUT", "/api/admin/token-lifetime", `{"access_minutes":10,"refresh_hours":12}`, memberCookie, "member-csrf"); res.Code != http.StatusForbidden {
+		t.Fatalf("non-admin PUT token-lifetime = %d, want 403", res.Code)
+	}
+	updated := request("PUT", "/api/admin/token-lifetime", `{"access_minutes":20,"refresh_hours":24}`, access, loginBody.CSRF)
+	if updated.Code != http.StatusNoContent {
+		t.Fatalf("update status = %d, body=%s", updated.Code, updated.Body.String())
+	}
+	for _, invalidPayload := range []string{
+		`{"access_minutes":60,"refresh_hours":1}`,
+		`{"access_minutes":0,"refresh_hours":12}`,
+		`{"access_minutes":61,"refresh_hours":12}`,
+		`{"access_minutes":15,"refresh_hours":721}`,
+	} {
+		if invalid := request("PUT", "/api/admin/token-lifetime", invalidPayload, access, loginBody.CSRF); invalid.Code != http.StatusBadRequest {
+			t.Fatalf("invalid duration %s status = %d", invalidPayload, invalid.Code)
+		}
+	}
+	// Missing X-CSRF-Token header even when cookie is present must return 403
+	headerMissingReq := httptest.NewRequest("POST", "https://example.test/api/session/refresh", nil)
+	headerMissingReq.Header.Set("Origin", "https://example.test")
+	headerMissingReq.AddCookie(refresh)
+	headerMissingReq.AddCookie(csrfCookie)
+	headerMissingRes := httptest.NewRecorder()
+	h.ServeHTTP(headerMissingRes, headerMissingReq)
+	if headerMissingRes.Code != http.StatusForbidden {
+		t.Fatalf("refresh without X-CSRF-Token header = %d, want 403", headerMissingRes.Code)
+	}
+
+	refreshed := request("POST", "/api/session/refresh", "", refresh, csrfCookie.Value)
+	if refreshed.Code != http.StatusOK {
+		t.Fatalf("refresh status = %d, body=%s", refreshed.Code, refreshed.Body.String())
+	}
+	rotated := refreshed.Result().Cookies()
+	if len(rotated) != 3 || rotated[0].Value == access.Value || rotated[1].Value == refresh.Value || rotated[0].MaxAge < 20*60-2 || rotated[0].MaxAge > 20*60 || rotated[1].MaxAge < 24*60*60-2 || rotated[1].MaxAge > 24*60*60 || rotated[2].Name != "__Host-refresh-csrf" || rotated[2].HttpOnly || rotated[2].Value == csrfCookie.Value {
+		t.Fatalf("unexpected rotated cookies: %#v", rotated)
+	}
+	if stale := request("GET", "/api/session", "", access, ""); stale.Code != http.StatusUnauthorized {
+		t.Fatalf("old access token status = %d", stale.Code)
+	}
+	newSession := request("GET", "/api/session", "", rotated[0], "")
+	if newSession.Code != http.StatusOK {
+		t.Fatalf("new access session status = %d", newSession.Code)
+	}
+	newAdminSettings := request("GET", "/api/admin/token-lifetime", "", rotated[0], "")
+	if newAdminSettings.Code != http.StatusOK {
+		t.Fatalf("admin settings with rotated token status = %d", newAdminSettings.Code)
+	}
+	var refreshedBody struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(refreshed.Body.Bytes(), &refreshedBody); err != nil {
+		t.Fatal(err)
+	}
+	if language := request("PUT", "/api/session/language", `{"language":"en"}`, rotated[0], refreshedBody.CSRF); language.Code != http.StatusNoContent {
+		t.Fatalf("language update with rotated token status = %d body=%s", language.Code, language.Body.String())
+	}
+	if rejected := request("POST", "/api/session/refresh", "", refresh, ""); rejected.Code != http.StatusForbidden {
+		t.Fatalf("missing CSRF status = %d", rejected.Code)
+	}
+	if replay := request("POST", "/api/session/refresh", "", refresh, csrfCookie.Value); replay.Code != http.StatusUnauthorized {
+		t.Fatalf("replayed refresh status = %d", replay.Code)
+	}
+
+	var wg sync.WaitGroup
+	statuses := make(chan int, 2)
+	start := make(chan struct{})
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			response := request("POST", "/api/session/refresh", "", rotated[1], rotated[2].Value)
+			statuses <- response.Code
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(statuses)
+	wins, losses := 0, 0
+	var gotStatuses []int
+	for status := range statuses {
+		gotStatuses = append(gotStatuses, status)
+		if status == http.StatusOK {
+			wins++
+		} else if status == http.StatusUnauthorized || status == http.StatusServiceUnavailable {
+			losses++
+		}
+	}
+	if wins != 1 || losses != 1 {
+		t.Fatalf("concurrent refresh results: success=%d failed=%d statuses=%v", wins, losses, gotStatuses)
+	}
+}
+
+func TestExpiredAccessStillAllowsRefreshAfterSessionCheck(t *testing.T) {
+	db, err := sql.Open("sqlite", sqliteDSN(":memory:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
+	login := httptest.NewRequest("POST", "https://example.test/api/login", strings.NewReader(`{"username":"admin","password":"long-password-123"}`))
+	login.Header.Set("Origin", "https://example.test")
+	login.RemoteAddr = "192.0.2.1:1234"
+	loginRes := httptest.NewRecorder()
+	h.ServeHTTP(loginRes, login)
+	if loginRes.Code != http.StatusOK {
+		t.Fatalf("login = %d", loginRes.Code)
+	}
+	var access, refresh, csrf *http.Cookie
+	for _, c := range loginRes.Result().Cookies() {
+		switch c.Name {
+		case "__Host-session":
+			access = c
+		case "__Host-refresh":
+			refresh = c
+		case "__Host-refresh-csrf":
+			csrf = c
+		}
+	}
+	if _, err := db.Exec("UPDATE sessions SET expires=? WHERE token_hash=?", time.Now().Add(-time.Minute).Unix(), tokenHash(access.Value)); err != nil {
+		t.Fatal(err)
+	}
+	sessionReq := httptest.NewRequest("GET", "https://example.test/api/session", nil)
+	sessionReq.AddCookie(access)
+	sessionRes := httptest.NewRecorder()
+	h.ServeHTTP(sessionRes, sessionReq)
+	if sessionRes.Code != http.StatusUnauthorized {
+		t.Fatalf("expired session status = %d, want 401", sessionRes.Code)
+	}
+	refreshReq := httptest.NewRequest("POST", "https://example.test/api/session/refresh", nil)
+	refreshReq.Header.Set("Origin", "https://example.test")
+	refreshReq.Header.Set("X-CSRF-Token", csrf.Value)
+	refreshReq.AddCookie(refresh)
+	refreshReq.AddCookie(csrf)
+	refreshRes := httptest.NewRecorder()
+	h.ServeHTTP(refreshRes, refreshReq)
+	if refreshRes.Code != http.StatusOK {
+		t.Fatalf("refresh after expired session check = %d, want 200", refreshRes.Code)
+	}
+}
+
+func TestSQLiteForeignKeysEnabledAfterReconnect(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "foreign-keys.db")
+	db, err := sql.Open("sqlite", sqliteDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(3)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	connections := make([]*sql.Conn, 0, 3)
+	for range 3 {
+		conn, err := db.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		connections = append(connections, conn)
+	}
+	for _, conn := range connections {
+		var enabled int
+		if err := conn.QueryRowContext(context.Background(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+			t.Fatalf("foreign_keys=%d err=%v", enabled, err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connections = nil
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enabled int
+	if err := conn.QueryRowContext(context.Background(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+		t.Fatalf("reconnected foreign_keys=%d err=%v", enabled, err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	oldToken, newToken, refreshToken := strings.Repeat("o", 43), strings.Repeat("n", 43), strings.Repeat("r", 43)
+	if _, err := db.Exec("INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(?,1,'csrf',?)", tokenHash(oldToken), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO refresh_sessions(session_hash,refresh_hash,access_hash,csrf,refresh_expires) VALUES(?,?,?,'csrf',?)", tokenHash(oldToken), tokenHash(refreshToken), tokenHash(oldToken), time.Now().Add(12*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE sessions SET token_hash=? WHERE token_hash=?", tokenHash(newToken), tokenHash(oldToken)); err != nil {
+		t.Fatal(err)
+	}
+	var linked int
+	if err := db.QueryRow("SELECT count(*) FROM refresh_sessions WHERE session_hash=?", tokenHash(newToken)).Scan(&linked); err != nil || linked != 1 {
+		t.Fatalf("cascaded refresh mapping count=%d err=%v", linked, err)
+	}
+}
+
+func TestConcurrentRefreshWithMultipleConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	db, err := sql.Open("sqlite", sqliteDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(4)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
+	login := httptest.NewRequest("POST", "https://example.test/api/login", strings.NewReader(`{"username":"admin","password":"long-password-123"}`))
+	login.Header.Set("Origin", "https://example.test")
+	login.RemoteAddr = "192.0.2.1:1234"
+	loginResponse := httptest.NewRecorder()
+	h.ServeHTTP(loginResponse, login)
+	if loginResponse.Code != http.StatusOK {
+		t.Fatalf("login status = %d", loginResponse.Code)
+	}
+	cookies := loginResponse.Result().Cookies()
+	var refresh, csrf *http.Cookie
+	for _, cookie := range cookies {
+		switch cookie.Name {
+		case "__Host-refresh":
+			refresh = cookie
+		case "__Host-refresh-csrf":
+			csrf = cookie
+		}
+	}
+	if refresh == nil || csrf == nil {
+		t.Fatal("login omitted refresh cookies")
+	}
+	start := make(chan struct{})
+	responses := make(chan *httptest.ResponseRecorder, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			r := httptest.NewRequest("POST", "https://example.test/api/session/refresh", nil)
+			r.Header.Set("Origin", "https://example.test")
+			r.Header.Set("X-CSRF-Token", csrf.Value)
+			r.AddCookie(refresh)
+			r.AddCookie(csrf)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			responses <- w
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(responses)
+	wins, transient, unauthorized := 0, 0, 0
+	for response := range responses {
+		switch response.Code {
+		case http.StatusOK:
+			wins++
+			rotated := response.Result().Cookies()
+			if len(rotated) != 3 {
+				t.Fatalf("winner cookies = %d, want 3", len(rotated))
+			}
+			r := httptest.NewRequest("GET", "https://example.test/api/session", nil)
+			r.AddCookie(rotated[0])
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusOK {
+				t.Fatalf("winning access token status = %d", w.Code)
+			}
+		case http.StatusServiceUnavailable:
+			transient++
+		case http.StatusUnauthorized:
+			unauthorized++
+		default:
+			t.Fatalf("unexpected refresh status = %d", response.Code)
+		}
+	}
+	if wins != 1 || transient+unauthorized != 1 {
+		t.Fatalf("refresh results: success=%d transient=%d unauthorized=%d", wins, transient, unauthorized)
+	}
+}
+
+func TestLegacySessionLogoutAndGooseMigration(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	sql1, err := embeddedMigrations.ReadFile("migrations/00001_initial_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(string(sql1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY AUTOINCREMENT, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL, tstamp TIMESTAMP DEFAULT (datetime('now')));
+INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1),(1,1);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("l", 43)
+	if _, err := db.Exec("INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(?,1,'legacy-csrf',?)", tokenHash(token), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var refreshCount int
+	if err := db.QueryRow("SELECT count(*) FROM refresh_sessions").Scan(&refreshCount); err != nil || refreshCount != 0 {
+		t.Fatalf("legacy refresh sessions=%d err=%v", refreshCount, err)
+	}
+	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
+	r := httptest.NewRequest("POST", "https://example.test/api/logout", nil)
+	r.Header.Set("Origin", "https://example.test")
+	r.Header.Set("X-CSRF-Token", "legacy-csrf")
+	r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusNoContent || countSessions(t, db) != 0 {
+		t.Fatalf("legacy logout status=%d sessions=%d", w.Code, countSessions(t, db))
+	}
+}
+
+func TestLogoutWorksWithExpiredAccessAndLiveRefresh(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
+	login := httptest.NewRequest("POST", "https://example.test/api/login", strings.NewReader(`{"username":"admin","password":"long-password-123"}`))
+	login.Header.Set("Origin", "https://example.test")
+	login.RemoteAddr = "192.0.2.1:1234"
+	loginResponse := httptest.NewRecorder()
+	h.ServeHTTP(loginResponse, login)
+	cookies := loginResponse.Result().Cookies()
+	var access, refresh, csrf *http.Cookie
+	for _, cookie := range cookies {
+		switch cookie.Name {
+		case "__Host-session":
+			access = cookie
+		case "__Host-refresh":
+			refresh = cookie
+		case "__Host-refresh-csrf":
+			csrf = cookie
+		}
+	}
+	if access == nil || refresh == nil || csrf == nil {
+		t.Fatal("login omitted session cookies")
+	}
+	if _, err := db.Exec("UPDATE sessions SET expires=? WHERE token_hash=?", time.Now().Add(-time.Minute).Unix(), tokenHash(access.Value)); err != nil {
+		t.Fatal(err)
+	}
+	logout := httptest.NewRequest("POST", "https://example.test/api/logout", nil)
+	logout.Header.Set("Origin", "https://example.test")
+	logout.Header.Set("X-CSRF-Token", csrf.Value)
+	logout.AddCookie(refresh)
+	logout.AddCookie(csrf)
+	logoutResponse := httptest.NewRecorder()
+	h.ServeHTTP(logoutResponse, logout)
+	if logoutResponse.Code != http.StatusNoContent {
+		t.Fatalf("logout status = %d, body=%s", logoutResponse.Code, logoutResponse.Body.String())
+	}
+	if count := countSessions(t, db); count != 0 {
+		t.Fatalf("sessions after logout = %d, want 0", count)
+	}
+}
+
+func TestExpiredRefreshCleanupPreservesLiveSessions(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, tc := range []struct {
+		name            string
+		access, refresh time.Time
+		wantSessions    int
+		wantRefresh     int
+	}{
+		{"refresh-expired-access-live", now.Add(time.Hour), now.Add(-time.Minute), 1, 0},
+		{"access-expired-refresh-live", now.Add(-time.Minute), now.Add(time.Hour), 1, 1},
+		{"both-expired", now.Add(-time.Minute), now.Add(-time.Hour), 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := db.Exec("DELETE FROM refresh_sessions"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("DELETE FROM sessions"); err != nil {
+				t.Fatal(err)
+			}
+			token := strings.Repeat("a", 43)
+			if _, err := db.Exec("INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(?,1,'csrf',?)", tokenHash(token), tc.access.Unix()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO refresh_sessions(session_hash,refresh_hash,access_hash,csrf,refresh_expires) VALUES(?,?,?,'csrf',?)", tokenHash(token), tokenHash(strings.Repeat("b", 43)), tokenHash(token), tc.refresh.Unix()); err != nil {
+				t.Fatal(err)
+			}
+			if err := cleanupExpiredSessions(context.Background(), db, now); err != nil {
+				t.Fatal(err)
+			}
+			var sCount, rCount int
+			if err := db.QueryRow("SELECT count(*) FROM sessions").Scan(&sCount); err != nil || sCount != tc.wantSessions {
+				t.Fatalf("session count=%d err=%v, want %d", sCount, err, tc.wantSessions)
+			}
+			if err := db.QueryRow("SELECT count(*) FROM refresh_sessions").Scan(&rCount); err != nil || rCount != tc.wantRefresh {
+				t.Fatalf("refresh count=%d err=%v, want %d", rCount, err, tc.wantRefresh)
+			}
+		})
+	}
+}
+
+func countSessions(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM sessions").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
 func TestServerReadTimeout(t *testing.T) {
 	server := newServer(nil)
 	if server.ReadTimeout <= 0 || server.ReadTimeout > 30*time.Second {
@@ -237,7 +764,7 @@ func TestAuthentication(t *testing.T) {
 		t.Fatalf("response: %s %v", w.Body.String(), err)
 	}
 	cookies := w.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "__Host-session" || cookies[0].Path != "/" || cookies[0].Domain != "" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+	if len(cookies) != 3 || cookies[0].Name != "__Host-session" || cookies[0].Path != "/" || cookies[0].Domain != "" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode || cookies[1].Name != "__Host-refresh" || !cookies[1].HttpOnly || cookies[2].Name != "__Host-refresh-csrf" || cookies[2].HttpOnly {
 		t.Fatal(cookies)
 	}
 	cookie := cookies[0]

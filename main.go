@@ -50,11 +50,13 @@ func handlerWithTimezone(db *sql.DB, origin string, trustedProxy netip.Addr, tim
 		mux.Handle("/api/login", auth)
 		mux.Handle("/api/logout", auth)
 		mux.Handle("/api/session", auth)
+		mux.Handle("/api/session/refresh", auth)
 		mux.Handle("/api/session/language", auth)
 		mux.Handle("/api/users", auth)
 		mux.Handle("/api/users/*", auth)
 		mux.Handle("/api/admin/ldap", auth)
 		mux.Handle("/api/admin/ldap/test", auth)
+		mux.Handle("/api/admin/token-lifetime", auth)
 		mux.Handle("/api/rooms", auth)
 		mux.Handle("/api/rooms/*", auth)
 		mux.Handle("/api/bookings", auth)
@@ -128,7 +130,7 @@ func main() {
 	if path == "" {
 		path = "schedule.db"
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", sqliteDSN(path))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -183,6 +185,18 @@ func main() {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	go conflictWorker(context.Background(), db, func() time.Time { return time.Now().In(timezone) }, ticker.C)
+	go func() {
+		cleanupTicker := time.NewTicker(time.Hour)
+		defer cleanupTicker.Stop()
+		for range cleanupTicker.C {
+			if err := cleanupExpiredSessions(context.Background(), db, time.Now()); err != nil {
+				log.Printf("session cleanup failed: %v", err)
+			}
+		}
+	}()
+	if err := cleanupExpiredSessions(context.Background(), db, time.Now()); err != nil {
+		log.Printf("session cleanup failed: %v", err)
+	}
 	server := newServer(handlerWithTimezone(db, origin, trustedProxy, timezone))
 	if addr := os.Getenv("LISTEN_ADDR"); addr != "" {
 		server.Addr = addr
