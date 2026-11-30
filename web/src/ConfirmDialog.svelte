@@ -53,7 +53,7 @@
 
 <style>
   dialog { max-width: min(30rem, calc(100% - 2rem)); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1.5rem; color: var(--ink-primary); background: var(--bg-surface); box-shadow: var(--shadow-md); }
-  dialog::backdrop { background: #0008; }
+  dialog::backdrop { background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(4px); }
   p { margin: 0 0 1.5rem; white-space: pre-wrap; }
   .actions { display: flex; justify-content: flex-end; gap: 0.75rem; }
 </style>

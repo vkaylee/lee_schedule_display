@@ -748,7 +748,7 @@
         <p class="section-kicker">{t('ĐẶT LỊCH PHÒNG', 'BOOKING COMPOSER')}</p>
         <div class="composer-title-row">
           <h1 id="composer-heading">{pageTitle}</h1>
-          <span class="ui-pill" class:ui-pill--success={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
+          <span class="ui-pill" class:ui-pill--accent={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
         </div>
       </div>
     </div>
@@ -1234,7 +1234,7 @@
         <div class="summary-top">
           <span class="summary-kicker">{t('TÓM TẮT LỊCH', 'BOOKING SUMMARY')}</span>
           <div class="summary-badges">
-            <span class="ui-pill" class:ui-pill--success={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
+            <span class="ui-pill" class:ui-pill--accent={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
             {#if isPrivate}
               <span class="ui-pill ui-pill--neutral">
                 <Icon name="lock" />
@@ -1418,7 +1418,7 @@
   .composer-stepper li.is-active {
     border-color: var(--accent);
     background: var(--accent-soft);
-    color: #134e31;
+    color: var(--accent-ink);
   }
 
   .composer-stepper li.is-done {
@@ -1578,14 +1578,20 @@
   }
 
   .preset-chip:hover:not(:disabled) {
+    background: var(--bg-subtle) !important;
     border-color: var(--accent) !important;
-    color: var(--accent) !important;
+    color: var(--accent-ink) !important;
   }
 
-  .preset-chip.is-active {
+  .preset-chip.is-active,
+  .preset-chip.is-active:hover:not(:disabled) {
     background: var(--accent-soft) !important;
     border-color: var(--accent) !important;
-    color: #134e31 !important;
+    color: var(--accent-ink) !important;
+  }
+
+  .preset-chip.is-active:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
   }
 
   .link-toggle {
@@ -1625,7 +1631,7 @@
     border-radius: var(--radius-sm);
     background: var(--danger-soft);
     border: 1px solid var(--danger-border);
-    color: #7d201a;
+    color: var(--danger-ink);
     font-size: 0.82rem;
     font-weight: 550;
   }
@@ -1656,10 +1662,15 @@
     color: var(--ink-primary) !important;
   }
 
-  .repeat-seg-btn.is-active {
+  .repeat-seg-btn.is-active,
+  .repeat-seg-btn.is-active:hover:not(:disabled) {
     background: var(--accent-soft) !important;
     border-color: var(--accent) !important;
-    color: #134e31 !important;
+    color: var(--accent-ink) !important;
+  }
+
+  .repeat-seg-btn.is-active:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
   }
 
   .recurrence-fields {
@@ -1709,7 +1720,7 @@
   .weekday-chip:has(input:checked) {
     background: var(--accent-soft);
     border-color: var(--accent);
-    color: #134e31;
+    color: var(--accent-ink);
   }
 
   .composer-summary {
@@ -1915,7 +1926,7 @@
   .choice-radio:has(input:checked) {
     border-color: var(--accent);
     background: var(--accent-soft);
-    color: #134e31;
+    color: var(--accent-ink);
     font-weight: 600;
   }
 

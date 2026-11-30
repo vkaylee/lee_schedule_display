@@ -536,7 +536,7 @@
     >
       <Icon name="calendar" />
       <span>{t('Lịch họp', 'Schedule')}</span>
-      <span class="ui-pill" class:ui-pill--success={activeTab === 'schedule'} class:ui-pill--neutral={activeTab !== 'schedule'}>
+      <span class="ui-pill" class:ui-pill--accent={activeTab === 'schedule'} class:ui-pill--neutral={activeTab !== 'schedule'}>
         {allPartitioned.live.length + allPartitioned.upcoming.length}
       </span>
     </button>
@@ -555,7 +555,7 @@
       >
         <Icon name="refresh" />
         <span>{t('Chuỗi lịch', 'Recurring series')}</span>
-        <span class="ui-pill" class:ui-pill--success={activeTab === 'series'} class:ui-pill--neutral={activeTab !== 'series'}>
+        <span class="ui-pill" class:ui-pill--accent={activeTab === 'series'} class:ui-pill--neutral={activeTab !== 'series'}>
           {activeSeriesCount}
         </span>
       </button>
@@ -797,7 +797,7 @@
                       <span class="room-badge">{rooms.find(r => r.id === s.room_id)?.name ?? s.room_id}</span>
                       {#if s.private}<span class="ui-pill ui-pill--neutral">{t('(Riêng tư)', '(Private)')}</span>{/if}
                       {#if s.canceled}<span class="ui-pill ui-pill--danger">{t('(Đã hủy)', '(Canceled)')}</span>{/if}
-                      <span class="ui-pill ui-pill--success">
+                      <span class="ui-pill ui-pill--accent">
                         {t('Lặp mỗi', 'Repeat every')} {s.rule.rule.Interval} {s.rule.rule.Frequency === 1 ? t('ngày', 'days') : s.rule.rule.Frequency === 2 ? t('tuần', 'weeks') : t('tháng', 'months')}
                       </span>
                     </div>
@@ -994,16 +994,22 @@
     transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
   }
 
-  .subtab-btn:hover {
-    border-color: var(--border-strong);
-    color: var(--ink-primary);
+  .subtab-btn:hover:not(:disabled) {
+    background: var(--bg-surface) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--ink-primary) !important;
   }
 
-  .subtab-btn[aria-selected='true'] {
-    background: var(--bg-surface);
-    border-color: var(--accent);
-    color: var(--accent);
+  .subtab-btn[aria-selected='true'],
+  .subtab-btn[aria-selected='true']:hover:not(:disabled) {
+    background: var(--bg-surface) !important;
+    border-color: var(--accent) !important;
+    color: var(--accent-ink) !important;
     box-shadow: var(--shadow-xs);
+  }
+
+  .subtab-btn[aria-selected='true']:hover:not(:disabled) {
+    background: var(--accent-soft) !important;
   }
 
   .schedule-toolbar {
@@ -1040,9 +1046,9 @@
     cursor: pointer;
   }
 
-  .scope-pill:hover {
+  .scope-pill:hover:not(:disabled) {
     color: var(--ink-primary) !important;
-    background: rgba(255, 255, 255, 0.55) !important;
+    background: var(--bg-surface) !important;
   }
 
   .scope-pill.is-active {
@@ -1068,7 +1074,7 @@
 
   .scope-pill.is-active .scope-count {
     background: var(--accent-soft);
-    color: #134e31;
+    color: var(--accent-ink);
   }
 
   .schedule-filters {
@@ -1112,9 +1118,9 @@
 
   .timeline-block--live {
     padding: 1rem 1.1rem;
-    border: 1px solid var(--accent-border);
+    border: 1px solid var(--success-border);
     border-radius: var(--radius-md);
-    background: var(--accent-soft);
+    background: var(--success-soft);
   }
 
   .timeline-block--live.is-only-canceled {
@@ -1157,7 +1163,7 @@
     width: 0.55rem;
     height: 0.55rem;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--success);
     flex-shrink: 0;
     animation: live-pulse 2s ease-in-out infinite;
   }
@@ -1174,9 +1180,9 @@
   }
 
   .ui-pill--live {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: #115833;
+    background: var(--success-soft);
+    border-color: var(--success-border);
+    color: var(--success-ink);
   }
 
   .series-tag-btn {
@@ -1188,14 +1194,16 @@
     border: 1px solid var(--accent-border) !important;
     border-radius: var(--radius-pill) !important;
     background: var(--accent-soft) !important;
-    color: #134e31 !important;
+    color: var(--accent-ink) !important;
     font-size: 0.76rem !important;
     font-weight: 650 !important;
     cursor: pointer;
   }
 
-  .series-tag-btn:hover {
+  .series-tag-btn:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
     border-color: var(--accent) !important;
+    color: var(--accent-ink) !important;
   }
 
   .card-time-col {
@@ -1219,7 +1227,7 @@
   }
 
   .live-remaining {
-    color: var(--accent);
+    color: var(--success-ink);
     font-weight: 650;
   }
 
@@ -1234,7 +1242,7 @@
   }
 
   .booking-card.is-live {
-    border-color: var(--accent);
+    border-color: var(--success-border);
     background: var(--bg-surface);
     box-shadow: var(--shadow-xs);
   }

@@ -46,7 +46,7 @@
     position: relative;
     margin: 0;
     min-height: 100dvh;
-    background: var(--display-canvas-bg, #ecefe7);
+    background: var(--display-canvas-bg, #f1f5f9);
   }
   .display-alert {
     position: fixed;
@@ -59,12 +59,12 @@
     gap: 0.6rem;
     max-width: min(28rem, calc(100vw - 2.5rem));
     padding: 0.85rem 1.1rem;
-    border: 1px solid var(--danger-border, #eabeb8);
-    border-left: 4px solid var(--danger, #9e2a22);
-    border-radius: var(--radius-md, 0.65rem);
-    background: var(--danger-soft, #fdf0ee);
-    color: #7d201a;
+    border: 1px solid var(--danger-border, #fecdd3);
+    border-left: 4px solid var(--danger, #e11d48);
+    border-radius: var(--radius-md, 0.7rem);
+    background: var(--danger-soft, #fff1f2);
+    color: var(--danger-ink, #9f1239);
     font-weight: 600;
-    box-shadow: var(--shadow-md, 0 10px 28px rgba(24, 44, 35, 0.16));
+    box-shadow: var(--shadow-md, 0 14px 36px rgba(15, 23, 42, 0.11));
   }
 </style>

@@ -1,62 +1,74 @@
 :root {
-  --bg-canvas: #f4f3ee;
-  --bg-surface: #fffefa;
-  --bg-subtle: #eff2eb;
-  --bg-muted: #e5ebe1;
-  --bg-header: #173126;
-  --bg-header-hover: #214536;
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --bg-muted: #e2e8f0;
+  --bg-header: #0f172a;
+  --bg-header-hover: #1e293b;
+  --bg-header-accent: #818cf8;
 
-  --ink-primary: #182c23;
-  --ink-secondary: #3b5448;
-  --ink-muted: #556e62;
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --ink-muted: #526277;
   --ink-on-accent: #ffffff;
-  --ink-on-header: #edf3ee;
+  --ink-on-header: #f1f5f9;
 
-  --accent: #1b6340;
-  --accent-hover: #144b30;
-  --accent-soft: #e3f0e7;
-  --accent-border: #b8d5c2;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-soft-hover: #e0e7ff;
+  --accent-border: #c7d2fe;
+  --accent-ink: #3730a3;
+  --accent-glow: rgba(79, 70, 229, 0.14);
 
-  --danger: #9e2a22;
-  --danger-hover: #7d201a;
-  --danger-soft: #fdf0ee;
-  --danger-border: #eabeb8;
+  --success: #059669;
+  --success-hover: #047857;
+  --success-soft: #ecfdf5;
+  --success-border: #a7f3d0;
+  --success-ink: #065f46;
 
-  --warning: #8a5100;
-  --warning-soft: #fdf6e7;
-  --warning-border: #ead2a0;
+  --danger: #e11d48;
+  --danger-hover: #be123c;
+  --danger-soft: #fff1f2;
+  --danger-border: #fecdd3;
+  --danger-ink: #9f1239;
 
-  --border-subtle: #dde4da;
-  --border-strong: #c0cbc0;
-  --focus-ring: #1d5fa3;
+  --warning: #d97706;
+  --warning-soft: #fffbeb;
+  --warning-border: #fde68a;
+  --warning-ink: #92400e;
 
-  --display-canvas-bg: #ecefe7;
-  --display-stage-bg: #d8e1d6;
-  --display-stage-border: #c2cec0;
-  --display-card-bg: #fffefa;
-  --display-card-border: #d7e0d4;
-  --display-avail-bg: #e1f0e5;
-  --display-avail-border: #b7d6c0;
-  --display-avail-ink: #115833;
-  --display-busy-bg: #fcefe9;
-  --display-busy-border: #e7c0b2;
-  --display-busy-ink: #962c1c;
-  --display-unknown-bg: #e7eae6;
-  --display-unknown-border: #c8d0c7;
-  --display-unknown-ink: #3f5048;
-  --display-footer-bg: #173126;
-  --display-footer-ink: #edf3ee;
-  --display-dot-ok: #5dd890;
-  --display-dot-warn: #e9a34c;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --focus-ring: #2563eb;
 
-  --radius-sm: 0.4rem;
-  --radius-md: 0.65rem;
-  --radius-lg: 0.9rem;
+  --display-canvas-bg: #f1f5f9;
+  --display-stage-bg: #e2e8f0;
+  --display-stage-border: #cbd5e1;
+  --display-card-bg: #ffffff;
+  --display-card-border: rgba(15, 23, 42, 0.08);
+  --display-avail-bg: #ecfdf5;
+  --display-avail-border: #86efac;
+  --display-avail-ink: #065f46;
+  --display-busy-bg: #fff1f2;
+  --display-busy-border: #fda4af;
+  --display-busy-ink: #9f1239;
+  --display-unknown-bg: #f1f5f9;
+  --display-unknown-border: #cbd5e1;
+  --display-unknown-ink: #475569;
+  --display-footer-bg: #0f172a;
+  --display-footer-ink: #f1f5f9;
+  --display-dot-ok: #34d399;
+  --display-dot-warn: #fbbf24;
+
+  --radius-sm: 0.45rem;
+  --radius-md: 0.7rem;
+  --radius-lg: 0.95rem;
   --radius-pill: 9999px;
 
-  --shadow-xs: 0 1px 2px rgba(24, 44, 35, 0.05);
-  --shadow-sm: 0 4px 14px rgba(24, 44, 35, 0.06);
-  --shadow-md: 0 12px 32px rgba(24, 44, 35, 0.09);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 4px 16px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.11);
 
   --font-sans: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -135,28 +147,34 @@ button, a, select, input, textarea {
   white-space: nowrap;
 }
 
-.ui-pill--success {
+.ui-pill--accent {
   background: var(--accent-soft);
   border-color: var(--accent-border);
-  color: #134e31;
+  color: var(--accent-ink);
+}
+
+.ui-pill--success {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success-ink);
 }
 
 .ui-pill--danger {
   background: var(--danger-soft);
   border-color: var(--danger-border);
-  color: #84211b;
+  color: var(--danger-ink);
 }
 
 .ui-pill--warning {
   background: var(--warning-soft);
   border-color: var(--warning-border);
-  color: #744400;
+  color: var(--warning-ink);
 }
 
 .ui-pill--neutral {
-  background: #ecefe9;
-  border-color: #cfd8cd;
-  color: #46584f;
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--ink-secondary);
 }
 
 .room-badge {
@@ -186,21 +204,21 @@ button, a, select, input, textarea {
   background: var(--danger-soft);
   border-color: var(--danger-border);
   border-left: 4px solid var(--danger);
-  color: #7d201a;
+  color: var(--danger-ink);
 }
 
 .ui-banner--success {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  border-left: 4px solid var(--accent);
-  color: #134e31;
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  border-left: 4px solid var(--success);
+  color: var(--success-ink);
 }
 
 .ui-banner--warning {
   background: var(--warning-soft);
   border-color: var(--warning-border);
   border-left: 4px solid var(--warning);
-  color: #744400;
+  color: var(--warning-ink);
 }
 
 .ui-banner--info {
@@ -257,8 +275,8 @@ button, a, select, input, textarea {
   place-items: center;
   padding: 1.5rem;
   background:
-    radial-gradient(circle at 18% 12%, rgba(27, 99, 64, 0.08), transparent 46%),
-    radial-gradient(circle at 86% 88%, rgba(23, 49, 38, 0.07), transparent 45%),
+    radial-gradient(circle at 16% 14%, rgba(79, 70, 229, 0.09), transparent 46%),
+    radial-gradient(circle at 86% 86%, rgba(14, 165, 233, 0.08), transparent 45%),
     var(--bg-canvas);
 }
 
@@ -449,8 +467,8 @@ button, a, select, input, textarea {
 
 .ui-card.is-editing {
   border-color: var(--accent);
-  background: #f8fbf9;
-  box-shadow: 0 0 0 2px rgba(27, 99, 64, 0.12);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-surface));
+  box-shadow: 0 0 0 2px var(--accent-glow);
 }
 
 .ui-form-actions {
@@ -483,8 +501,8 @@ button, a, select, input, textarea {
 }
 
 .ui-modal::backdrop {
-  background: rgba(23, 49, 38, 0.45);
-  backdrop-filter: blur(2px);
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(4px);
 }
 
 .ui-modal-surface {

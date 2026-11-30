@@ -10,11 +10,12 @@
   const widgetIcons = { clock:'clock', branding:'brand', room:'rooms', status:'check-circle', upcoming:'calendar', footer:'monitor', text:'edit', rectangle:'grid' };
   const colorPresets = [
     { id: 'default', vi: 'Mặc định', en: 'Default', bgColor: '', textColor: '', accentColor: '' },
-    { id: 'dark', vi: 'Đêm sâu', en: 'Midnight', bgColor: '#13211b', textColor: '#f3f7f4', accentColor: '#4ade80' },
-    { id: 'slate', vi: 'Than chì', en: 'Slate', bgColor: '#1e293b', textColor: '#f8fafc', accentColor: '#38bdf8' },
-    { id: 'emerald', vi: 'Ngọc bích', en: 'Emerald', bgColor: '#e8f5ec', textColor: '#113c26', accentColor: '#1b6340' },
-    { id: 'warm', vi: 'Vàng ấm', en: 'Warm', bgColor: '#fcf6ea', textColor: '#3b2c14', accentColor: '#b45309' },
-    { id: 'crimson', vi: 'Đỏ trầm', en: 'Crimson', bgColor: '#fdf1ef', textColor: '#5c1811', accentColor: '#b91c1c' }
+    { id: 'dark', vi: 'Đêm sâu', en: 'Midnight', bgColor: '#0f172a', textColor: '#f8fafc', accentColor: '#818cf8' },
+    { id: 'slate', vi: 'Xanh đêm', en: 'Cobalt', bgColor: '#1e293b', textColor: '#f8fafc', accentColor: '#38bdf8' },
+    { id: 'indigo', vi: 'Chàm sáng', en: 'Indigo', bgColor: '#eef2ff', textColor: '#1e1b4b', accentColor: '#4f46e5' },
+    { id: 'emerald', vi: 'Ngọc bích', en: 'Emerald', bgColor: '#ecfdf5', textColor: '#064e3b', accentColor: '#059669' },
+    { id: 'warm', vi: 'Vàng ấm', en: 'Warm', bgColor: '#fffbeb', textColor: '#451a03', accentColor: '#d97706' },
+    { id: 'crimson', vi: 'Đỏ hoa hồng', en: 'Rose', bgColor: '#fff1f2', textColor: '#4c0519', accentColor: '#e11d48' }
   ];
   const partLabels = {
     zone: ['Múi giờ', 'Timezone'],
@@ -100,7 +101,7 @@
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
     const template = defaultDisplayLayout.find(b => b.type === type);
     if (template && !roomBlocks.includes(type) && config.blocks.some(b => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
-    const layer = template ? { ...template, ...(roomBlocks.includes(type) ? { id } : {}), h:Math.min(template.h, config.rows || 24), y:0 } : { id, type, x:0, y:0, w:4, h:2, ...(type === 'text' ? { text: t('Văn bản', 'Text') } : { color:'#dce5db' }) };
+    const layer = template ? { ...template, ...(roomBlocks.includes(type) ? { id } : {}), h:Math.min(template.h, config.rows || 24), y:0 } : { id, type, x:0, y:0, w:4, h:2, ...(type === 'text' ? { text: t('Văn bản', 'Text') } : { color:'#e2e8f0' }) };
     config = { ...config, blocks:[...config.blocks, layer] }; selected = key(layer); popoverTab = 'style'; setMessage('');
   }
   function reorder(delta) {
@@ -391,7 +392,7 @@
                     class:is-active={(block.bgColor || '') === p.bgColor && (block.textColor || '') === p.textColor && (block.accentColor || '') === p.accentColor}
                     onclick={() => replace(selected, { bgColor: p.bgColor, textColor: p.textColor, accentColor: p.accentColor })}
                   >
-                    <span class="preset-swatch" style={`background:${p.bgColor || '#ffffff'};border-color:${p.accentColor || '#b8d5c2'};color:${p.textColor || '#182c23'}`}>Aa</span>
+                    <span class="preset-swatch" style={`background:${p.bgColor || '#ffffff'};border-color:${p.accentColor || '#c7d2fe'};color:${p.textColor || '#0f172a'}`}>Aa</span>
                     <span>{t(p.vi, p.en)}</span>
                   </button>
                 {/each}
@@ -409,14 +410,14 @@
               <label class="color-field">
                 <span>{t('Màu chữ', 'Text color')}</span>
                 <span class="color-ctrl">
-                  <input type="color" value={block.textColor || '#182c23'} oninput={(e) => replace(selected, { textColor: e.currentTarget.value })} />
+                  <input type="color" value={block.textColor || '#0f172a'} oninput={(e) => replace(selected, { textColor: e.currentTarget.value })} />
                   {#if block.textColor}<button type="button" class="clear-btn" aria-label={t('Xóa màu chữ', 'Clear text color')} onclick={() => replace(selected, { textColor: '' })}>×</button>{/if}
                 </span>
               </label>
               <label class="color-field">
                 <span>{t('Màu nhấn', 'Accent')}</span>
                 <span class="color-ctrl">
-                  <input type="color" value={block.accentColor || '#1b6340'} oninput={(e) => replace(selected, { accentColor: e.currentTarget.value })} />
+                  <input type="color" value={block.accentColor || '#4f46e5'} oninput={(e) => replace(selected, { accentColor: e.currentTarget.value })} />
                   {#if block.accentColor}<button type="button" class="clear-btn" aria-label={t('Xóa màu nhấn', 'Clear accent')} onclick={() => replace(selected, { accentColor: '' })}>×</button>{/if}
                 </span>
               </label>
@@ -499,7 +500,7 @@
               <label class="color-field">
                 <span>{t('Màu chữ', 'Text color')}</span>
                 <span class="color-ctrl">
-                  <input type="color" value={block.textColor || '#182c23'} oninput={(e) => replace(selected, { textColor: e.currentTarget.value })} />
+                  <input type="color" value={block.textColor || '#0f172a'} oninput={(e) => replace(selected, { textColor: e.currentTarget.value })} />
                   {#if block.textColor}<button type="button" class="clear-btn" aria-label={t('Xóa màu chữ', 'Clear text color')} onclick={() => replace(selected, { textColor: '' })}>×</button>{/if}
                 </span>
               </label>
@@ -541,7 +542,7 @@
             </div>
           {/if}
         {:else if block.type === 'rectangle'}
-          <label class="color-row">{t('Màu nền', 'Fill color')} <input type="color" value={block.color || '#dce5db'} oninput={(e) => replace(selected, { color:e.currentTarget.value })} /></label>
+          <label class="color-row">{t('Màu nền', 'Fill color')} <input type="color" value={block.color || '#e2e8f0'} oninput={(e) => replace(selected, { color:e.currentTarget.value })} /></label>
           <div class="coordinates">
             {#each ['x','y','w','h'] as field}
               <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
@@ -683,8 +684,8 @@
   }
 
   .layer-row.is-selected {
-    border-color: var(--focus-ring, #1d5fa3);
-    background: #eef5fc;
+    border-color: var(--focus-ring, #2563eb);
+    background: var(--accent-soft, #eef2ff);
   }
 
   .layer-select-btn {
@@ -701,6 +702,18 @@
     text-align: left;
     cursor: pointer;
     min-width: 0;
+    border-radius: var(--radius-sm);
+    transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+  }
+
+  .layer-select-btn:hover:not(:disabled) {
+    background: var(--bg-surface) !important;
+    color: var(--accent-ink) !important;
+  }
+
+  .layer-row.is-selected .layer-select-btn:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
+    color: var(--accent-ink) !important;
   }
 
   .layer-name {
@@ -713,7 +726,7 @@
     width: 0.45rem;
     height: 0.45rem;
     border-radius: 9999px;
-    background: var(--accent, #1b6340);
+    background: var(--accent, #4f46e5);
     flex-shrink: 0;
   }
 
@@ -729,9 +742,10 @@
     cursor: pointer;
   }
 
-  .layer-inspect-btn:hover {
+  .layer-inspect-btn:hover:not(:disabled) {
+    background: var(--accent-soft) !important;
     border-color: var(--accent) !important;
-    color: var(--accent) !important;
+    color: var(--accent-ink) !important;
   }
 
   .layer-bar {
@@ -764,6 +778,12 @@
     color: var(--ink-secondary);
     cursor: pointer;
     list-style: none;
+    transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+  }
+
+  .sidebar-details summary:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
   }
 
   .sidebar-details summary::-webkit-details-marker {
@@ -795,12 +815,12 @@
     max-height: min(80vh, 540px);
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--border-strong, #b8c6bb);
-    border-radius: var(--radius-lg, 0.9rem);
+    border: 1px solid var(--border-strong, #cbd5e1);
+    border-radius: var(--radius-lg, 0.95rem);
     background: var(--bg-surface, #ffffff);
     box-shadow:
-      0 18px 42px -12px rgba(18, 36, 27, 0.28),
-      0 4px 12px -2px rgba(18, 36, 27, 0.12);
+      0 18px 42px -12px rgba(15, 23, 42, 0.25),
+      0 4px 12px -2px rgba(15, 23, 42, 0.1);
     overflow: hidden;
     outline: none;
   }
@@ -848,14 +868,16 @@
     cursor: pointer;
   }
 
-  .icon-mini-btn:hover {
+  .icon-mini-btn:hover:not(:disabled) {
+    background: var(--accent-soft) !important;
     border-color: var(--accent) !important;
-    color: var(--accent) !important;
+    color: var(--accent-ink) !important;
   }
 
-  .icon-mini-btn.is-danger:hover {
-    border-color: var(--danger, #9e2a22) !important;
-    color: var(--danger, #9e2a22) !important;
+  .icon-mini-btn.is-danger:hover:not(:disabled) {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger, #e11d48) !important;
+    color: var(--danger-ink, #9f1239) !important;
   }
 
   .popover-tabs {
@@ -874,16 +896,27 @@
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
-    color: var(--ink-muted);
+    color: var(--ink-secondary);
     font-size: 0.82rem;
     font-weight: 650;
     cursor: pointer;
   }
 
-  .popover-tabs button.is-active {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-    color: #134e31;
+  .popover-tabs button:hover:not(:disabled) {
+    background: var(--bg-subtle) !important;
+    border-color: var(--border-subtle) !important;
+    color: var(--ink-primary) !important;
+  }
+
+  .popover-tabs button.is-active,
+  .popover-tabs button.is-active:hover:not(:disabled) {
+    background: var(--accent-soft) !important;
+    border-color: var(--accent-border) !important;
+    color: var(--accent-ink) !important;
+  }
+
+  .popover-tabs button.is-active:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
   }
 
   .popover-body {
@@ -950,14 +983,26 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
+    color: var(--ink-primary);
     font-size: 0.85rem;
     cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+  }
+
+  .toggle-chip:hover {
+    background: var(--bg-muted);
+    border-color: var(--border-strong);
   }
 
   .toggle-chip:has(input:checked) {
     background: var(--accent-soft);
     border-color: var(--accent-border);
-    color: #134e31;
+    color: var(--accent-ink);
+  }
+
+  .toggle-chip:has(input:checked):hover {
+    background: var(--accent-soft-hover);
+    border-color: var(--accent);
   }
 
   .color-row {
@@ -1009,10 +1054,21 @@
     cursor: pointer;
   }
 
-  .preset-chip.is-active {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: #134e31;
+  .preset-chip:hover:not(:disabled) {
+    background: var(--bg-muted) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--ink-primary) !important;
+  }
+
+  .preset-chip.is-active,
+  .preset-chip.is-active:hover:not(:disabled) {
+    border-color: var(--accent) !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent-ink) !important;
+  }
+
+  .preset-chip.is-active:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
   }
 
   .preset-swatch {
@@ -1055,13 +1111,19 @@
     cursor: pointer;
   }
 
+  .clear-btn:hover:not(:disabled) {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger-ink) !important;
+  }
+
   .contrast-warn {
     margin: 0;
     padding: 0.45rem 0.65rem;
-    border: 1px solid #e7c079;
+    border: 1px solid var(--warning-border);
     border-radius: var(--radius-sm);
-    background: #fef8eb;
-    color: #7a4b0b;
+    background: var(--warning-soft);
+    color: var(--warning-ink);
     font-size: 0.82rem;
     font-weight: 500;
   }

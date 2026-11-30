@@ -697,7 +697,7 @@
   :global(.brand-mark) {
     width: 1.25rem;
     height: 1.25rem;
-    color: #82d4a5;
+    color: var(--bg-header-accent, #818cf8);
   }
 
   .dashboard {
@@ -738,11 +738,11 @@
   .eyebrow-line {
     width: 1.25rem;
     height: 1px;
-    background: rgba(237, 243, 238, 0.35);
+    background: rgba(241, 245, 249, 0.3);
   }
 
   .eyebrow-sub {
-    color: rgba(237, 243, 238, 0.82);
+    color: rgba(241, 245, 249, 0.78);
   }
 
   .account-bar {
@@ -844,13 +844,13 @@
 
   .workspace-nav a:hover {
     color: var(--ink-primary);
-    background: rgba(27, 99, 64, 0.05);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
   }
 
   .workspace-nav a[aria-current='page'] {
     color: var(--accent);
     border-bottom-color: var(--accent);
-    background: rgba(255, 254, 250, 0.65);
+    background: var(--bg-surface);
   }
 
   .workspace-content {

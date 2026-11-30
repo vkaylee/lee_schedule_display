@@ -181,16 +181,17 @@
 
   .lang-menu .lang-trigger:hover:not(:disabled) {
     background: var(--bg-header-hover);
-    border-color: rgba(255, 255, 255, 0.38);
+    border-color: rgba(255, 255, 255, 0.42);
+    color: #ffffff;
   }
 
   .lang-menu .lang-trigger[aria-expanded='true'] {
     background: var(--bg-header-hover);
-    border-color: rgba(130, 212, 165, 0.75);
+    border-color: color-mix(in srgb, var(--bg-header-accent, #818cf8) 75%, transparent);
   }
 
   .lang-menu .lang-trigger:focus-visible {
-    outline: 2px solid #82d4a5;
+    outline: 2px solid var(--bg-header-accent, #818cf8);
     outline-offset: 2px;
   }
 
@@ -224,7 +225,7 @@
   :global(.lang-globe) {
     width: 1rem;
     height: 1rem;
-    color: #82d4a5;
+    color: var(--bg-header-accent, #818cf8);
   }
 
   .lang-menu.is-light :global(.lang-globe) {
@@ -308,13 +309,13 @@
   .lang-menu .lang-option.is-selected,
   .lang-menu .lang-option.is-selected:hover:not(:disabled) {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-ink);
     font-weight: 650;
   }
 
   .lang-menu .lang-option.is-selected.is-active {
-    background: #d5eadd;
-    color: var(--accent);
+    background: var(--accent-soft-hover);
+    color: var(--accent-ink);
   }
 
   .lang-option-main {
@@ -341,8 +342,8 @@
   }
 
   .lang-option.is-selected .lang-tag {
-    background: rgba(27, 99, 64, 0.14);
-    color: var(--accent);
+    background: var(--accent-glow);
+    color: var(--accent-ink);
   }
 
   .lang-option-label {
