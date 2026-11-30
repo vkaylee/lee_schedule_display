@@ -39,6 +39,13 @@ Sau khi build, chạy `./schedule-display backup /path/to/schedule.db /path/to/n
 
 Để diễn tập, sao chép bản sao lưu đến một đường dẫn mới trong môi trường riêng, mở bằng SQLite và chạy `PRAGMA integrity_check`, sau đó kiểm tra dữ liệu và luồng nghiệp vụ. Không khôi phục đè DB thật nếu chưa được duyệt riêng. Cần chốt lịch sao lưu, lưu giữ, mã hóa và mục tiêu khôi phục trước vận hành.
 
+### Nâng cấp và khôi phục schema (Goose)
+
+- **DB hỗ trợ:** ứng dụng quản lý schema bằng Goose (`goose_db_version`, baseline phiên bản `1` tương đương schema 23) và tự động nâng cấp một lần từ DB rỗng hoặc DB cũ `user_version` `19–23` khi khởi động; các phiên bản khác, DB có bảng lạ, trạng thái song song mâu thuẫn giữa `goose_db_version` và `user_version`, hoặc phiên bản Goose tương lai bị từ chối trước khi phục vụ request.
+- **Trước nâng cấp:** dừng ứng dụng (mô hình một instance), tạo bản sao lưu nhất quán bằng `./schedule-display backup`, sau đó diễn tập khôi phục sang đường dẫn riêng và kiểm tra `PRAGMA integrity_check`.
+- **Điều kiện dừng và kiểm tra sau nâng cấp:** nếu log migration báo lỗi, phiên bản tương lai hoặc lỗi kiểm tra khóa ngoại/schema, giữ ứng dụng ở trạng thái dừng và không sửa tay `goose_db_version` hay `user_version`. Sau nâng cấp thành công, xác nhận log version mới, kiểm tra `GET /api/health` và luồng đăng nhập/lịch trước khi mở lưu lượng.
+- **Đường khôi phục:** không dùng down migration để quay lại bản cũ khi có dữ liệu quan trọng. Để quay về sau khi migration đã commit, dừng ứng dụng, khôi phục bản sao lưu trước nâng cấp bằng quy trình đã kiểm thử và chạy lại binary cũ; dữ liệu ghi sau thời điểm sao lưu sẽ mất nếu không đối chiếu lại.
+
 ## Phát triển
 
 Chạy tại `http://localhost:8080` trên chính máy phát triển:

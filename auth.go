@@ -9,12 +9,17 @@ import (
 	"crypto/tls"
 	"database/sql"
 	"database/sql/driver"
+	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/go-ldap/ldap/v3"
+	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/database"
 	"io"
+	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -182,11 +187,133 @@ func ldapAuthenticate(username, password string) (string, bool, error) {
 	return subject, true, nil
 }
 
+//go:embed migrations/*.sql
+var embeddedMigrations embed.FS
+
+const gooseVersionTable = "goose_db_version"
+const gooseBaselineVersion int64 = 1
+
 func migrate(db *sql.DB) error {
 	return migrateContext(context.Background(), db)
 }
 
-func migrateContext(ctx context.Context, db *sql.DB) (resultErr error) {
+func migrateContext(ctx context.Context, db *sql.DB) error {
+	return migrateContextWithFS(ctx, db, nil)
+}
+
+func migrateContextWithFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
+	if fsys == nil {
+		sub, err := fs.Sub(embeddedMigrations, "migrations")
+		if err != nil {
+			return err
+		}
+		fsys = sub
+	}
+	state, err := inspectDatabaseState(ctx, db)
+	if err != nil {
+		return err
+	}
+	if state.hasGooseTable {
+		if state.userVersion != 0 {
+			return fmt.Errorf("conflicting database version state: goose table exists with user_version=%d", state.userVersion)
+		}
+		if state.gooseRowCount == 0 || state.gooseUnapplied > 0 {
+			return errors.New("incomplete goose migration table state")
+		}
+		if state.gooseMaxApplied == 0 && state.objects > 1 {
+			return errors.New("incomplete or conflicting database migration state")
+		}
+	} else {
+		switch {
+		case state.userVersion == 0:
+			if state.objects != 0 {
+				return errors.New("database is not empty: create a new empty database")
+			}
+			log.Printf("database migration: initializing fresh database with goose")
+		case state.userVersion >= 19 && state.userVersion <= 23:
+			if err := migrateLegacyToGoose(ctx, db); err != nil {
+				return err
+			}
+		default:
+			return errors.New("unsupported database version")
+		}
+	}
+
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3,
+		db,
+		fsys,
+		goose.WithTableName(gooseVersionTable),
+		goose.WithDisableGlobalRegistry(true),
+		goose.WithLogger(goose.NopLogger()),
+	)
+	if err != nil {
+		return err
+	}
+	current, target, err := provider.GetVersions(ctx)
+	if err != nil {
+		return err
+	}
+	if current > target {
+		return fmt.Errorf("unsupported future database version %d (max supported %d)", current, target)
+	}
+	hasPending, err := provider.HasPending(ctx)
+	if err != nil {
+		return err
+	}
+	if hasPending {
+		log.Printf("database migration: applying goose migrations version=%d -> %d", current, target)
+		if _, err := provider.Up(ctx); err != nil {
+			return err
+		}
+	}
+	return verifyPostMigration(ctx, db)
+}
+
+type dbMigrationState struct {
+	userVersion     int
+	objects         int
+	hasGooseTable   bool
+	gooseRowCount   int
+	gooseUnapplied  int
+	gooseMaxApplied int64
+}
+
+func inspectDatabaseState(ctx context.Context, db *sql.DB) (dbMigrationState, error) {
+	var state dbMigrationState
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return state, err
+	}
+	defer conn.Close()
+
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return state, err
+	}
+	defer tx.Rollback()
+
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&state.userVersion); err != nil {
+		return state, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").Scan(&state.objects); err != nil {
+		return state, err
+	}
+	var gooseTables int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?", gooseVersionTable).Scan(&gooseTables); err != nil {
+		return state, err
+	}
+	state.hasGooseTable = gooseTables > 0
+	if state.hasGooseTable {
+		query := fmt.Sprintf("SELECT count(*), COALESCE(SUM(CASE WHEN is_applied=0 THEN 1 ELSE 0 END), 0), COALESCE(MAX(CASE WHEN is_applied=1 THEN version_id END), -1) FROM %s", gooseVersionTable)
+		if err := tx.QueryRowContext(ctx, query).Scan(&state.gooseRowCount, &state.gooseUnapplied, &state.gooseMaxApplied); err != nil {
+			return state, err
+		}
+	}
+	return state, nil
+}
+
+func migrateLegacyToGoose(ctx context.Context, db *sql.DB) (resultErr error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -212,13 +339,21 @@ func migrateContext(ctx context.Context, db *sql.DB) (resultErr error) {
 		return err
 	}
 	defer tx.Rollback()
-	var version int
+
+	var version, gooseTables int
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version != 0 && version != 19 && version != 20 && version != 21 && version != 22 && version != 23 {
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?", gooseVersionTable).Scan(&gooseTables); err != nil {
+		return err
+	}
+	if gooseTables > 0 {
+		return errors.New("conflicting database version state")
+	}
+	if version < 19 || version > 23 {
 		return errors.New("unsupported database version")
 	}
+	startVersion := version
 	if version == 19 {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE users_migration (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, password_hash BLOB NOT NULL, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), language TEXT NOT NULL DEFAULT 'vi' CHECK(language IN ('vi','en','zh-CN')));
 INSERT INTO users_migration SELECT id,username,salt,password_hash,active,language FROM users;
@@ -270,42 +405,61 @@ PRAGMA user_version=23`); err != nil {
 		}
 		version = 23
 	}
-	if version == 0 {
-		var objects int
-		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'`).Scan(&objects); err != nil {
-			return err
-		}
-		if objects != 0 {
-			return errors.New("database is not empty: create a new empty database")
-		}
-		if _, err := tx.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, password_hash BLOB NOT NULL, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), language TEXT NOT NULL DEFAULT 'vi' CHECK(language IN ('vi','en','zh-CN')), is_admin INTEGER NOT NULL DEFAULT 1 CHECK(is_admin IN (0,1)), ldap_subject TEXT NOT NULL DEFAULT '');
-CREATE UNIQUE INDEX users_ldap_subject ON users(ldap_subject) WHERE ldap_subject<>'';
-CREATE TABLE sessions (token_hash BLOB PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
-CREATE TABLE account_audit (id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, target_id INTEGER NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)), show_title INTEGER NOT NULL DEFAULT 0 CHECK (show_title IN (0,1)), show_organizer INTEGER NOT NULL DEFAULT 0 CHECK (show_organizer IN (0,1)));
-CREATE TABLE bookings (id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL REFERENCES rooms(id), title TEXT NOT NULL, organizer TEXT NOT NULL, private INTEGER NOT NULL CHECK(private IN (0,1)), starts INTEGER NOT NULL, ends INTEGER NOT NULL CHECK(ends > starts), canceled INTEGER NOT NULL DEFAULT 0 CHECK(canceled IN (0,1)), version INTEGER NOT NULL DEFAULT 1);
-CREATE INDEX bookings_room_time ON bookings(room_id, starts, ends) WHERE canceled = 0;
-CREATE TABLE booking_audit (id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, booking_id INTEGER NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE devices (id INTEGER PRIMARY KEY, name TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)), language TEXT NOT NULL DEFAULT 'vi' CHECK(language IN ('vi','en','zh-CN')), display_config TEXT NOT NULL DEFAULT '', public_id TEXT NOT NULL DEFAULT '');
-CREATE UNIQUE INDEX devices_public_id ON devices(public_id) WHERE public_id<>'';
-CREATE TABLE booking_series (id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL REFERENCES rooms(id), title TEXT NOT NULL, organizer TEXT NOT NULL, private INTEGER NOT NULL CHECK(private IN (0,1)), rule TEXT NOT NULL, actor_id INTEGER NOT NULL REFERENCES users(id), checked_through INTEGER, version INTEGER NOT NULL DEFAULT 1, canceled INTEGER NOT NULL DEFAULT 0 CHECK(canceled IN (0,1)));
-CREATE TABLE series_occurrences (series_id INTEGER NOT NULL REFERENCES booking_series(id), original_starts INTEGER NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL CHECK(ends > starts), version INTEGER NOT NULL DEFAULT 1, canceled INTEGER NOT NULL DEFAULT 0 CHECK(canceled IN (0,1)), skipped INTEGER NOT NULL DEFAULT 0 CHECK(skipped IN (0,1)), room_id INTEGER REFERENCES rooms(id), title TEXT, organizer TEXT, private INTEGER CHECK(private IN (0,1)), PRIMARY KEY(series_id,original_starts));
-CREATE INDEX series_occurrences_time ON series_occurrences(starts,ends);
-CREATE TABLE occurrence_audit (id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, series_id INTEGER NOT NULL, original_starts INTEGER NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE conflict_alerts (id INTEGER PRIMARY KEY, series_a INTEGER NOT NULL, original_a INTEGER NOT NULL, series_b INTEGER NOT NULL, original_b INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), acknowledged INTEGER NOT NULL DEFAULT 0 CHECK(acknowledged IN (0,1)), UNIQUE(series_a,original_a,series_b,original_b));
-CREATE TABLE conflict_scan_status(id INTEGER PRIMARY KEY CHECK(id=1),last_success INTEGER,checked_from INTEGER,checked_through INTEGER,attempt INTEGER NOT NULL DEFAULT 0,failed INTEGER NOT NULL DEFAULT 0 CHECK(failed IN (0,1)));
-INSERT INTO conflict_scan_status(id) VALUES(1);
-CREATE TABLE room_scan_status(room_id INTEGER PRIMARY KEY REFERENCES rooms(id),last_success INTEGER,checked_from INTEGER,checked_through INTEGER,attempt INTEGER NOT NULL DEFAULT 0,failed INTEGER NOT NULL DEFAULT 0 CHECK(failed IN (0,1)));
-CREATE TABLE materialization_coverage(series_id INTEGER PRIMARY KEY REFERENCES booking_series(id), starts INTEGER NOT NULL, ends INTEGER NOT NULL CHECK(ends>starts));
-CREATE TABLE series_audit (id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, series_id INTEGER NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE series_creation_keys (actor_id INTEGER NOT NULL REFERENCES users(id), idempotency_key TEXT NOT NULL, payload_hash BLOB NOT NULL, series_id INTEGER NOT NULL REFERENCES booking_series(id), created_at INTEGER NOT NULL, PRIMARY KEY(actor_id, idempotency_key));
-CREATE TABLE ldap_config (id INTEGER PRIMARY KEY CHECK(id=1), url TEXT NOT NULL, bind_dn TEXT NOT NULL, bind_password TEXT NOT NULL, base_dn TEXT NOT NULL);
-PRAGMA user_version=23`); err != nil {
-			return err
-		}
+	if err := verifyCompatibleSchema(ctx, tx); err != nil {
+		return err
 	}
+	if err := verifyForeignKeys(ctx, tx); err != nil {
+		return err
+	}
+	store, err := database.NewStore(database.DialectSQLite3, gooseVersionTable)
+	if err != nil {
+		return err
+	}
+	if err := store.CreateVersionTable(ctx, tx); err != nil {
+		return err
+	}
+	if err := store.Insert(ctx, tx, database.InsertRequest{Version: 0}); err != nil {
+		return err
+	}
+	if err := store.Insert(ctx, tx, database.InsertRequest{Version: gooseBaselineVersion}); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "PRAGMA user_version=0"); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	log.Printf("database migration: transitioned legacy user_version=%d -> goose version=%d", startVersion, gooseBaselineVersion)
+	return nil
+}
+
+func verifyPostMigration(ctx context.Context, db *sql.DB) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if err := verifyCompatibleSchema(ctx, tx); err != nil {
+		return err
+	}
+	return verifyForeignKeys(ctx, tx)
+}
+
+func verifyCompatibleSchema(ctx context.Context, tx *sql.Tx) error {
 	var compatible bool
-	if err := tx.QueryRow(`SELECT
+	if err := tx.QueryRowContext(ctx, `SELECT
+(SELECT COUNT(*) FROM pragma_table_info('users') WHERE name IN ('id','username','salt','password_hash','active','language','is_admin','ldap_subject'))=8 AND
+(SELECT COUNT(*) FROM pragma_table_info('users'))=8 AND
+(SELECT COUNT(*) FROM pragma_index_list('users') WHERE name='users_ldap_subject' AND "unique"=1 AND partial=1)=1 AND
+(SELECT COUNT(*) FROM pragma_table_info('ldap_config') WHERE name IN ('id','url','bind_dn','bind_password','base_dn'))=5 AND
 (SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name IN ('id','name','revoked','language','display_config','public_id'))=6 AND
 (SELECT COUNT(*) FROM pragma_table_info('devices'))=6 AND
 (SELECT COUNT(*) FROM pragma_table_info('booking_series') WHERE name IN ('id','room_id','title','organizer','private','rule','actor_id','checked_through','version','canceled'))=10 AND
@@ -331,24 +485,23 @@ PRAGMA user_version=23`); err != nil {
 	if !compatible {
 		return errors.New("unsupported or incomplete database schema")
 	}
-	{
-		rows, err := tx.Query("PRAGMA foreign_key_check")
-		if err != nil {
-			return err
-		}
-		if rows.Next() {
-			rows.Close()
-			return errors.New("database migration left foreign key violations")
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
+	return nil
+}
+
+func verifyForeignKeys(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
 	}
-	return tx.Commit()
+	if rows.Next() {
+		rows.Close()
+		return errors.New("database migration left foreign key violations")
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	return rows.Close()
 }
 
 func bootstrap(db *sql.DB, username, password string) error {

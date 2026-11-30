@@ -67,9 +67,12 @@ func TestCurrentSeriesSchema(t *testing.T) {
 	if err = migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 23 {
-		t.Fatalf("version=%d err=%v", version, err)
+	var version, gooseVersion int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 0 {
+		t.Fatalf("user_version=%d err=%v", version, err)
+	}
+	if err = db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1").Scan(&gooseVersion); err != nil || gooseVersion != 1 {
+		t.Fatalf("gooseVersion=%d err=%v", gooseVersion, err)
 	}
 	for _, stmt := range []string{
 		"DROP TABLE series_audit",
