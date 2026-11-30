@@ -10,6 +10,7 @@
   import Devices from './Devices.svelte';
   import PublicDisplay from './PublicDisplay.svelte';
   import { translate } from './i18n.js';
+  import { countScheduleStatus } from './bookings-view.js';
   const displayMatch = window.location.pathname.match(/^\/display\/([0-9a-f]{32})$/);
 
   let t;
@@ -47,10 +48,10 @@
     overviewLoading = true;
     overviewError = false;
     try {
-      const responses = await Promise.all(['/api/rooms', '/api/bookings', '/api/devices'].map(url => fetch(url, { cache: 'no-store' })));
+      const responses = await Promise.all(['/api/rooms', '/api/bookings', '/api/series', '/api/devices'].map(url => fetch(url, { cache: 'no-store' })));
       if (responses.some(response => !response.ok)) throw new Error();
-      const [rooms, bookings, devices] = await Promise.all(responses.map(response => response.json()));
-      if (request === overviewRequest) overview = { rooms, bookings, devices };
+      const [rooms, bookings, series, devices] = await Promise.all(responses.map(response => response.json()));
+      if (request === overviewRequest) overview = { rooms, bookings, series, devices };
     } catch {
       if (request === overviewRequest) overviewError = true;
     } finally {
@@ -59,6 +60,7 @@
   }
 
   $: if (session && activeView === 'overview') loadOverview();
+  $: scheduleCounts = overview ? countScheduleStatus(overview.bookings, overview.series, Math.floor(Date.now() / 1000)) : { live: 0, upcoming: 0 };
 
   onMount(() => {
     const syncView = () => { const view = window.location.hash.slice(1); if (views.includes(view)) activeView = view; };
@@ -419,8 +421,14 @@
                   <p class="overview-label">{t('LỊCH SẮP TỚI', 'UPCOMING BOOKINGS')}</p>
                   <span class="kpi-icon" aria-hidden="true"><Icon name="calendar" /></span>
                 </div>
-                <strong>{overview.bookings.filter(booking => !booking.canceled && booking.starts * 1000 > Date.now()).length}</strong>
-                <p>{t('Lịch chưa bắt đầu', 'Bookings yet to start')}</p>
+                <strong>{scheduleCounts.upcoming}</strong>
+                <p>
+                  {#if scheduleCounts.live > 0}
+                    {scheduleCounts.live} {t('đang diễn ra', 'happening now')} · {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
+                  {:else}
+                    {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
+                  {/if}
+                </p>
                 <a href="#bookings">{t('Xem lịch phòng', 'View bookings')} <span aria-hidden="true">→</span></a>
               </article>
 
