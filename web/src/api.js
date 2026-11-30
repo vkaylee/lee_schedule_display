@@ -153,7 +153,7 @@ export async function apiFetch(input, init = {}) {
 export function validateTokenLifetime(settings) {
   return Number.isInteger(settings.access_minutes)
     && settings.access_minutes >= 1
-    && settings.access_minutes <= 60
+    && settings.access_minutes <= 10080
     && Number.isInteger(settings.refresh_hours)
     && settings.refresh_hours >= 1
     && settings.refresh_hours <= 720

@@ -8,7 +8,7 @@ Quản trị viên cấu hình riêng thời hạn access token và refresh toke
 
 ## Quyết định và giới hạn
 
-- Giá trị đã duyệt: access token 15 phút, refresh token 12 giờ; giới hạn nhập lần lượt 1–60 phút và 1 giờ–30 ngày. Refresh token phải có thời hạn dài hơn access token.
+- Giá trị đã duyệt: access token 15 phút, refresh token 12 giờ; giới hạn nhập lần lượt 1–10080 phút (7 ngày; cập nhật từ giới hạn ban đầu 60 phút) và 1 giờ–30 ngày. Refresh token phải có thời hạn dài hơn access token.
 - Mỗi lần refresh thành công cấp access token và refresh token mới theo cấu hình hiện hành. Token đã cấp giữ thời hạn cũ; thay đổi cấu hình không thu hồi phiên.
 - Refresh token xoay vòng một lần, hết hạn theo thời gian không hoạt động; không đặt giới hạn phiên tuyệt đối. Phiên hoạt động liên tục có thể tồn tại vô hạn.
 - Token là giá trị ngẫu nhiên, lưu bản băm phía server; cookie HttpOnly, Secure, SameSite, bảo vệ Origin/CSRF. Không ghi token vào log. Chỉ quản trị viên đọc/sửa cấu hình.

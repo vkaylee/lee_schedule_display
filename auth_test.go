@@ -263,12 +263,20 @@ func TestTokenLifetimeConfigurationAndRefresh(t *testing.T) {
 	for _, invalidPayload := range []string{
 		`{"access_minutes":60,"refresh_hours":1}`,
 		`{"access_minutes":0,"refresh_hours":12}`,
-		`{"access_minutes":61,"refresh_hours":12}`,
+		`{"access_minutes":10080,"refresh_hours":168}`,
+		`{"access_minutes":10081,"refresh_hours":169}`,
 		`{"access_minutes":15,"refresh_hours":721}`,
 	} {
 		if invalid := request("PUT", "/api/admin/token-lifetime", invalidPayload, access, loginBody.CSRF); invalid.Code != http.StatusBadRequest {
 			t.Fatalf("invalid duration %s status = %d", invalidPayload, invalid.Code)
 		}
+	}
+	maximum := request("PUT", "/api/admin/token-lifetime", `{"access_minutes":10080,"refresh_hours":169}`, access, loginBody.CSRF)
+	if maximum.Code != http.StatusNoContent {
+		t.Fatalf("maximum duration status = %d, body=%s", maximum.Code, maximum.Body.String())
+	}
+	if reset := request("PUT", "/api/admin/token-lifetime", `{"access_minutes":20,"refresh_hours":24}`, access, loginBody.CSRF); reset.Code != http.StatusNoContent {
+		t.Fatalf("reset duration status = %d", reset.Code)
 	}
 	// Missing X-CSRF-Token header even when cookie is present must return 403
 	headerMissingReq := httptest.NewRequest("POST", "https://example.test/api/session/refresh", nil)

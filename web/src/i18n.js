@@ -140,7 +140,7 @@ const zhCN = {
   'Refresh token': '刷新令牌',
   'minutes': '分钟',
   'hours': '小时',
-  'Range: 1–60 minutes.': '范围：1–60 分钟。',
+  'Range: 1–10080 minutes.': '范围：1–10080 分钟。',
   'Range: 1–720 hours, longer than access token.': '范围：1–720 小时，且必须长于访问令牌。',
   'Loading settings…': '正在加载设置…',
   'Could not load token lifetime settings.': '无法加载令牌有效期设置。',

@@ -484,7 +484,7 @@ func isSQLiteBusy(err error) bool {
 }
 
 func validTokenLifetime(lifetime tokenLifetime) bool {
-	return lifetime.AccessMinutes >= 1 && lifetime.AccessMinutes <= 60 && lifetime.RefreshHours >= 1 && lifetime.RefreshHours <= 720 && time.Duration(lifetime.RefreshHours)*time.Hour > time.Duration(lifetime.AccessMinutes)*time.Minute
+	return lifetime.AccessMinutes >= 1 && lifetime.AccessMinutes <= 10080 && lifetime.RefreshHours >= 1 && lifetime.RefreshHours <= 720 && time.Duration(lifetime.RefreshHours)*time.Hour > time.Duration(lifetime.AccessMinutes)*time.Minute
 }
 
 func setTokenCookie(w http.ResponseWriter, name, value string, secure, httpOnly bool, expires time.Time, maxAge int) {

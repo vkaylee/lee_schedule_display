@@ -5,7 +5,9 @@ assert.equal(validateTokenLifetime({ access_minutes: 15, refresh_hours: 12 }), t
 assert.equal(validateTokenLifetime({ access_minutes: 1, refresh_hours: 1 }), true);
 assert.equal(validateTokenLifetime({ access_minutes: 60, refresh_hours: 1 }), false);
 assert.equal(validateTokenLifetime({ access_minutes: 0, refresh_hours: 12 }), false);
-assert.equal(validateTokenLifetime({ access_minutes: 61, refresh_hours: 12 }), false);
+assert.equal(validateTokenLifetime({ access_minutes: 10080, refresh_hours: 169 }), true);
+assert.equal(validateTokenLifetime({ access_minutes: 10080, refresh_hours: 168 }), false);
+assert.equal(validateTokenLifetime({ access_minutes: 10081, refresh_hours: 169 }), false);
 assert.equal(validateTokenLifetime({ access_minutes: 15.5, refresh_hours: 12 }), false);
 assert.equal(validateTokenLifetime({ access_minutes: 15, refresh_hours: 721 }), false);
 assert.equal(validateTokenLifetime({ access_minutes: 15, refresh_hours: '12' }), false);

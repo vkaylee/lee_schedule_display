@@ -9,6 +9,48 @@ import (
 	"testing/fstest"
 )
 
+func TestTokenLifetimeMigrationPreservesConfig(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	sql1, err := embeddedMigrations.ReadFile("migrations/00001_initial_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql2, err := embeddedMigrations.ReadFile("migrations/00002_token_lifetime.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys := fstest.MapFS{"00001_initial_schema.sql": {Data: sql1}, "00002_token_lifetime.sql": {Data: sql2}}
+	if err := migrateContextWithFS(context.Background(), db, fsys); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE token_lifetime_config SET access_minutes=42, refresh_hours=24 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var access, refresh int
+	if err := db.QueryRow("SELECT access_minutes,refresh_hours FROM token_lifetime_config WHERE id=1").Scan(&access, &refresh); err != nil || access != 42 || refresh != 24 {
+		t.Fatalf("config = %d, %d: %v", access, refresh, err)
+	}
+	if _, err := db.Exec("UPDATE token_lifetime_config SET access_minutes=10080,refresh_hours=169 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"UPDATE token_lifetime_config SET access_minutes=10081 WHERE id=1", "UPDATE token_lifetime_config SET refresh_hours=168 WHERE id=1"} {
+		if _, err := db.Exec(query); err == nil {
+			t.Fatalf("accepted invalid update: %s", query)
+		}
+	}
+	if err := migrate(db); err != nil {
+		t.Fatalf("repeat migration: %v", err)
+	}
+}
+
 func TestFreshSchemaAndRejectExistingDatabases(t *testing.T) {
 	for _, version := range []int{0, 1, 17, 18, 19, 20, 21, 22, 23} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
@@ -56,7 +98,7 @@ func TestFreshSchemaAndRejectExistingDatabases(t *testing.T) {
 	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 0 {
 		t.Fatalf("user_version %d: %v", version, err)
 	}
-	if err = db.QueryRow(`SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1`).Scan(&gooseVersion); err != nil || gooseVersion != 2 {
+	if err = db.QueryRow(`SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1`).Scan(&gooseVersion); err != nil || gooseVersion != 3 {
 		t.Fatalf("gooseVersion %d: %v", gooseVersion, err)
 	}
 	if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('devices') WHERE name IN ('room_id','token_hash','last_seen')`).Scan(&legacy); err != nil || legacy != 0 {
@@ -120,7 +162,7 @@ INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1);`); err != nil {
 			t.Fatalf("expected recovery from fresh v0 goose table, got: %v", err)
 		}
 		var gooseVer int
-		if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1").Scan(&gooseVer); err != nil || gooseVer != 2 {
+		if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1").Scan(&gooseVer); err != nil || gooseVer != 3 {
 			t.Fatalf("gooseVer=%d err=%v", gooseVer, err)
 		}
 	})
@@ -176,7 +218,7 @@ CREATE TABLE users (id INTEGER PRIMARY KEY);`); err != nil {
 		if err := migrate(db); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(`INSERT INTO goose_db_version(version_id,is_applied) VALUES(3,1)`); err != nil {
+		if _, err := db.Exec(`INSERT INTO goose_db_version(version_id,is_applied) VALUES(4,1)`); err != nil {
 			t.Fatal(err)
 		}
 		if err := migrate(db); err == nil {
@@ -203,10 +245,15 @@ CREATE TABLE users (id INTEGER PRIMARY KEY);`); err != nil {
 		if err != nil {
 			t.Fatal(err)
 		}
+		sql3, err := embeddedMigrations.ReadFile("migrations/00003_token_lifetime_seven_days.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
 		fsys := fstest.MapFS{
-			"00001_initial_schema.sql": {Data: sql1},
-			"00002_token_lifetime.sql": {Data: sql2},
-			"00003_bad.sql": {Data: []byte(`-- +goose Up
+			"00001_initial_schema.sql":           {Data: sql1},
+			"00002_token_lifetime.sql":           {Data: sql2},
+			"00003_token_lifetime_seven_days.sql": {Data: sql3},
+			"00004_bad.sql": {Data: []byte(`-- +goose Up
 CREATE TABLE temp_added (id INTEGER PRIMARY KEY);
 INVALID SQL STATEMENT HERE;
 `)},
@@ -215,7 +262,7 @@ INVALID SQL STATEMENT HERE;
 			t.Fatal("expected failing goose migration error")
 		}
 		var gooseVer, addedTables int
-		if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1").Scan(&gooseVer); err != nil || gooseVer != 2 {
+		if err := db.QueryRow("SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied=1").Scan(&gooseVer); err != nil || gooseVer != 3 {
 			t.Fatalf("gooseVer=%d err=%v", gooseVer, err)
 		}
 		if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='temp_added'").Scan(&addedTables); err != nil || addedTables != 0 {

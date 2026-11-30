@@ -652,8 +652,8 @@
           {:else}
             <div class="ui-view-body">
               <form class="ui-card token-lifetime-form" onsubmit={saveTokenLifetime}>
-                <label for="access-minutes">{t('Access token', 'Access token')} ({t('phút', 'minutes')}) <small>{t('Từ 1 đến 60 phút.', 'Range: 1–60 minutes.')}</small></label>
-                <input id="access-minutes" type="number" min="1" max="60" step="1" required bind:value={tokenLifetime.access_minutes} />
+                <label for="access-minutes">{t('Access token', 'Access token')} ({t('phút', 'minutes')}) <small>{t('Từ 1 đến 10080 phút.', 'Range: 1–10080 minutes.')}</small></label>
+                <input id="access-minutes" type="number" min="1" max="10080" step="1" required bind:value={tokenLifetime.access_minutes} />
                 <label for="refresh-hours">{t('Refresh token', 'Refresh token')} ({t('giờ', 'hours')}) <small>{t('Từ 1 đến 720 giờ và phải dài hơn access token.', 'Range: 1–720 hours, longer than access token.')}</small></label>
                 <input id="refresh-hours" type="number" min="1" max="720" step="1" required bind:value={tokenLifetime.refresh_hours} />
                 <div class="ui-form-actions">
