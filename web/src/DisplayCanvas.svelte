@@ -1,6 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
-  import { displaySchedule, formatDuration, formatScheduleDateTime, meetingProgress } from './display-schedule.js';
+  import { displaySchedule, fittingUpcomingCount, formatDuration, formatScheduleDateTime, meetingProgress } from './display-schedule.js';
   import { canvasScale, gridCell, hexColorRe, moveBlock, resizeEdges } from './display-layout.js';
   import { translate } from './i18n.js';
 
@@ -53,6 +53,37 @@
     if (block.align) { parts.push(`text-align:${block.align}`); parts.push(`--w-items-x:${xMap[block.align] || 'flex-start'}`); }
     if (block.valign) parts.push(`--w-items-y:${yMap[block.valign] || 'center'}`);
     return parts.join(';');
+  }
+
+  function fitUpcoming(list, options) {
+    const widget = list.closest('.widget-upcoming');
+    let frame;
+    function measure() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const items = [...list.querySelectorAll('.upcoming-item')];
+        const more = list.querySelector('.upcoming-more');
+        if (!more) return;
+        for (const item of items) item.hidden = false;
+        more.hidden = false;
+        more.textContent = `+${items.length} ${options.more}`;
+        const style = getComputedStyle(widget);
+        const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+        const available = widget.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - widget.querySelector('.upcoming-head').offsetHeight - (parseFloat(style.rowGap) || 0);
+        const count = fittingUpcomingCount(items.map(item => item.offsetHeight), available, gap, more.offsetHeight);
+        items.forEach((item, index) => { item.hidden = index >= count; });
+        more.hidden = count === items.length;
+        more.textContent = `+${items.length - count} ${options.more}`;
+      });
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(widget);
+    document.fonts?.addEventListener('loadingdone', measure);
+    measure();
+    return {
+      update(value) { options = value; measure(); },
+      destroy() { observer.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); cancelAnimationFrame(frame); }
+    };
   }
 
   function cellAt(canvas, clientX, clientY) {
@@ -321,7 +352,7 @@
           {/if}
         </div>
         {#if status !== 'Không xác định' && scheduleNow !== null && schedule.upcoming.length}
-          <ul class="upcoming-list">
+          <ul class="upcoming-list" use:fitUpcoming={{ entries: schedule.upcoming, block, scheduleNow, more: t('lịch khác', 'more meetings') }}>
             {#each schedule.upcoming as entry, index}
               {@const untilStart = index === 0 ? formatDuration(entry.starts - scheduleNow, language) : ''}
               {@const startTime = scheduleTime(entry.starts, scheduleNow)}
@@ -358,6 +389,7 @@
                 {#if slotDuration && hasPart(block, 'duration')}<span class="upcoming-duration">{slotDuration}</span>{/if}
               </li>
             {/each}
+            <li class="upcoming-more" hidden></li>
           </ul>
         {:else}
           <div class="upcoming-empty-box">
@@ -993,6 +1025,11 @@
     list-style: none;
     display: grid;
     gap: 0.55rem;
+  }
+  .upcoming-item[hidden], .upcoming-more[hidden] { display: none; }
+  .upcoming-more {
+    font-size: calc(0.78rem * var(--w-font-scale, 1));
+    color: var(--ink-muted, #4f665a);
   }
   .upcoming-item {
     display: grid;

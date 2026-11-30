@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { displaySchedule, formatDuration, formatScheduleDateTime, meetingProgress } from './display-schedule.js';
+import { displaySchedule, fittingUpcomingCount, formatDuration, formatScheduleDateTime, meetingProgress } from './display-schedule.js';
 
 const entries = [{ starts: 100, ends: 200 }, { starts: 300, ends: 400 }, { starts: 500, ends: 600 }, { starts: 700, ends: 800 }, { starts: 900, ends: 1000 }];
-assert.deepEqual(displaySchedule(entries, 150), { current: entries[0], upcoming: entries.slice(1, 4) });
-assert.deepEqual(displaySchedule(entries, 200), { current: undefined, upcoming: entries.slice(1, 4) });
+assert.deepEqual(displaySchedule(entries, 150), { current: entries[0], upcoming: entries.slice(1) });
+assert.deepEqual(displaySchedule(entries, 200), { current: undefined, upcoming: entries.slice(1) });
 assert.deepEqual(displaySchedule(entries, 300), { current: entries[1], upcoming: entries.slice(2) });
 assert.deepEqual(displaySchedule([], 300), { current: undefined, upcoming: [] });
 const overlapping = [{ starts: 100, ends: 200, title: 'A', organizer: 'Alice' }, { starts: 150, ends: 250, title: 'B', organizer: 'Bob' }];
@@ -19,6 +19,11 @@ assert.equal(displaySchedule([{ starts: 100, ends: 1000 }], 150, 300).current, u
 assert.equal(displaySchedule([{ starts: 100, ends: 300 }], 150, 300).current, undefined);
 assert.equal(displaySchedule([{ starts: 100, ends: 299 }], 150, 300).current.ends, 299);
 assert.deepEqual(displaySchedule([{ starts: 500, ends: 600 }, { starts: 300, ends: 400 }], 150).upcoming.map(x => x.starts), [300, 500]);
+
+assert.equal(fittingUpcomingCount([30, 40, 50], 130, 5, 15), 3);
+assert.equal(fittingUpcomingCount([30, 40, 50], 95, 5, 15), 2);
+assert.equal(fittingUpcomingCount([30, 40, 50], 49, 5, 15), 0);
+assert.equal(fittingUpcomingCount([], 0, 5, 15), 0);
 
 assert.equal(formatDuration(0), '');
 assert.equal(formatDuration(-10), '');

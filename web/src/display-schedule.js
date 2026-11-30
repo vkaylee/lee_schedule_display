@@ -12,8 +12,20 @@ export function displaySchedule(entries, now, validUntil = null) {
     }
     if (validUntil != null && busyUntil >= validUntil) current = undefined;
   }
-  const upcoming = sorted.filter(entry => entry.starts > now).slice(0, 3);
+  const upcoming = sorted.filter(entry => entry.starts > now);
   return { current, upcoming };
+}
+
+export function fittingUpcomingCount(heights, available, gap, moreHeight) {
+  const total = heights.reduce((sum, height) => sum + height, 0) + Math.max(0, heights.length - 1) * gap;
+  if (total <= available) return heights.length;
+  let used = moreHeight, count = 0;
+  for (const height of heights) {
+    if (used + gap + height > available) break;
+    used += gap + height;
+    count++;
+  }
+  return count;
 }
 
 export function formatDuration(seconds, language = 'vi') {

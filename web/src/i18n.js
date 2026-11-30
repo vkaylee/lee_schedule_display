@@ -124,6 +124,7 @@ const zhCN = {
   'Review all details and exceptions before creating the series.': '在创建重复日程前核对所有信息与例外。',
   'Booking summary': '预订摘要',
   'BOOKING SUMMARY': '预订摘要',
+  'more meetings': '个其他会议',
   'Untitled meeting': '未输入标题',
   'Pending': '待选择',
   'Skip': '跳过',
