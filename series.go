@@ -264,10 +264,17 @@ type seriesInput struct {
 func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
 	mux.HandleFunc("GET /api/series", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if _, _, _, ok := session(w, r); !ok {
+		_, username, _, ok := session(w, r)
+		if !ok {
 			return
 		}
-		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private) FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
+		var canReadPrivate bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canReadPrivate)
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.title IS NULL,o.organizer IS NULL FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -302,9 +309,21 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			var x item
 			var raw string
 			var o occurrence
-			if rows.Scan(&x.ID, &x.RoomID, &x.Title, &x.Organizer, &x.Private, &raw, &x.CheckedThrough, &x.Version, &x.Canceled, &o.Starts, &o.Ends, &o.Original, &o.Version, &o.Canceled, &o.Skipped, &o.RoomID, &o.Title, &o.Organizer, &o.Private) != nil || !json.Valid([]byte(raw)) {
+			var inheritedTitle, inheritedOrganizer bool
+			if rows.Scan(&x.ID, &x.RoomID, &x.Title, &x.Organizer, &x.Private, &raw, &x.CheckedThrough, &x.Version, &x.Canceled, &o.Starts, &o.Ends, &o.Original, &o.Version, &o.Canceled, &o.Skipped, &o.RoomID, &o.Title, &o.Organizer, &o.Private, &inheritedTitle, &inheritedOrganizer) != nil || !json.Valid([]byte(raw)) {
 				http.Error(w, "internal error", 500)
 				return
+			}
+			if !canReadPrivate {
+				if x.Private {
+					x.Title, x.Organizer = "", ""
+				}
+				if o.Private || (x.Private && inheritedTitle) {
+					o.Title = ""
+				}
+				if o.Private || (x.Private && inheritedOrganizer) {
+					o.Organizer = ""
+				}
 			}
 			if len(items) == 0 || items[len(items)-1].ID != x.ID {
 				x.Rule = json.RawMessage(raw)

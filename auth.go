@@ -751,7 +751,13 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				return "", "", "", false
 			}
 		}
-		if !isAdmin && (r.Method != http.MethodGet || r.URL.Path == "/api/users") && r.URL.Path != "/api/logout" && r.URL.Path != "/api/session/language" && r.URL.Path != "/api/series/preview" {
+		// ponytail: Only device mutations are delegated until all routes have explicit policies.
+		deviceMutation := false
+		switch r.Pattern {
+		case "POST /api/devices", "POST /api/devices/{id}/clone", "PUT /api/devices/{id}/name", "POST /api/devices/{id}/revoke", "POST /api/devices/{id}/reactivate", "PUT /api/devices/{id}/language":
+			deviceMutation = true
+		}
+		if !isAdmin && !deviceMutation && (r.Method != http.MethodGet || r.URL.Path == "/api/users") && r.URL.Path != "/api/logout" && r.URL.Path != "/api/session/language" && r.URL.Path != "/api/series/preview" {
 			http.Error(w, "forbidden", 403)
 			return "", "", "", false
 		}

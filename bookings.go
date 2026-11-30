@@ -26,7 +26,14 @@ type booking struct {
 
 func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/bookings", func(w http.ResponseWriter, r *http.Request) {
-		if _, _, _, ok := session(w, r); !ok {
+		_, username, _, ok := session(w, r)
+		if !ok {
+			return
+		}
+		var canReadPrivate bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canReadPrivate)
+		if err != nil {
+			http.Error(w, "internal error", 500)
 			return
 		}
 		rows, err := db.Query("SELECT id,room_id,title,organizer,private,starts,ends,canceled,version FROM bookings ORDER BY starts,id")
@@ -41,6 +48,9 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			if rows.Scan(&b.ID, &b.RoomID, &b.Title, &b.Organizer, &b.Private, &b.Starts, &b.Ends, &b.Canceled, &b.Version) != nil {
 				http.Error(w, "internal error", 500)
 				return
+			}
+			if b.Private && !canReadPrivate {
+				b.Title, b.Organizer = "", ""
 			}
 			items = append(items, b)
 		}

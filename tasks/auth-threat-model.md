@@ -36,6 +36,15 @@ Rà soát độc lập xác minh timeout đọc body và cookie `__Host-`. Có t
 
 Mã thiết bị là bearer token riêng theo phòng, chỉ cấp một lần và lưu bản băm tại máy chủ; phải bảo vệ mã như mật khẩu, không ghi vào URL hoặc log. Kiosk chỉ đọc dữ liệu phòng được gán, kiểm tra thu hồi và trạng thái phòng trên server; tiêu đề và người tổ chức họp riêng tư không xuất hiện trong payload. Trình duyệt giữ mã trong sessionStorage, nên mọi script cùng origin có thể đọc: cần bảo vệ origin, kiểm soát XSS và hạn chế truy cập máy kiosk. Khi mất mạng, thu hồi không thể có hiệu lực ngay tại màn hình; dữ liệu cũ phải chuyển Không xác định sau tối đa 15 phút. Trình duyệt hiện xóa lịch khi phát hiện mất mạng, nhưng không thể đảm bảo chuyển trạng thái khi luồng giao diện treo hoặc thiết bị ngủ mà không phát sự kiện. Watchdog hiển thị độc lập hoặc giải pháp thiết bị tương đương chưa có; đây là rủi ro chặn vận hành. Cần rà soát bảo mật độc lập, thử thiết bị thật và gián đoạn trước vận hành.
 
+## RBAC toàn ứng dụng (đề xuất, chưa triển khai)
+
+- Tài sản gồm chi tiết lịch riêng tư, URL màn hình công khai, cấu hình phòng/thiết bị, quyền tài khoản và audit. Trình duyệt và người dùng có phiên là nguồn không tin cậy; server và SQLite là ranh giới thực thi. Người quản trị máy chủ hoặc người đọc DB/backup nằm ngoài ranh giới RBAC.
+- Kẻ tấn công có thể giả request, lợi dụng endpoint thiếu kiểm tra, sửa role để tự nâng quyền, truy xuất dữ liệu qua preview/cảnh báo hoặc dùng phiên sau khi bị thu hồi quyền. Đề xuất kiểm tra quyền ở server theo từng hành động, từ chối mặc định, đọc quyền hiện tại trên mỗi request, bảo vệ CSRF và kiểm tra lại trong transaction khi thay đổi đặc quyền.
+- Viewer dự kiến không xem tiêu đề/người tổ chức lịch riêng tư và `public_id`; phải kiểm tra redaction ở mọi response và dữ liệu cache. Màn hình công khai vẫn truy cập được bằng URL: không coi ID là bí mật bảo đảm cách ly. Phòng có thể cho phép công khai tiêu đề/người tổ chức lịch không riêng tư.
+- Thay đổi role, gán quyền và thao tác quản trị cần audit tối thiểu, không chứa mật khẩu, token hoặc payload nhạy cảm. Bảo vệ audit khỏi sửa trái phép theo khả năng hệ thống; chính sách lưu giữ và chủ sở hữu cần xác định trước vận hành.
+- Request bị từ chối vẫn tiêu thụ tài nguyên; giữ giới hạn hiện có và kiểm thử giới hạn preview. Sao lưu trước migration, kiểm tra toàn vẹn và diễn tập khôi phục; cân nhắc mất dữ liệu sau thời điểm backup khi rollback.
+- Rủi ro còn lại: rò URL màn hình, XSS cùng origin, cấu hình phòng công khai nhầm, quyền quá rộng và quyền truy cập DB/backup. Chủ hệ thống cần chỉ định người chịu trách nhiệm, rà soát khi đổi luồng dữ liệu/quyền và tổ chức review bảo mật độc lập trước phát hành. Các kiểm soát RBAC nêu trên chưa được triển khai hoặc xác minh.
+
 ## Rủi ro còn lại và vận hành
 
 Mạng nội bộ không thay thế TLS. Trước vận hành, chủ hệ thống phải chỉ định cách cấp chứng chỉ tin cậy, bảo vệ máy chủ và backup, quy trình khôi phục quyền quản trị, xử lý các rủi ro hạn mức nêu trên và kiểm thử proxy trên hạ tầng thực. Rà soát lại mô hình khi thêm API quản trị, thiết bị kiosk, proxy hoặc tích hợp ngoài.

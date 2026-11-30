@@ -43,13 +43,18 @@ func cloneDevice(db *sql.DB, session sessionCheck) http.HandlerFunc {
 			return
 		}
 		var actor int64
-		err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor)
+		var allowed bool
+		err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		var raw, language string
@@ -108,7 +113,18 @@ func cloneDevice(db *sql.DB, session sessionCheck) http.HandlerFunc {
 
 func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/devices", func(w http.ResponseWriter, r *http.Request) {
-		if _, _, _, ok := session(w, r); !ok {
+		_, username, _, ok := session(w, r)
+		if !ok {
+			return
+		}
+		var canRead, canReadLink bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.read','devices.link.read','devices.manage','displays.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.link.read','devices.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadLink)
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		if !canRead {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		rows, err := db.Query("SELECT id,name,revoked,language,public_id FROM devices ORDER BY id")
@@ -122,7 +138,7 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			Name     string `json:"name"`
 			Revoked  bool   `json:"revoked"`
 			Language string `json:"language"`
-			PublicID string `json:"public_id"`
+			PublicID string `json:"public_id,omitempty"`
 		}
 		devices := []device{}
 		for rows.Next() {
@@ -130,6 +146,9 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			if rows.Scan(&d.ID, &d.Name, &d.Revoked, &d.Language, &d.PublicID) != nil {
 				http.Error(w, "internal error", 500)
 				return
+			}
+			if !canReadLink {
+				d.PublicID = ""
 			}
 			devices = append(devices, d)
 		}
@@ -183,13 +202,18 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 				return
 			}
 			var actor int64
-			err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor)
+			var allowed bool
+			err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "unauthorized", 401)
 				return
 			}
 			if err != nil {
 				http.Error(w, "internal error", 500)
+				return
+			}
+			if !allowed {
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			if action == "create" {
@@ -261,13 +285,18 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			return
 		}
 		var actor int64
-		err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor)
+		var allowed bool
+		err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
 		if err != nil {
 			http.Error(w, "internal error", 500)
+			return
+		}
+		if !allowed {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		result, err := tx.Exec("UPDATE devices SET language=? WHERE id=? AND revoked=0", input.Language, id)

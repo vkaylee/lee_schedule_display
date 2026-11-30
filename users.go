@@ -228,13 +228,13 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 					return
 				}
 				var result sql.Result
-				result, err = tx.Exec("INSERT INTO users (username, salt, password_hash) VALUES (?, ?, ?)", input.Username, salt, hash)
+				result, err = tx.Exec("INSERT INTO users (username, salt, password_hash, is_admin) VALUES (?, ?, ?, 0)", input.Username, salt, hash)
 				if err == nil {
 					target, err = result.LastInsertId()
 				}
 			} else {
-				var active bool
-				err = tx.QueryRow("SELECT active FROM users WHERE id = ?", target).Scan(&active)
+				var active, targetAdmin bool
+				err = tx.QueryRow("SELECT active, is_admin FROM users WHERE id = ?", target).Scan(&active, &targetAdmin)
 				if errors.Is(err, sql.ErrNoRows) {
 					http.Error(w, "not found", 404)
 					return
@@ -256,6 +256,16 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 					if count <= 1 {
 						http.Error(w, "conflict", 409)
 						return
+					}
+					if targetAdmin {
+						if err = tx.QueryRow("SELECT COUNT(*) FROM users WHERE active=1 AND is_admin=1").Scan(&count); err != nil {
+							http.Error(w, "internal error", 500)
+							return
+						}
+						if count <= 1 {
+							http.Error(w, "conflict", 409)
+							return
+						}
 					}
 					_, err = tx.Exec("UPDATE users SET active = 0 WHERE id = ?", target)
 				} else {
@@ -321,8 +331,8 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			http.Error(w, "forbidden", 403)
 			return
 		}
-		var ldap bool
-		err = tx.QueryRow("SELECT ldap_subject<>'' FROM users WHERE id=? AND active=1", id).Scan(&ldap)
+		var ldap, targetAdmin bool
+		err = tx.QueryRow("SELECT ldap_subject<>'', is_admin FROM users WHERE id=? AND active=1", id).Scan(&ldap, &targetAdmin)
 		if err == sql.ErrNoRows {
 			http.Error(w, "not found", 404)
 			return
@@ -334,6 +344,17 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 		if !ldap {
 			http.Error(w, "conflict", 409)
 			return
+		}
+		if targetAdmin && !*input.Admin {
+			var count int
+			if err = tx.QueryRow("SELECT COUNT(*) FROM users WHERE active=1 AND is_admin=1").Scan(&count); err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if count <= 1 {
+				http.Error(w, "conflict", 409)
+				return
+			}
 		}
 		_, err = tx.Exec("UPDATE users SET is_admin=? WHERE id=?", *input.Admin, id)
 		if err == nil {

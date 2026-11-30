@@ -52,8 +52,8 @@ func TestUserManagement(t *testing.T) {
 		t.Fatal(login.Code, login.Body.String())
 	}
 	var session struct {
-		CSRF string `json:"csrf_token"`
-		Admin bool `json:"is_admin"`
+		CSRF  string `json:"csrf_token"`
+		Admin bool   `json:"is_admin"`
 	}
 	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,23 @@ func TestUserManagement(t *testing.T) {
 	if other.Code != 200 {
 		t.Fatal(other.Code)
 	}
+	var otherSession struct {
+		Admin bool `json:"is_admin"`
+	}
+	if err := json.Unmarshal(other.Body.Bytes(), &otherSession); err != nil || otherSession.Admin {
+		t.Fatalf("new local account must not be admin: session=%+v err=%v", otherSession, err)
+	}
+	var role string
+	if err := db.QueryRow("SELECT roles.name FROM users JOIN user_roles ON user_roles.user_id=users.id JOIN roles ON roles.id=user_roles.role_id WHERE users.username=?", "other").Scan(&role); err != nil || role != "Viewer" {
+		t.Fatalf("new local account role=%q err=%v", role, err)
+	}
 	otherCookie := other.Result().Cookies()[0]
+	if w := request("POST", "/api/users/1/disable", "", cookie, session.CSRF); w.Code != http.StatusConflict {
+		t.Fatalf("last admin disabled while viewer active: %d", w.Code)
+	}
+	if w := request("GET", "/api/users", "", otherCookie, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("new account can list users: %d", w.Code)
+	}
 	if w := request("POST", "/api/users/2/password", `{"password":"new-password-789"}`, cookie, session.CSRF); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}

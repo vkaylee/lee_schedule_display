@@ -191,7 +191,18 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 	}
 	mux.HandleFunc("GET /api/devices/{id}/display", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if _, _, _, ok := session(w, r); !ok {
+		_, username, _, ok := session(w, r)
+		if !ok {
+			return
+		}
+		var allowed bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.read','devices.link.read','devices.manage','displays.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := idOf(r)

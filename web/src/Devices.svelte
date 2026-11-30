@@ -182,10 +182,12 @@
                   />
                 </div>
 
-                <a class="display-link" href={`/display/${device.public_id}`} target="_blank" rel="noopener noreferrer">
-                  <span>{t('Mở màn hình', 'Open display')}</span>
-                  <Icon name="external" />
-                </a>
+                {#if device.public_id}
+                  <a class="display-link" href={`/display/${device.public_id}`} target="_blank" rel="noopener noreferrer">
+                    <span>{t('Mở màn hình', 'Open display')}</span>
+                    <Icon name="external" />
+                  </a>
+                {/if}
 
                 <button class="danger" type="button" disabled={busy} aria-label={`${t('Thu hồi', 'Revoke')} ${device.name}`} onclick={() => revoke(device)}>
                   {t('Thu hồi', 'Revoke')}
