@@ -9,17 +9,22 @@
   import { translate } from './i18n.js';
 
   let {
+    open = false,
     rooms = [],
     zone = '',
     csrf,
     language = 'vi',
-    request = { kind: 'create' },
+    defaultOrganizer = '',
+    request = null,
     onClose,
     onSaved,
   } = $props();
 
   const t = (vi, en) => translate(vi, en, language);
   let confirmDialog = $state();
+  let dialogEl = $state(null);
+  let pointerDownOnBackdrop = false;
+  let initializedKey = null;
 
   const DURATION_PRESETS = [
     { minutes: 15, vi: '15p', en: '15m' },
@@ -91,6 +96,7 @@
   const isRecurring = $derived(Number(repeatFrequency) > 0);
   const isSingleEditLocked = $derived(Boolean(id || occurrenceTarget));
   const isSeriesEdit = $derived(Boolean(seriesEdit));
+  const isWideDrawer = $derived(isRecurring && !seriesEdit && (step === 'conflicts' || step === 'summary'));
   const selectedRoomName = $derived(rooms.find(r => String(r.id) === String(roomId))?.name ?? '');
 
   const recurrenceSummaryText = $derived(
@@ -231,16 +237,61 @@
   }
 
   $effect(() => {
+    const isOpen = open;
     const req = request;
-    // Reinitialize only when request or system zone changes, not when form fields change.
-    zone;
-    untrack(() => initializeRequest(req));
+    const currentZone = zone;
+    untrack(() => {
+      if (!isOpen || !req) {
+        initializedKey = null;
+        return;
+      }
+      if (initializedKey !== req.key) {
+        initializedKey = req.key;
+        initializeRequest(req);
+      } else if (currentZone && !startDate) {
+        initializeRequest(req);
+      }
+    });
+  });
+
+  $effect(() => {
+    if (!dialogEl) return;
+    if (open) {
+      if (!dialogEl.open) {
+        dialogEl.showModal();
+        queueMicrotask(() => {
+          const target = roomId
+            ? dialogEl.querySelector('#composer-title')
+            : dialogEl.querySelector('#composer-room');
+          target?.focus({ preventScroll: true });
+        });
+      }
+    } else if (dialogEl.open) {
+      dialogEl.close();
+    }
   });
 
   function initializeRequest(req) {
     resetAll();
     if (!req || req.kind === 'create') {
-      if (zone) applyDefaultRange();
+      organizer = defaultOrganizer || '';
+      const prefill = req?.prefill;
+      if (prefill?.roomId) {
+        roomId = String(prefill.roomId);
+      } else if (activeRooms.length === 1) {
+        roomId = String(activeRooms[0].id);
+      }
+      if (prefill?.startDate && prefill?.startTime && prefill?.endDate && prefill?.endTime) {
+        startDate = prefill.startDate;
+        startTime = prefill.startTime;
+        endDate = prefill.endDate;
+        endTime = prefill.endTime;
+        multiDay = endDate !== startDate;
+        const diff = diffMinutesLocal(startDate, startTime, endDate, endTime);
+        rememberedDuration = diff && diff > 0 ? diff : 30;
+      } else if (zone) {
+        applyDefaultRange();
+      }
       return;
     }
     if (req.kind === 'booking' && req.booking) {
@@ -734,65 +785,89 @@
     if (busy) return;
     onClose?.();
   }
+
+  function handleCancel(event) {
+    event.preventDefault();
+    handleBack();
+  }
+
+  function handlePointerDown(event) {
+    pointerDownOnBackdrop = event.target === dialogEl;
+  }
+
+  function handleClick(event) {
+    if (pointerDownOnBackdrop && event.target === dialogEl) handleBack();
+    pointerDownOnBackdrop = false;
+  }
 </script>
 
-<ConfirmDialog bind:this={confirmDialog} {language} />
-
-<section class="composer-page" aria-labelledby="composer-heading">
-  <header class="composer-header">
-    <div class="composer-header-left">
-      <button type="button" class="secondary composer-back-btn" disabled={busy} onclick={handleBack}>
-        <Icon name="arrow-left" />
-        <span>{t('Quay lại Lịch phòng', 'Back to bookings')}</span>
-      </button>
-      <div class="composer-heading-wrap">
-        <p class="section-kicker">{t('ĐẶT LỊCH PHÒNG', 'BOOKING COMPOSER')}</p>
-        <div class="composer-title-row">
-          <h1 id="composer-heading">{pageTitle}</h1>
-          <span class="ui-pill" class:ui-pill--accent={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
-        </div>
-      </div>
-    </div>
-    <span class="ui-pill ui-pill--neutral tz-pill">
-      <Icon name="clock" />
-      <span>{t('Múi giờ hệ thống:', 'System time zone:')} {zone || t('đang tải', 'loading')}</span>
-    </span>
-  </header>
-
-  {#if isRecurring && !seriesEdit}
-    <nav class="composer-stepper" aria-label={t('Các bước tạo chuỗi lịch', 'Series creation steps')}>
-      <ol>
-        <li class:is-active={step === 'form'} class:is-done={step !== 'form'} aria-current={step === 'form' ? 'step' : undefined}>
-          <span class="step-num">1</span>
-          <span>{t('Thông tin & Quy tắc', 'Details & pattern')}</span>
-        </li>
-        <li class:is-active={step === 'conflicts'} class:is-done={step === 'summary'} aria-current={step === 'conflicts' ? 'step' : undefined}>
-          <span class="step-num">2</span>
-          <span>{t('Xử lý trùng lịch', 'Resolve conflicts')}</span>
-          {#if step === 'conflicts' && previewData?.occurrences?.length}
-            <span class="ui-pill ui-pill--warning">{previewData.occurrences.length}</span>
+<dialog
+  bind:this={dialogEl}
+  class="ui-drawer"
+  class:ui-drawer--wide={isWideDrawer}
+  aria-labelledby="composer-heading"
+  oncancel={handleCancel}
+  onpointerdown={handlePointerDown}
+  onclick={handleClick}
+>
+  {#if open}
+    <div class="ui-drawer-surface">
+      <header class="ui-drawer-head">
+        <div class="drawer-head-main">
+          <p class="section-kicker">{t('ĐẶT LỊCH PHÒNG', 'BOOKING COMPOSER')}</p>
+          <div class="composer-title-row">
+            <h2 id="composer-heading">{pageTitle}</h2>
+            <span class="ui-pill" class:ui-pill--accent={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
+          </div>
+          {#if selectedRoomName || (startDate && startTime && endTime)}
+            <p class="drawer-context mono">
+              {#if selectedRoomName}{selectedRoomName}{/if}
+              {#if selectedRoomName && startDate && startTime && endTime} · {/if}
+              {#if startDate && startTime && endTime}
+                {startDate} {startTime}–{endTime}
+                {#if durationMinutes > 0} ({formatDuration(durationMinutes, language)}){/if}
+              {/if}
+            </p>
           {/if}
-        </li>
-        <li class:is-active={step === 'summary'} aria-current={step === 'summary' ? 'step' : undefined}>
-          <span class="step-num">3</span>
-          <span>{t('Xác nhận', 'Confirm')}</span>
-        </li>
-      </ol>
-    </nav>
-  {/if}
+        </div>
+        <button
+          type="button"
+          class="ui-modal-close"
+          aria-label={t('Đóng', 'Close')}
+          disabled={busy}
+          onclick={handleBack}
+        >
+          <Icon name="close" />
+        </button>
+      </header>
 
-  {#if formError}<Banner kind="error" text={t(...formError)} />{/if}
+      <div class="ui-drawer-body">
+        {#if isRecurring && !seriesEdit}
+          <nav class="composer-stepper" aria-label={t('Các bước tạo chuỗi lịch', 'Series creation steps')}>
+            <ol>
+              <li class:is-active={step === 'form'} class:is-done={step !== 'form'} aria-current={step === 'form' ? 'step' : undefined}>
+                <span class="step-num">1</span>
+                <span>{t('Thông tin & Quy tắc', 'Details & pattern')}</span>
+              </li>
+              <li class:is-active={step === 'conflicts'} class:is-done={step === 'summary'} aria-current={step === 'conflicts' ? 'step' : undefined}>
+                <span class="step-num">2</span>
+                <span>{t('Xử lý trùng lịch', 'Resolve conflicts')}</span>
+                {#if step === 'conflicts' && previewData?.occurrences?.length}
+                  <span class="ui-pill ui-pill--warning">{previewData.occurrences.length}</span>
+                {/if}
+              </li>
+              <li class:is-active={step === 'summary'} aria-current={step === 'summary' ? 'step' : undefined}>
+                <span class="step-num">3</span>
+                <span>{t('Xác nhận', 'Confirm')}</span>
+              </li>
+            </ol>
+          </nav>
+        {/if}
 
-  <div class="composer-grid">
-    <div class="composer-main">
-      {#if step === 'form' || seriesEdit}
-        <form id="booking-composer-form" class="composer-form" onsubmit={handleFormSubmit}>
-          <div class="composer-card">
-            <div class="composer-card-head">
-              <h2>{t('Thông tin cuộc họp', 'Meeting details')}</h2>
-              <p>{t('Chọn phòng họp, tiêu đề hiển thị và quyền riêng tư.', 'Choose the room, display title, and privacy.')}</p>
-            </div>
+        {#if formError}<Banner kind="error" text={t(...formError)} />{/if}
 
+        {#if step === 'form' || seriesEdit}
+          <form id="booking-composer-form" class="composer-form" onsubmit={handleFormSubmit}>
             <div class="composer-fields">
               <div>
                 <label for="composer-room">{t('Phòng', 'Room')}</label>
@@ -812,25 +887,21 @@
                 <input id="composer-title" bind:value={title} maxlength="256" required placeholder={t('Ví dụ: Họp giao ban tuần', 'e.g. Weekly sync')} />
               </div>
 
-              <div>
-                <label for="composer-organizer">{t('Người tổ chức', 'Organizer')}</label>
-                <input id="composer-organizer" bind:value={organizer} maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} />
-              </div>
-
-              <label class="checkbox-card">
-                <input type="checkbox" bind:checked={isPrivate} />
+              <div class="form-grid-2">
                 <div>
-                  <strong>{t('Riêng tư', 'Private')}</strong>
-                  <span class="checkbox-sub">{t('Ẩn tiêu đề và người tổ chức trên màn hình công khai.', 'Hides title and organizer on public displays.')}</span>
+                  <label for="composer-organizer">{t('Người tổ chức', 'Organizer')}</label>
+                  <input id="composer-organizer" bind:value={organizer} maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} />
                 </div>
-              </label>
-            </div>
-          </div>
-
-          <div class="composer-card">
-            <div class="composer-card-head">
-              <h2>{t('Thời gian', 'Date & time')}</h2>
-              <p>{t('Thiết lập ngày, khung giờ và thời lượng cuộc họp.', 'Set the meeting date, time range, and duration.')}</p>
+                <div class="private-col">
+                  <label class="checkbox-card">
+                    <input type="checkbox" bind:checked={isPrivate} />
+                    <div>
+                      <strong>{t('Riêng tư', 'Private')}</strong>
+                      <span class="checkbox-sub">{t('Ẩn tiêu đề và người tổ chức trên màn hình công khai.', 'Hides title and organizer on public displays.')}</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
             </div>
 
             <fieldset class="time-section">
@@ -897,507 +968,410 @@
                 </div>
               {/if}
             </fieldset>
-          </div>
 
-          <div class="composer-card">
-            <div class="composer-card-head">
-              <h2>{t('Lặp lại', 'Recurrence')}</h2>
-              <p>
+            <div class="composer-card">
+              <div class="composer-card-head">
+                <h3>{t('Lặp lại', 'Recurrence')}</h3>
                 {#if isSingleEditLocked}
-                  {t('Chế độ sửa lịch đơn hoặc 1 buổi không thay đổi quy tắc lặp.', 'Editing a single booking or single occurrence does not change recurrence.')}
-                {:else}
-                  {t('Chọn không lặp cho lịch đơn, hoặc thiết lập chu kỳ lặp để tạo chuỗi.', 'Keep no repeat for a single booking, or configure a cycle to create a series.')}
+                  <p>{t('Chế độ sửa lịch đơn hoặc 1 buổi không thay đổi quy tắc lặp.', 'Editing a single booking or single occurrence does not change recurrence.')}</p>
                 {/if}
-              </p>
-            </div>
+              </div>
 
-            {#if !isSingleEditLocked}
-              <div class="repeat-segmented" role="group" aria-label={t('Chế độ lặp lại', 'Recurrence mode')}>
-                {#if !isSeriesEdit}
+              {#if !isSingleEditLocked}
+                <div class="repeat-segmented" role="group" aria-label={t('Chế độ lặp lại', 'Recurrence mode')}>
+                  {#if !isSeriesEdit}
+                    <button
+                      type="button"
+                      class="repeat-seg-btn"
+                      class:is-active={Number(repeatFrequency) === 0}
+                      aria-pressed={Number(repeatFrequency) === 0}
+                      onclick={() => selectRepeatFrequency(0)}
+                    >
+                      {t('Không lặp', 'Does not repeat')}
+                    </button>
+                  {/if}
                   <button
                     type="button"
                     class="repeat-seg-btn"
-                    class:is-active={Number(repeatFrequency) === 0}
-                    aria-pressed={Number(repeatFrequency) === 0}
-                    onclick={() => selectRepeatFrequency(0)}
+                    class:is-active={Number(repeatFrequency) === 1}
+                    aria-pressed={Number(repeatFrequency) === 1}
+                    onclick={() => selectRepeatFrequency(1)}
                   >
-                    {t('Không lặp', 'Does not repeat')}
+                    {t('Hàng ngày', 'Daily')}
                   </button>
-                {/if}
-                <button
-                  type="button"
-                  class="repeat-seg-btn"
-                  class:is-active={Number(repeatFrequency) === 1}
-                  aria-pressed={Number(repeatFrequency) === 1}
-                  onclick={() => selectRepeatFrequency(1)}
-                >
-                  {t('Hàng ngày', 'Daily')}
-                </button>
-                <button
-                  type="button"
-                  class="repeat-seg-btn"
-                  class:is-active={Number(repeatFrequency) === 2}
-                  aria-pressed={Number(repeatFrequency) === 2}
-                  onclick={() => selectRepeatFrequency(2)}
-                >
-                  {t('Hàng tuần', 'Weekly')}
-                </button>
-                <button
-                  type="button"
-                  class="repeat-seg-btn"
-                  class:is-active={Number(repeatFrequency) === 3}
-                  aria-pressed={Number(repeatFrequency) === 3}
-                  onclick={() => selectRepeatFrequency(3)}
-                >
-                  {t('Hàng tháng', 'Monthly')}
-                </button>
-              </div>
-            {/if}
-
-            {#if isRecurring}
-              <div class="recurrence-fields">
-                <div class="form-grid-2">
-                  <div>
-                    <label for="composer-interval">{t('Khoảng lặp', 'Interval')}</label>
-                    <input id="composer-interval" type="number" min="1" max="366" bind:value={repeatInterval} required />
-                  </div>
-                  <div>
-                    <label for="composer-end-mode">{t('Kết thúc theo', 'End by')}</label>
-                    <select id="composer-end-mode" bind:value={repeatEnd}>
-                      <option value="count">{t('Số buổi', 'Occurrence count')}</option>
-                      <option value="until">{t('Ngày', 'Date')}</option>
-                      <option value="infinite">{t('Không có ngày kết thúc', 'No end date')}</option>
-                    </select>
-                  </div>
+                  <button
+                    type="button"
+                    class="repeat-seg-btn"
+                    class:is-active={Number(repeatFrequency) === 2}
+                    aria-pressed={Number(repeatFrequency) === 2}
+                    onclick={() => selectRepeatFrequency(2)}
+                  >
+                    {t('Hàng tuần', 'Weekly')}
+                  </button>
+                  <button
+                    type="button"
+                    class="repeat-seg-btn"
+                    class:is-active={Number(repeatFrequency) === 3}
+                    aria-pressed={Number(repeatFrequency) === 3}
+                    onclick={() => selectRepeatFrequency(3)}
+                  >
+                    {t('Hàng tháng', 'Monthly')}
+                  </button>
                 </div>
+              {/if}
 
-                {#if Number(repeatFrequency) === 2}
-                  <fieldset class="weekdays-fieldset">
-                    <legend>{t('Thứ trong tuần', 'Weekdays')}</legend>
-                    <div class="weekdays-grid">
-                      {#each WEEKDAY_NAMES as [viDay, enDay], i}
-                        <label class="weekday-chip">
-                          <input type="checkbox" value={i} bind:group={repeatWeekdays} />
-                          <span>{t(viDay, enDay)}</span>
-                        </label>
-                      {/each}
-                    </div>
-                  </fieldset>
-                {/if}
-
-                {#if Number(repeatFrequency) === 3}
+              {#if isRecurring}
+                <div class="recurrence-fields">
                   <div class="form-grid-2">
                     <div>
-                      <label for="composer-month-mode">{t('Quy tắc tháng', 'Monthly rule')}</label>
-                      <select id="composer-month-mode" bind:value={repeatMonthMode}>
-                        <option value="day">{t('Ngày trong tháng', 'Day of month')}</option>
-                        <option value="nth">{t('Thứ tự thứ trong tháng', 'Nth weekday')}</option>
+                      <label for="composer-interval">{t('Khoảng lặp', 'Interval')}</label>
+                      <input id="composer-interval" type="number" min="1" max="366" bind:value={repeatInterval} required />
+                    </div>
+                    <div>
+                      <label for="composer-end-mode">{t('Kết thúc theo', 'End by')}</label>
+                      <select id="composer-end-mode" bind:value={repeatEnd}>
+                        <option value="count">{t('Số buổi', 'Occurrence count')}</option>
+                        <option value="until">{t('Ngày', 'Date')}</option>
+                        <option value="infinite">{t('Không có ngày kết thúc', 'No end date')}</option>
                       </select>
                     </div>
-                    {#if repeatMonthMode === 'day'}
-                      <div>
-                        <label for="composer-month-day">{t('Ngày trong tháng', 'Day of month')}</label>
-                        <input id="composer-month-day" type="number" min="1" max="31" bind:value={repeatMonthDay} required />
-                      </div>
-                    {/if}
                   </div>
-                  {#if repeatMonthMode === 'day'}
-                    <p class="field-hint">{t('Tháng không có ngày này sẽ được bỏ qua.', 'Months without this day are skipped.')}</p>
-                  {:else}
+
+                  {#if Number(repeatFrequency) === 2}
+                    <fieldset class="weekdays-fieldset">
+                      <legend>{t('Thứ trong tuần', 'Weekdays')}</legend>
+                      <div class="weekdays-grid">
+                        {#each WEEKDAY_NAMES as [viDay, enDay], i}
+                          <label class="weekday-chip">
+                            <input type="checkbox" value={i} bind:group={repeatWeekdays} />
+                            <span>{t(viDay, enDay)}</span>
+                          </label>
+                        {/each}
+                      </div>
+                    </fieldset>
+                  {/if}
+
+                  {#if Number(repeatFrequency) === 3}
                     <div class="form-grid-2">
                       <div>
-                        <label for="composer-nth">{t('Thứ tự', 'Position')}</label>
-                        <select id="composer-nth" bind:value={repeatNth}>
-                          <option value={1}>1</option>
-                          <option value={2}>2</option>
-                          <option value={3}>3</option>
-                          <option value={4}>4</option>
-                          <option value={5}>5</option>
-                          <option value={-1}>{t('Cuối', 'Last')}</option>
+                        <label for="composer-month-mode">{t('Quy tắc tháng', 'Monthly rule')}</label>
+                        <select id="composer-month-mode" bind:value={repeatMonthMode}>
+                          <option value="day">{t('Ngày trong tháng', 'Day of month')}</option>
+                          <option value="nth">{t('Thứ tự thứ trong tháng', 'Nth weekday')}</option>
                         </select>
                       </div>
+                      {#if repeatMonthMode === 'day'}
+                        <div>
+                          <label for="composer-month-day">{t('Ngày trong tháng', 'Day of month')}</label>
+                          <input id="composer-month-day" type="number" min="1" max="31" bind:value={repeatMonthDay} required />
+                        </div>
+                      {/if}
+                    </div>
+                    {#if repeatMonthMode === 'day'}
+                      <p class="field-hint">{t('Tháng không có ngày này sẽ được bỏ qua.', 'Months without this day are skipped.')}</p>
+                    {:else}
+                      <div class="form-grid-2">
+                        <div>
+                          <label for="composer-nth">{t('Thứ tự', 'Position')}</label>
+                          <select id="composer-nth" bind:value={repeatNth}>
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                            <option value={-1}>{t('Cuối', 'Last')}</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label for="composer-nth-weekday">{t('Thứ', 'Weekday')}</label>
+                          <select id="composer-nth-weekday" bind:value={repeatNthWeekday}>
+                            {#each WEEKDAY_NAMES as [viDay, enDay], i}
+                              <option value={i}>{t(viDay, enDay)}</option>
+                            {/each}
+                          </select>
+                        </div>
+                      </div>
+                    {/if}
+                  {/if}
+
+                  {#if repeatEnd === 'count'}
+                    <div>
+                      <label for="composer-repeat-count">{t('Số buổi', 'Number of occurrences')}</label>
+                      <input id="composer-repeat-count" type="number" min="1" max="10000" bind:value={repeatCount} required />
+                    </div>
+                  {:else if repeatEnd === 'until'}
+                    <div>
+                      <label for="composer-repeat-until">{t('Ngày cuối (bao gồm)', 'Last date (inclusive)')}</label>
+                      <input id="composer-repeat-until" type="date" bind:value={repeatUntil} min={startDate || undefined} required />
+                    </div>
+                  {:else}
+                    <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được quét từng cửa sổ 12 tháng và chỉ hỗ trợ đến năm 2400. Giờ không tồn tại hoặc mơ hồ do DST có thể làm worker ngừng quét; khi worker lỗi hoặc quá hạn, cảnh báo có thể thiếu và màn hình có thể chuyển Không xác định.', 'A series without an end date is scanned in 12-month windows and supported only through year 2400. A nonexistent or ambiguous DST time can stop the worker scan; when the worker fails or is overdue, alerts may be incomplete and displays may become Unknown.')} />
+                  {/if}
+
+                  <p class="summary-policy">
+                    <Icon name="shield" />
+                    <span>{recurrenceSummaryText} · {t('Hệ thống sẽ kiểm tra trùng lịch trong 12 tháng tới trước khi tạo chuỗi.', 'Conflicts are checked 12 months ahead before creating the series.')}</span>
+                  </p>
+                </div>
+              {/if}
+            </div>
+          </form>
+        {:else if step === 'conflicts' && previewData}
+          <div class="composer-card conflict-review" tabindex="-1" bind:this={conflictHeadingEl}>
+            <div class="summary-stats">
+              <div><span>{t('Buổi trùng', 'Conflicting')}</span><strong>{conflictStats.total}</strong></div>
+              <div><span>{t('Chưa chọn', 'Pending')}</span><strong>{conflictStats.unresolved}</strong></div>
+              <div><span>{t('Bỏ qua', 'Skip')}</span><strong>{conflictStats.skipped}</strong></div>
+              <div><span>{t('Đổi giờ/phòng', 'Reschedule')}</span><strong>{conflictStats.overridden}</strong></div>
+            </div>
+
+            <p class="ui-banner ui-banner--info">
+              <Icon name="shield" />
+              <span>
+                <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
+                <span class="mono">{localTimeSeconds(previewData.checked_from, zone)} – {localTimeSeconds(previewData.checked_through, zone)}</span> ·
+                {previewData.total_occurrences} {t('buổi dự kiến', 'planned occurrences')}, <strong>{(previewData.occurrences ?? []).length}</strong> {t('buổi trùng', 'conflicting')}.
+              </span>
+            </p>
+
+            {#if previewData.unbounded}
+              <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được kiểm tra trước 12 tháng. Các buổi sau mốc trên có thể phát sinh trùng về sau và sẽ được cảnh báo để bạn xử lý riêng.', 'Series without an end date are only checked 12 months ahead. Later occurrences may conflict later and will trigger alerts for individual resolution.')} />
+            {/if}
+            {#if previewData.truncated}
+              <Banner kind="warning" text={t('Có quá nhiều xung đột nên danh sách chỉ hiển thị tối đa 100 buổi đầu. Bạn nên quay lại chỉnh quy tắc chung.', 'Too many conflicts; only the first 100 conflicting occurrences are shown. Consider adjusting the series rule.')} />
+            {/if}
+            {#if previewData.scan_unhealthy}
+              <Banner kind="warning" text={t('Trạng thái quét nền đang lỗi hoặc quá hạn; nên kiểm tra kỹ lịch phòng.', 'Background conflict scan is failing or overdue; verify room schedules carefully.')} />
+            {/if}
+
+            <div class="conflict-toolbar">
+              <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'form'; }}>
+                {t('Quay lại sửa chuỗi', 'Back to edit series')}
+              </button>
+              <button type="button" class="secondary" disabled={busy || !(previewData.occurrences?.length)} onclick={skipAllConflicts}>
+                {t('Bỏ qua tất cả buổi trùng', 'Skip all conflicting')}
+              </button>
+            </div>
+
+            <ul class="conflict-occ-list">
+              {#each previewData.occurrences ?? [] as occ (occ.original_starts)}
+                {@const choice = conflictChoices[String(occ.original_starts)] || makeDefaultChoice(occ)}
+                <li class="conflict-occ-card">
+                  <div class="conflict-occ-head">
+                    <div>
+                      <strong class="mono">{localTimeSeconds(occ.original_starts, zone)} – {localTimeSeconds(occ.ends, zone)}</strong>
+                      <span class="room-badge">{rooms.find(r => r.id === occ.room_id)?.name ?? occ.room_id}</span>
+                    </div>
+                    <span class="ui-pill" class:ui-pill--warning={!choice.mode} class:ui-pill--neutral={choice.mode === 'skip'} class:ui-pill--success={choice.mode === 'override'}>
+                      {choice.mode === 'skip' ? t('Sẽ bỏ qua', 'Will skip') : choice.mode === 'override' ? t('Đổi phòng/giờ', 'Reschedule') : t('Chưa chọn xử lý', 'Action required')}
+                    </span>
+                  </div>
+
+                  <ul class="conflict-items">
+                    {#each occ.conflicts as c}
+                      {@const overlapStart = Math.max(occ.starts, c.starts)}
+                      {@const overlapEnd = Math.min(occ.ends, c.ends)}
+                      <li class="conflict-item">
+                        {#if c.kind === 'self'}
+                          <strong>{t('Trùng với buổi khác trong chính chuỗi này', 'Overlaps another occurrence in this series')}</strong>
+                        {:else if c.private}
+                          <strong>{t('Lịch bận (Riêng tư)', 'Busy (Private)')}</strong>
+                        {:else}
+                          <strong>{c.title}</strong>
+                          <span>({c.organizer} · {c.kind === 'booking' ? t('Lịch đơn', 'Single booking') : t('Chuỗi lịch', 'Series')})</span>
+                        {/if}
+                        <div class="mono conflict-overlap">
+                          {t('Giao nhau:', 'Overlap:')} {localTimeSeconds(overlapStart, zone)} – {localTimeSeconds(overlapEnd, zone)}
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+
+                  <fieldset class="conflict-choice-group">
+                    <legend class="sr-only">{t('Chọn cách xử lý buổi trùng', 'Choose how to resolve conflict')}</legend>
+                    <label class="choice-radio">
+                      <input
+                        type="radio"
+                        name={`choice-${occ.original_starts}`}
+                        checked={choice.mode === 'skip'}
+                        onchange={() => setChoiceMode(occ.original_starts, 'skip')}
+                      />
+                      <span>{t('Bỏ qua buổi này', 'Skip this occurrence')}</span>
+                    </label>
+                    <label class="choice-radio">
+                      <input
+                        type="radio"
+                        name={`choice-${occ.original_starts}`}
+                        checked={choice.mode === 'override'}
+                        onchange={() => setChoiceMode(occ.original_starts, 'override')}
+                      />
+                      <span>{t('Đổi phòng / giờ cho riêng buổi này', 'Change room / time for this occurrence')}</span>
+                    </label>
+                  </fieldset>
+
+                  {#if choice.mode === 'override'}
+                    <div class="override-fields">
                       <div>
-                        <label for="composer-nth-weekday">{t('Thứ', 'Weekday')}</label>
-                        <select id="composer-nth-weekday" bind:value={repeatNthWeekday}>
-                          {#each WEEKDAY_NAMES as [viDay, enDay], i}
-                            <option value={i}>{t(viDay, enDay)}</option>
+                        <label for={`ov-room-${occ.original_starts}`}>{t('Phòng thay thế', 'Replacement room')}</label>
+                        <select
+                          id={`ov-room-${occ.original_starts}`}
+                          value={choice.roomId}
+                          onchange={(e) => updateChoiceField(occ.original_starts, 'roomId', e.currentTarget.value)}
+                        >
+                          {#each activeRooms as room (room.id)}
+                            <option value={String(room.id)}>{room.name}</option>
                           {/each}
                         </select>
                       </div>
-                    </div>
-                  {/if}
-                {/if}
-
-                {#if repeatEnd === 'count'}
-                  <div>
-                    <label for="composer-repeat-count">{t('Số buổi', 'Number of occurrences')}</label>
-                    <input id="composer-repeat-count" type="number" min="1" max="10000" bind:value={repeatCount} required />
-                  </div>
-                {:else if repeatEnd === 'until'}
-                  <div>
-                    <label for="composer-repeat-until">{t('Ngày cuối (bao gồm)', 'Last date (inclusive)')}</label>
-                    <input id="composer-repeat-until" type="date" bind:value={repeatUntil} min={startDate || undefined} required />
-                  </div>
-                {:else}
-                  <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được quét từng cửa sổ 12 tháng và chỉ hỗ trợ đến năm 2400. Giờ không tồn tại hoặc mơ hồ do DST có thể làm worker ngừng quét; khi worker lỗi hoặc quá hạn, cảnh báo có thể thiếu và màn hình có thể chuyển Không xác định.', 'A series without an end date is scanned in 12-month windows and supported only through year 2400. A nonexistent or ambiguous DST time can stop the worker scan; when the worker fails or is overdue, alerts may be incomplete and displays may become Unknown.')} />
-                {/if}
-              </div>
-            {/if}
-          </div>
-        </form>
-      {:else if step === 'conflicts' && previewData}
-        <div class="composer-card conflict-review" tabindex="-1" bind:this={conflictHeadingEl}>
-          <p class="ui-banner ui-banner--info">
-            <Icon name="shield" />
-            <span>
-              <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
-              <span class="mono">{localTimeSeconds(previewData.checked_from, zone)} – {localTimeSeconds(previewData.checked_through, zone)}</span> ·
-              {previewData.total_occurrences} {t('buổi dự kiến', 'planned occurrences')}, <strong>{(previewData.occurrences ?? []).length}</strong> {t('buổi trùng', 'conflicting')}.
-            </span>
-          </p>
-
-          {#if previewData.unbounded}
-            <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được kiểm tra trước 12 tháng. Các buổi sau mốc trên có thể phát sinh trùng về sau và sẽ được cảnh báo để bạn xử lý riêng.', 'Series without an end date are only checked 12 months ahead. Later occurrences may conflict later and will trigger alerts for individual resolution.')} />
-          {/if}
-          {#if previewData.truncated}
-            <Banner kind="warning" text={t('Có quá nhiều xung đột nên danh sách chỉ hiển thị tối đa 100 buổi đầu. Bạn nên quay lại chỉnh quy tắc chung.', 'Too many conflicts; only the first 100 conflicting occurrences are shown. Consider adjusting the series rule.')} />
-          {/if}
-          {#if previewData.scan_unhealthy}
-            <Banner kind="warning" text={t('Trạng thái quét nền đang lỗi hoặc quá hạn; nên kiểm tra kỹ lịch phòng.', 'Background conflict scan is failing or overdue; verify room schedules carefully.')} />
-          {/if}
-
-          <div class="conflict-toolbar">
-            <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'form'; }}>
-              {t('Quay lại sửa chuỗi', 'Back to edit series')}
-            </button>
-            <button type="button" class="secondary" disabled={busy || !(previewData.occurrences?.length)} onclick={skipAllConflicts}>
-              {t('Bỏ qua tất cả buổi trùng', 'Skip all conflicting')}
-            </button>
-          </div>
-
-          <ul class="conflict-occ-list">
-            {#each previewData.occurrences ?? [] as occ (occ.original_starts)}
-              {@const choice = conflictChoices[String(occ.original_starts)] || makeDefaultChoice(occ)}
-              <li class="conflict-occ-card">
-                <div class="conflict-occ-head">
-                  <div>
-                    <strong class="mono">{localTimeSeconds(occ.original_starts, zone)} – {localTimeSeconds(occ.ends, zone)}</strong>
-                    <span class="room-badge">{rooms.find(r => r.id === occ.room_id)?.name ?? occ.room_id}</span>
-                  </div>
-                  <span class="ui-pill" class:ui-pill--warning={!choice.mode} class:ui-pill--neutral={choice.mode === 'skip'} class:ui-pill--success={choice.mode === 'override'}>
-                    {choice.mode === 'skip' ? t('Sẽ bỏ qua', 'Will skip') : choice.mode === 'override' ? t('Đổi phòng/giờ', 'Reschedule') : t('Chưa chọn xử lý', 'Action required')}
-                  </span>
-                </div>
-
-                <ul class="conflict-items">
-                  {#each occ.conflicts as c}
-                    {@const overlapStart = Math.max(occ.starts, c.starts)}
-                    {@const overlapEnd = Math.min(occ.ends, c.ends)}
-                    <li class="conflict-item">
-                      {#if c.kind === 'self'}
-                        <strong>{t('Trùng với buổi khác trong chính chuỗi này', 'Overlaps another occurrence in this series')}</strong>
-                      {:else if c.private}
-                        <strong>{t('Lịch bận (Riêng tư)', 'Busy (Private)')}</strong>
-                      {:else}
-                        <strong>{c.title}</strong>
-                        <span>({c.organizer} · {c.kind === 'booking' ? t('Lịch đơn', 'Single booking') : t('Chuỗi lịch', 'Series')})</span>
-                      {/if}
-                      <div class="mono conflict-overlap">
-                        {t('Giao nhau:', 'Overlap:')} {localTimeSeconds(overlapStart, zone)} – {localTimeSeconds(overlapEnd, zone)}
+                      <div class="form-grid-2">
+                        <div>
+                          <label for={`ov-sdate-${occ.original_starts}`}>{t('Ngày bắt đầu', 'Start date')}</label>
+                          <input id={`ov-sdate-${occ.original_starts}`} type="date" value={choice.startDate} oninput={(e) => updateChoiceField(occ.original_starts, 'startDate', e.currentTarget.value)} required />
+                        </div>
+                        <div>
+                          <label for={`ov-edate-${occ.original_starts}`}>{t('Ngày kết thúc', 'End date')}</label>
+                          <input id={`ov-edate-${occ.original_starts}`} type="date" value={choice.endDate} oninput={(e) => updateChoiceField(occ.original_starts, 'endDate', e.currentTarget.value)} required />
+                        </div>
                       </div>
-                    </li>
-                  {/each}
-                </ul>
-
-                <fieldset class="conflict-choice-group">
-                  <legend class="sr-only">{t('Chọn cách xử lý buổi trùng', 'Choose how to resolve conflict')}</legend>
-                  <label class="choice-radio">
-                    <input
-                      type="radio"
-                      name={`choice-${occ.original_starts}`}
-                      checked={choice.mode === 'skip'}
-                      onchange={() => setChoiceMode(occ.original_starts, 'skip')}
-                    />
-                    <span>{t('Bỏ qua buổi này', 'Skip this occurrence')}</span>
-                  </label>
-                  <label class="choice-radio">
-                    <input
-                      type="radio"
-                      name={`choice-${occ.original_starts}`}
-                      checked={choice.mode === 'override'}
-                      onchange={() => setChoiceMode(occ.original_starts, 'override')}
-                    />
-                    <span>{t('Đổi phòng / giờ cho riêng buổi này', 'Change room / time for this occurrence')}</span>
-                  </label>
-                </fieldset>
-
-                {#if choice.mode === 'override'}
-                  <div class="override-fields">
-                    <div>
-                      <label for={`ov-room-${occ.original_starts}`}>{t('Phòng thay thế', 'Replacement room')}</label>
-                      <select
-                        id={`ov-room-${occ.original_starts}`}
-                        value={choice.roomId}
-                        onchange={(e) => updateChoiceField(occ.original_starts, 'roomId', e.currentTarget.value)}
-                      >
-                        {#each activeRooms as room (room.id)}
-                          <option value={String(room.id)}>{room.name}</option>
-                        {/each}
-                      </select>
-                    </div>
-                    <div class="form-grid-2">
-                      <div>
-                        <label for={`ov-sdate-${occ.original_starts}`}>{t('Ngày bắt đầu', 'Start date')}</label>
-                        <input id={`ov-sdate-${occ.original_starts}`} type="date" value={choice.startDate} oninput={(e) => updateChoiceField(occ.original_starts, 'startDate', e.currentTarget.value)} required />
-                      </div>
-                      <div>
-                        <label for={`ov-edate-${occ.original_starts}`}>{t('Ngày kết thúc', 'End date')}</label>
-                        <input id={`ov-edate-${occ.original_starts}`} type="date" value={choice.endDate} oninput={(e) => updateChoiceField(occ.original_starts, 'endDate', e.currentTarget.value)} required />
+                      <div class="form-grid-2">
+                        <div>
+                          <label for={`ov-stime-${occ.original_starts}`}>{t('Bắt đầu', 'Start')}</label>
+                          <input id={`ov-stime-${occ.original_starts}`} type="time" step="60" value={choice.startTime} oninput={(e) => updateChoiceField(occ.original_starts, 'startTime', e.currentTarget.value)} required />
+                        </div>
+                        <div>
+                          <label for={`ov-etime-${occ.original_starts}`}>{t('Kết thúc', 'End')}</label>
+                          <input id={`ov-etime-${occ.original_starts}`} type="time" step="60" value={choice.endTime} oninput={(e) => updateChoiceField(occ.original_starts, 'endTime', e.currentTarget.value)} required />
+                        </div>
                       </div>
                     </div>
-                    <div class="form-grid-2">
-                      <div>
-                        <label for={`ov-stime-${occ.original_starts}`}>{t('Bắt đầu', 'Start')}</label>
-                        <input id={`ov-stime-${occ.original_starts}`} type="time" step="60" value={choice.startTime} oninput={(e) => updateChoiceField(occ.original_starts, 'startTime', e.currentTarget.value)} required />
-                      </div>
-                      <div>
-                        <label for={`ov-etime-${occ.original_starts}`}>{t('Kết thúc', 'End')}</label>
-                        <input id={`ov-etime-${occ.original_starts}`} type="time" step="60" value={choice.endTime} oninput={(e) => updateChoiceField(occ.original_starts, 'endTime', e.currentTarget.value)} required />
-                      </div>
-                    </div>
-                  </div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </div>
-      {:else if step === 'summary' && previewData}
-        {@const builtExc = buildExceptionsPayload(false)}
-        {@const exList = builtExc.exceptions ?? []}
-        {@const skipCount = exList.filter(e => e.action === 'skip').length}
-        {@const overrideCount = exList.filter(e => e.action === 'override').length}
-        {@const bookedCount = Math.max(0, previewData.total_occurrences - skipCount)}
-        <div class="composer-card conflict-summary">
-          <div class="composer-card-head">
-            <h2>{t('Chi tiết xác nhận', 'Confirmation details')}</h2>
-            <p>{t('Kiểm tra lại toàn bộ thông số và ngoại lệ trước khi lưu chuỗi.', 'Review all details and exceptions before creating the series.')}</p>
-          </div>
-
-          <div class="series-meta-grid">
-            <div><span>{t('Chuỗi lịch', 'Recurring series')}</span><strong>{title}</strong></div>
-            <div><span>{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong>{bookedCount}</strong></div>
-            <div><span>{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong>{skipCount}</strong></div>
-            <div><span>{t('Buổi đổi phòng/giờ', 'Rescheduled occurrences')}</span><strong>{overrideCount}</strong></div>
-          </div>
-
-          <p class="ui-banner ui-banner--info">
-            <Icon name="shield" />
-            <span>
-              <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
-              <span class="mono">{localTimeSeconds(previewData.checked_from, zone)} – {localTimeSeconds(previewData.checked_through, zone)}</span>
-            </span>
-          </p>
-
-          {#if previewData.unbounded}
-            <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được kiểm tra trước 12 tháng. Các buổi sau mốc trên có thể phát sinh trùng về sau và sẽ được cảnh báo để bạn xử lý riêng.', 'Series without an end date are only checked 12 months ahead. Later occurrences may conflict later and will trigger alerts for individual resolution.')} />
-          {/if}
-
-          {#if exList.length > 0}
-            <ul class="summary-exc-list">
-              {#each exList as ex (ex.original_starts)}
-                <li>
-                  <span class="mono">{localTimeSeconds(ex.original_starts, zone)}</span>:
-                  {#if ex.action === 'skip'}
-                    <strong>{t('Bỏ qua buổi này', 'Skip this occurrence')}</strong>
-                  {:else}
-                    <strong>{t('Đổi sang', 'Move to')} {rooms.find(r => r.id === ex.room_id)?.name ?? ex.room_id}</strong>
-                    <span class="mono">({localTimeSeconds(ex.starts, zone)} – {localTimeSeconds(ex.ends, zone)})</span>
                   {/if}
                 </li>
               {/each}
             </ul>
-          {/if}
-
-          <div class="conflict-toolbar">
-            <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'conflicts'; }}>
-              {t('Quay lại chỉnh ngoại lệ', 'Back to exceptions')}
-            </button>
-            <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'form'; }}>
-              {t('Quay lại sửa chuỗi', 'Back to edit series')}
-            </button>
-          </div>
-        </div>
-      {/if}
-    </div>
-
-    <aside class="composer-summary" aria-label={t('Tóm tắt lịch đặt', 'Booking summary')}>
-      <div class="summary-card">
-        <div class="summary-top">
-          <span class="summary-kicker">{t('TÓM TẮT LỊCH', 'BOOKING SUMMARY')}</span>
-          <div class="summary-badges">
-            <span class="ui-pill" class:ui-pill--accent={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
-            {#if isPrivate}
-              <span class="ui-pill ui-pill--neutral">
-                <Icon name="lock" />
-                <span>{t('Riêng tư', 'Private')}</span>
-              </span>
-            {/if}
-          </div>
-        </div>
-
-        <h3 class="summary-title">{title.trim() || t('Chưa nhập tiêu đề', 'Untitled meeting')}</h3>
-
-        <dl class="summary-dl">
-          <div>
-            <dt>{t('Phòng', 'Room')}</dt>
-            <dd>
-              {#if selectedRoomName}
-                <span class="room-badge">{selectedRoomName}</span>
-              {:else}
-                <span class="summary-placeholder">{t('Chưa chọn phòng', 'No room selected')}</span>
-              {/if}
-            </dd>
-          </div>
-
-          <div>
-            <dt>{t('Người tổ chức', 'Organizer')}</dt>
-            <dd>{organizer.trim() || '—'}</dd>
-          </div>
-
-          <div>
-            <dt>{t('Thời gian', 'Schedule')}</dt>
-            <dd class="mono">
-              {#if startDate && startTime && effectiveEndDate && endTime}
-                {#if multiDay && effectiveEndDate !== startDate}
-                  {startDate} {startTime} → {effectiveEndDate} {endTime}
-                {:else}
-                  {startDate} · {startTime} – {endTime}
-                {/if}
-              {:else}
-                —
-              {/if}
-            </dd>
-          </div>
-
-          {#if durationMinutes !== null && durationMinutes > 0}
-            <div>
-              <dt>{t('Thời lượng:', 'Duration:')}</dt>
-              <dd><strong>{formatDuration(durationMinutes, language)}</strong></dd>
-            </div>
-          {/if}
-
-          {#if isRecurring}
-            <div>
-              <dt>{t('Lặp lại', 'Recurrence')}</dt>
-              <dd>{recurrenceSummaryText}</dd>
-            </div>
-          {/if}
-        </dl>
-
-        {#if step === 'conflicts' && previewData}
-          <div class="summary-stats">
-            <div><span>{t('Buổi trùng', 'Conflicting')}</span><strong>{conflictStats.total}</strong></div>
-            <div><span>{t('Chưa chọn', 'Pending')}</span><strong>{conflictStats.unresolved}</strong></div>
-            <div><span>{t('Bỏ qua', 'Skip')}</span><strong>{conflictStats.skipped}</strong></div>
-            <div><span>{t('Đổi giờ/phòng', 'Reschedule')}</span><strong>{conflictStats.overridden}</strong></div>
           </div>
         {:else if step === 'summary' && previewData}
-          {@const exList = buildExceptionsPayload(false).exceptions ?? []}
+          {@const builtExc = buildExceptionsPayload(false)}
+          {@const exList = builtExc.exceptions ?? []}
           {@const skipCount = exList.filter(e => e.action === 'skip').length}
-          <div class="summary-stats">
-            <div><span>{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong>{Math.max(0, previewData.total_occurrences - skipCount)}</strong></div>
-            <div><span>{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong>{skipCount}</strong></div>
+          {@const overrideCount = exList.filter(e => e.action === 'override').length}
+          {@const bookedCount = Math.max(0, previewData.total_occurrences - skipCount)}
+          <div class="composer-card conflict-summary">
+            <div class="composer-card-head">
+              <h3>{t('Chi tiết xác nhận', 'Confirmation details')}</h3>
+              <p>{t('Kiểm tra lại toàn bộ thông số và ngoại lệ trước khi lưu chuỗi.', 'Review all details and exceptions before creating the series.')}</p>
+            </div>
+
+            <div class="series-meta-grid">
+              <div><span>{t('Chuỗi lịch', 'Recurring series')}</span><strong>{title}</strong></div>
+              <div><span>{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong>{bookedCount}</strong></div>
+              <div><span>{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong>{skipCount}</strong></div>
+              <div><span>{t('Buổi đổi phòng/giờ', 'Rescheduled occurrences')}</span><strong>{overrideCount}</strong></div>
+            </div>
+
+            <p class="ui-banner ui-banner--info">
+              <Icon name="shield" />
+              <span>
+                <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
+                <span class="mono">{localTimeSeconds(previewData.checked_from, zone)} – {localTimeSeconds(previewData.checked_through, zone)}</span>
+              </span>
+            </p>
+
+            {#if previewData.unbounded}
+              <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được kiểm tra trước 12 tháng. Các buổi sau mốc trên có thể phát sinh trùng về sau và sẽ được cảnh báo để bạn xử lý riêng.', 'Series without an end date are only checked 12 months ahead. Later occurrences may conflict later and will trigger alerts for individual resolution.')} />
+            {/if}
+
+            {#if exList.length > 0}
+              <ul class="summary-exc-list">
+                {#each exList as ex (ex.original_starts)}
+                  <li>
+                    <span class="mono">{localTimeSeconds(ex.original_starts, zone)}</span>:
+                    {#if ex.action === 'skip'}
+                      <strong>{t('Bỏ qua buổi này', 'Skip this occurrence')}</strong>
+                    {:else}
+                      <strong>{t('Đổi sang', 'Move to')} {rooms.find(r => r.id === ex.room_id)?.name ?? ex.room_id}</strong>
+                      <span class="mono">({localTimeSeconds(ex.starts, zone)} – {localTimeSeconds(ex.ends, zone)})</span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+
+            <div class="conflict-toolbar">
+              <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'conflicts'; }}>
+                {t('Quay lại chỉnh ngoại lệ', 'Back to exceptions')}
+              </button>
+              <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'form'; }}>
+                {t('Quay lại sửa chuỗi', 'Back to edit series')}
+              </button>
+            </div>
           </div>
         {/if}
-
-        {#if isRecurring && (step === 'form' || seriesEdit)}
-          <p class="summary-policy">
-            <Icon name="shield" />
-            <span>{t('Hệ thống sẽ kiểm tra trùng lịch trong 12 tháng tới trước khi tạo chuỗi.', 'Conflicts are checked 12 months ahead before creating the series.')}</span>
-          </p>
-        {/if}
-
-        <div class="summary-actions">
-          {#if step === 'form' || seriesEdit}
-            <button type="submit" form="booking-composer-form" disabled={!canSubmitForm}>
-              {#if seriesEdit}
-                {t('Lưu thay đổi chuỗi', 'Save series changes')}
-              {:else if isRecurring}
-                {t('Tạo chuỗi', 'Create series')}
-              {:else if id || occurrenceTarget}
-                {t('Lưu lịch', 'Save booking')}
-              {:else}
-                {t('Tạo lịch', 'Create booking')}
-              {/if}
-            </button>
-          {:else if step === 'conflicts'}
-            <button type="button" disabled={busy || conflictStats.unresolved > 0} onclick={reviewConflictsAndProceed}>
-              {t('Kiểm tra & xem tóm tắt', 'Verify & review summary')}
-            </button>
-          {:else if step === 'summary'}
-            {@const exList = buildExceptionsPayload(false).exceptions ?? []}
-            <button type="button" disabled={busy} onclick={() => confirmCreateSeries(exList, createIdempotencyKey)}>
-              {t('Xác nhận tạo chuỗi', 'Confirm series creation')}
-            </button>
-          {/if}
-          <button type="button" class="secondary" disabled={busy} onclick={handleBack}>{t('Hủy', 'Cancel')}</button>
-        </div>
       </div>
-    </aside>
-  </div>
-</section>
+
+      <footer class="ui-drawer-foot">
+        {#if step === 'form' || seriesEdit}
+          <button type="submit" form="booking-composer-form" disabled={!canSubmitForm}>
+            {#if seriesEdit}
+              {t('Lưu thay đổi chuỗi', 'Save series changes')}
+            {:else if isRecurring}
+              {t('Tạo chuỗi', 'Create series')}
+            {:else if id || occurrenceTarget}
+              {t('Lưu lịch', 'Save booking')}
+            {:else}
+              {t('Tạo lịch', 'Create booking')}
+            {/if}
+          </button>
+        {:else if step === 'conflicts'}
+          <button type="button" disabled={busy || conflictStats.unresolved > 0} onclick={reviewConflictsAndProceed}>
+            {t('Kiểm tra & xem tóm tắt', 'Verify & review summary')}
+          </button>
+        {:else if step === 'summary'}
+          {@const exList = buildExceptionsPayload(false).exceptions ?? []}
+          <button type="button" disabled={busy} onclick={() => confirmCreateSeries(exList, createIdempotencyKey)}>
+            {t('Xác nhận tạo chuỗi', 'Confirm series creation')}
+          </button>
+        {/if}
+        <button type="button" class="secondary" disabled={busy} onclick={handleBack}>{t('Hủy', 'Cancel')}</button>
+      </footer>
+    </div>
+  {/if}
+</dialog>
+
+<ConfirmDialog bind:this={confirmDialog} {language} />
 
 <style>
-  .composer-page {
-    display: grid;
-    gap: 1.15rem;
-  }
-
-  .composer-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 1rem;
-    padding-bottom: 1rem;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .composer-header-left {
-    display: grid;
-    gap: 0.75rem;
-  }
-
-  .composer-back-btn {
-    justify-self: start;
-    min-height: 2.35rem !important;
-    padding: 0.35rem 0.8rem !important;
+  .drawer-head-main {
+    min-width: 0;
   }
 
   .composer-title-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.55rem;
   }
 
-  .composer-header h1 {
+  .ui-drawer-head h2 {
     margin: 0;
-    font-size: clamp(1.4rem, 2.5vw, 1.85rem);
-    letter-spacing: -0.025em;
-    line-height: 1.2;
+    font-size: 1.2rem;
+    letter-spacing: -0.02em;
     color: var(--ink-primary);
   }
 
-  .tz-pill {
-    font-size: 0.84rem;
-    padding: 0.35rem 0.8rem;
+  .drawer-context {
+    margin: 0.25rem 0 0;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+
+  .composer-stepper {
+    margin-bottom: 0.9rem;
   }
 
   .composer-stepper ol {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.45rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1406,13 +1380,13 @@
   .composer-stepper li {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.45rem 0.85rem;
+    gap: 0.4rem;
+    padding: 0.35rem 0.7rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill);
     background: var(--bg-subtle);
     color: var(--ink-muted);
-    font-size: 0.86rem;
+    font-size: 0.82rem;
     font-weight: 600;
   }
 
@@ -1430,29 +1404,18 @@
   .step-num {
     display: inline-grid;
     place-items: center;
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.25rem;
+    height: 1.25rem;
     border-radius: 50%;
     background: var(--bg-surface);
     border: 1px solid currentColor;
-    font-size: 0.76rem;
+    font-size: 0.72rem;
     font-weight: 700;
-  }
-
-  .composer-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(19rem, 0.95fr);
-    gap: 1.35rem;
-    align-items: start;
-  }
-
-  .composer-main {
-    min-width: 0;
   }
 
   .composer-form {
     display: grid;
-    gap: 1rem;
+    gap: 0.9rem;
     padding: 0 !important;
     border: 0 !important;
     background: transparent !important;
@@ -1460,22 +1423,22 @@
 
   .composer-card {
     display: grid;
-    gap: 0.9rem;
-    padding: 1.25rem;
+    gap: 0.75rem;
+    padding: 0.95rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
   }
 
-  .composer-card-head h2 {
+  .composer-card-head h3 {
     margin: 0;
-    font-size: 1.05rem;
+    font-size: 0.98rem;
     color: var(--ink-primary);
   }
 
   .composer-card-head p {
-    margin: 0.2rem 0 0;
-    font-size: 0.86rem;
+    margin: 0.18rem 0 0;
+    font-size: 0.82rem;
     color: var(--ink-muted);
   }
 
@@ -1489,40 +1452,52 @@
     gap: 0.3rem;
   }
 
+  .private-col {
+    display: flex;
+    align-items: flex-end;
+  }
+
   .checkbox-card {
+    width: 100%;
     display: flex;
     align-items: flex-start;
-    gap: 0.65rem;
-    padding: 0.7rem 0.85rem;
+    gap: 0.55rem;
+    padding: 0.55rem 0.7rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    background: var(--bg-surface);
+    background: var(--bg-subtle);
     cursor: pointer;
   }
 
   .checkbox-card input {
-    margin-top: 0.2rem;
+    margin-top: 0.15rem;
   }
 
   .checkbox-card > div {
     display: grid;
-    gap: 0.12rem;
+    gap: 0.08rem;
+  }
+
+  .checkbox-card strong {
+    font-size: 0.86rem;
+    color: var(--ink-primary);
   }
 
   .checkbox-sub {
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 450;
     color: var(--ink-muted);
+    line-height: 1.3;
   }
 
   .time-section {
     display: grid;
-    gap: 0.7rem;
+    gap: 0.65rem;
     margin: 0;
     padding: 0.9rem;
     border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
   }
 
   .time-date-row {
@@ -1558,23 +1533,23 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
 
   .duration-presets {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
 
   .preset-chip {
-    min-height: 2rem !important;
-    padding: 0.25rem 0.65rem !important;
+    min-height: 1.95rem !important;
+    padding: 0.2rem 0.6rem !important;
     border: 1px solid var(--border-strong) !important;
     border-radius: var(--radius-pill) !important;
     background: var(--bg-surface) !important;
     color: var(--ink-secondary) !important;
-    font-size: 0.8rem !important;
+    font-size: 0.78rem !important;
     font-weight: 600 !important;
   }
 
@@ -1602,7 +1577,7 @@
     border-radius: var(--radius-sm) !important;
     background: transparent !important;
     color: var(--accent) !important;
-    font-size: 0.8rem !important;
+    font-size: 0.78rem !important;
     font-weight: 600 !important;
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -1614,7 +1589,7 @@
 
   .field-hint {
     margin: 0;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     color: var(--ink-muted);
   }
 
@@ -1639,22 +1614,22 @@
 
   .repeat-segmented {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(7.25rem, 1fr));
-    gap: 0.4rem;
-    padding: 0.3rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.3rem;
+    padding: 0.25rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
   }
 
   .repeat-seg-btn {
-    min-height: 2.35rem !important;
-    padding: 0.35rem 0.65rem !important;
+    min-height: 2.2rem !important;
+    padding: 0.3rem 0.45rem !important;
     border: 1px solid transparent !important;
     border-radius: var(--radius-sm) !important;
     background: transparent !important;
     color: var(--ink-secondary) !important;
-    font-size: 0.86rem !important;
+    font-size: 0.8rem !important;
     font-weight: 600 !important;
   }
 
@@ -1670,14 +1645,10 @@
     color: var(--accent-ink) !important;
   }
 
-  .repeat-seg-btn.is-active:hover:not(:disabled) {
-    background: var(--accent-soft-hover) !important;
-  }
-
   .recurrence-fields {
     display: grid;
     gap: 0.75rem;
-    padding-top: 0.25rem;
+    padding-top: 0.15rem;
   }
 
   .recurrence-fields > div {
@@ -1687,7 +1658,7 @@
 
   .weekdays-fieldset {
     margin: 0;
-    padding: 0.7rem 0.8rem;
+    padding: 0.65rem 0.75rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
@@ -1695,7 +1666,7 @@
 
   .weekdays-fieldset legend {
     padding-inline: 0.25rem;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     font-weight: 600;
     color: var(--ink-secondary);
   }
@@ -1703,18 +1674,18 @@
   .weekdays-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.35rem;
   }
 
   .weekday-chip {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.35rem 0.65rem;
+    padding: 0.3rem 0.6rem;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-pill);
     background: var(--bg-surface);
-    font-size: 0.82rem !important;
+    font-size: 0.8rem !important;
     cursor: pointer;
   }
 
@@ -1724,89 +1695,27 @@
     color: var(--accent-ink);
   }
 
-  .composer-summary {
-    position: sticky;
-    top: 1.25rem;
-  }
-
-  .summary-card {
-    display: grid;
-    gap: 1rem;
-    padding: 1.25rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
+  .summary-policy {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-sm);
     background: var(--bg-surface);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .summary-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .summary-kicker {
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    color: var(--accent);
-  }
-
-  .summary-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .summary-title {
-    margin: 0;
-    font-size: 1.15rem;
-    color: var(--ink-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .summary-dl {
-    display: grid;
-    gap: 0.65rem;
-    margin: 0;
-    padding: 0.85rem;
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
     border: 1px solid var(--border-subtle);
-  }
-
-  .summary-dl > div {
-    display: grid;
-    gap: 0.15rem;
-  }
-
-  .summary-dl dt {
-    font-size: 0.76rem;
-    font-weight: 650;
-    color: var(--ink-muted);
-  }
-
-  .summary-dl dd {
-    margin: 0;
-    font-size: 0.9rem;
-    color: var(--ink-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .summary-placeholder {
-    color: var(--ink-muted);
-    font-style: italic;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    color: var(--ink-secondary);
   }
 
   .summary-stats {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.55rem;
     padding: 0.75rem;
     border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
+    background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
   }
 
@@ -1816,7 +1725,7 @@
   }
 
   .summary-stats span {
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     color: var(--ink-muted);
   }
 
@@ -1824,25 +1733,6 @@
     font-size: 1.05rem;
     color: var(--ink-primary);
     font-variant-numeric: tabular-nums;
-  }
-
-  .summary-policy {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    margin: 0;
-    padding: 0.7rem 0.8rem;
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border-subtle);
-    font-size: 0.82rem;
-    line-height: 1.45;
-    color: var(--ink-secondary);
-  }
-
-  .summary-actions {
-    display: grid;
-    gap: 0.5rem;
   }
 
   .conflict-review:focus {
@@ -1868,7 +1758,7 @@
   .conflict-occ-card {
     display: grid;
     gap: 0.65rem;
-    padding: 0.95rem;
+    padding: 0.9rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
@@ -1978,19 +1868,14 @@
     font-size: 0.86rem;
   }
 
-  @media (max-width: 900px) {
-    .composer-grid {
-      grid-template-columns: 1fr;
-    }
-    .composer-summary {
-      position: static;
-    }
-  }
-
   @media (max-width: 560px) {
     .form-grid-2,
-    .time-date-row.has-end-date {
+    .time-date-row.has-end-date,
+    .repeat-segmented {
       grid-template-columns: 1fr;
+    }
+    .summary-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .conflict-choice-group {
       flex-direction: column;

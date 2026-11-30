@@ -168,7 +168,25 @@ const zhCN = {
   'Custom style': '自定义样式',
   'Customize': '自定义',
   'Reset text color': '重置文字颜色',
-  'Reset to default': '恢复默认'
+  'Reset to default': '恢复默认',
+  'Scan healthy': '扫描正常',
+  'Free today': '今日空闲',
+  'Free all day': '全天空闲',
+  'Book now': '立即预订',
+  'Book next': '预订下一时段',
+  'Live room availability': '当前房间状态',
+  'Timeline': '时间轴',
+  'List': '列表',
+  'Display mode': '显示方式',
+  'Previous day': '前一天',
+  'Today': '今天',
+  'Next day': '后一天',
+  'Select timeline date': '选择时间轴日期',
+  'Date navigation': '日期导航',
+  'Room and hour schedule': '房间与时段日程表',
+  'Book room': '预订房间',
+  'Click an open slot to book · Click a booking to view or edit': '点击空闲时段快速预订 · 点击日程查看或编辑',
+  'No active rooms yet.': '暂无可用房间。'
 };
 
 export function translate(vi, en, language) {

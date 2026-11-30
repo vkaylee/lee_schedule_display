@@ -97,6 +97,10 @@
     <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
   {:else if name === 'chevron-down'}
     <polyline points="6 9 12 15 18 9" />
+  {:else if name === 'chevron-left'}
+    <polyline points="15 18 9 12 15 6" />
+  {:else if name === 'chevron-right'}
+    <polyline points="9 18 15 12 9 6" />
   {:else if name === 'check'}
     <polyline points="20 6 9 17 4 12" />
   {:else}

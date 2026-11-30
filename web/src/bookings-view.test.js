@@ -9,7 +9,10 @@ import {
   countScheduleStatus,
   nextSeriesOccurrence,
   formatRecurrenceSummary,
+  computeRoomAvailability,
+  buildTimelineModel,
 } from './bookings-view.js';
+import { instant } from './timezone.js';
 
 const now = 1796000000; // fixed epoch seconds
 
@@ -202,3 +205,101 @@ assert.equal(
   formatRecurrenceSummary({ frequency: 3, interval: 1, monthMode: 'nth', nth: -1, nthWeekday: 5, endMode: 'infinite' }, 'zh-CN'),
   '每月 (最后一个 周五) · 无结束日期'
 );
+
+// Room availability & quickRange
+const tzDate = '2026-11-30';
+const t0905 = instant(`${tzDate}T09:05`, zone);
+const t0900 = instant(`${tzDate}T09:00`, zone);
+const t0930 = instant(`${tzDate}T09:30`, zone);
+const t0935 = instant(`${tzDate}T09:35`, zone);
+const t0950 = instant(`${tzDate}T09:50`, zone);
+const t1000 = instant(`${tzDate}T10:00`, zone);
+const t1015 = instant(`${tzDate}T10:15`, zone);
+const t1025 = instant(`${tzDate}T10:25`, zone);
+const t1100 = instant(`${tzDate}T11:00`, zone);
+
+const availRooms = [
+  { id: 1, name: 'Boardroom', active: true },
+  { id: 2, name: 'Focus Room', active: true },
+  { id: 3, name: 'Small Pod', active: true },
+  { id: 4, name: 'Archived', active: false },
+];
+const availItems = normalizeBookings(
+  [
+    // Room 1: busy 09:00-09:30, then 09:35-09:50 (only 5m gap after 09:30, so quickRange skips 09:30..09:35 and suggests 09:50-10:20)
+    { id: 11, room_id: 1, title: 'Standup', organizer: 'An', private: false, starts: t0900, ends: t0930, canceled: false, version: 1 },
+    { id: 12, room_id: 1, title: 'Sync', organizer: 'Binh', private: false, starts: t0935, ends: t0950, canceled: false, version: 1 },
+    // Room 2: free at 09:05 (next 15m = 09:15), next booking at 09:35 -> 20m gap -> shrinks quickRange to 09:15-09:35
+    { id: 13, room_id: 2, title: 'Review', organizer: 'Chi', private: false, starts: t0935, ends: t1000, canceled: false, version: 1 },
+    // Room 3: free at 09:05 (next 15m = 09:15), booking at 09:25-10:15 (10m gap < 15m -> skips and suggests 10:15-10:45), plus canceled booking at 10:25-11:00 ignored
+    { id: 14, room_id: 3, title: 'Short Block', organizer: 'Dung', private: false, starts: instant(`${tzDate}T09:25`, zone), ends: t1015, canceled: false, version: 1 },
+    { id: 15, room_id: 3, title: 'Canceled Later', organizer: 'Eva', private: false, starts: t1025, ends: t1100, canceled: true, version: 1 },
+  ],
+  []
+);
+
+const avail = computeRoomAvailability(availRooms, availItems, t0905, zone);
+assert.equal(avail.length, 3); // Archived inactive room excluded
+assert.equal(avail[0].room.id, 1);
+assert.equal(avail[0].status, 'busy');
+assert.equal(avail[0].current.id, 11);
+assert.equal(avail[0].quickRange.startTime, '09:50');
+assert.equal(avail[0].quickRange.endTime, '10:20');
+assert.equal(avail[0].quickRange.durationMinutes, 30);
+
+assert.equal(avail[1].room.id, 2);
+assert.equal(avail[1].status, 'free');
+assert.equal(avail[1].freeUntil, t0935);
+assert.equal(avail[1].quickRange.startTime, '09:15');
+assert.equal(avail[1].quickRange.endTime, '09:35');
+assert.equal(avail[1].quickRange.durationMinutes, 20);
+
+assert.equal(avail[2].room.id, 3);
+assert.equal(avail[2].status, 'free');
+assert.equal(avail[2].quickRange.startTime, '10:15');
+assert.equal(avail[2].quickRange.endTime, '10:45');
+assert.equal(avail[2].quickRange.durationMinutes, 30);
+
+// Timeline model: clamping overnight, hour expansion, overlap lanes
+const prevNight = instant('2026-11-29T22:00', zone);
+const morningEnd = instant(`${tzDate}T06:30`, zone);
+const lateStart = instant(`${tzDate}T19:30`, zone);
+const lateEnd = instant(`${tzDate}T21:30`, zone);
+const tlItems = normalizeBookings(
+  [
+    // Overnight into 06:30 -> expands startHour to 0 (clamped at 00:00)
+    { id: 21, room_id: 1, title: 'Maintenance', organizer: 'Ops', private: false, starts: prevNight, ends: morningEnd, canceled: false, version: 1 },
+    // Overlapping pair in Room 2: 09:00-10:00 and 09:30-10:30 -> 2 lanes
+    { id: 22, room_id: 2, title: 'Design A', organizer: 'An', private: false, starts: t0900, ends: t1000, canceled: false, version: 1 },
+    { id: 23, room_id: 2, title: 'Design B', organizer: 'Binh', private: false, starts: t0930, ends: instant(`${tzDate}T10:30`, zone), canceled: false, version: 1 },
+    // Non-overlapping later in Room 2: 19:30-21:30 -> 1 lane, expands endHour to 22
+    { id: 24, room_id: 2, title: 'Evening', organizer: 'Chi', private: false, starts: lateStart, ends: lateEnd, canceled: false, version: 1 },
+    // Canceled excluded
+    { id: 25, room_id: 2, title: 'Canceled', organizer: 'Dung', private: false, starts: t0900, ends: t1000, canceled: true, version: 1 },
+  ],
+  []
+);
+
+const tlDefault = buildTimelineModel(availRooms, tlItems.filter(i => i.id !== 21 && i.id !== 24), tzDate, zone);
+assert.equal(tlDefault.startHour, 7);
+assert.equal(tlDefault.endHour, 20);
+assert.equal(tlDefault.rows.length, 3);
+const room2Default = tlDefault.rows.find(r => r.room.id === 2);
+assert.equal(room2Default.items.length, 2);
+assert.equal(room2Default.laneCount, 2);
+assert.equal(room2Default.items[0].lane, 0);
+assert.equal(room2Default.items[1].lane, 1);
+
+const tlExpanded = buildTimelineModel(availRooms, tlItems, tzDate, zone);
+assert.equal(tlExpanded.startHour, 0);
+assert.equal(tlExpanded.endHour, 22);
+const room1Expanded = tlExpanded.rows.find(r => r.room.id === 1);
+assert.equal(room1Expanded.items.length, 1);
+assert.equal(room1Expanded.items[0].startMin, 0);
+assert.equal(room1Expanded.items[0].endMin, 390);
+assert.equal(room1Expanded.items[0].clippedStart, true);
+assert.equal(room1Expanded.items[0].clippedEnd, false);
+const room2Expanded = tlExpanded.rows.find(r => r.room.id === 2);
+const eveningBlock = room2Expanded.items.find(i => i.item.id === 24);
+assert.equal(eveningBlock.lane, 0);
+assert.equal(eveningBlock.laneCount, 1);

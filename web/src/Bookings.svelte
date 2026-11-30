@@ -6,18 +6,34 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import BookingComposer from './BookingComposer.svelte';
   let confirmDialog = $state();
-  import { localTime, localTimeSeconds, formatDuration } from './timezone.js';
-  import { normalizeBookings, filterAndPartitionBookings, groupByLocalDate, relativeDateAnchors, formatDateHeading, nextSeriesOccurrence, classifyBookingStatus } from './bookings-view.js';
+  import { localTime, localTimeSeconds, addMinutesLocal, formatDuration } from './timezone.js';
+  import {
+    normalizeBookings,
+    filterAndPartitionBookings,
+    groupByLocalDate,
+    relativeDateAnchors,
+    formatDateHeading,
+    nextSeriesOccurrence,
+    classifyBookingStatus,
+    computeRoomAvailability,
+    buildTimelineModel,
+  } from './bookings-view.js';
   import { translate } from './i18n.js';
-  let { csrf, language = 'vi', onComposerChange = null } = $props();
+
+  let { csrf, language = 'vi', defaultOrganizer = '' } = $props();
   const t = (vi, en) => translate(vi, en, language);
+
   let rooms = $state([]), bookings = $state([]), series = $state([]), loading = $state(true), error = $state(''), notice = $state(''), busy = $state(false), zone = $state('');
   let composerState = $state(null);
   let composerSeq = 0;
   let alerts = $state([]), scanStatus = $state(null);
   const seriesEnabled = true;
   const activeAlertKeys = $derived(new Set(alerts.flatMap(a => [`${a.series_a}:${a.original_a}`, `${a.series_b}:${a.original_b}`])));
+
   let activeTab = $state('schedule');
+  let scheduleMode = $state('timeline');
+  let selectedDate = $state('');
+  let showScanDetails = $state(false);
   let timeScope = $state('current');
   let filterRoomId = $state('');
   let searchQuery = $state('');
@@ -41,8 +57,21 @@
   const healthNeedsAttention = $derived(!scanHealthy || unresolvedAlerts.length > 0);
   const hasFilters = $derived(Boolean(filterRoomId || searchQuery.trim()));
 
+  const roomAvailability = $derived(computeRoomAvailability(rooms, allScheduleItems, nowSec, zone));
+  const effectiveDate = $derived(selectedDate || anchors.today);
+  const timeline = $derived(buildTimelineModel(rooms, allScheduleItems, effectiveDate, zone, { roomId: filterRoomId }));
+  const timelineHeading = $derived(effectiveDate ? formatDateHeading(effectiveDate, anchors, language) : { label: '', date: '' });
+  const timelineNowPct = $derived.by(() => {
+    if (!effectiveDate || effectiveDate !== anchors.today || timeline.dayStartSec === null || timeline.totalMinutes <= 0) return null;
+    const nowMin = (nowSec - timeline.dayStartSec) / 60;
+    if (nowMin < timeline.displayStartMin || nowMin > timeline.displayEndMin) return null;
+    return ((nowMin - timeline.displayStartMin) / timeline.totalMinutes) * 100;
+  });
+
   $effect(() => {
-    onComposerChange?.(Boolean(composerState));
+    if (!selectedDate && anchors.today) {
+      selectedDate = anchors.today;
+    }
   });
 
   async function load() {
@@ -60,12 +89,41 @@
     catch { error = ['Không thể xác nhận cảnh báo.', 'Could not acknowledge alert.']; }
     finally { busy = false; }
   }
-  function openCreateBooking(updateHash = true) {
+  function openCreateBooking(updateHash = true, prefill = null) {
     notice = '';
     error = '';
-    composerState = { key: ++composerSeq, kind: 'create' };
+    composerState = { key: ++composerSeq, kind: 'create', ...(prefill ? { prefill } : {}) };
     if (updateHash && window.location.hash !== '#bookings/new') {
       window.location.hash = '#bookings/new';
+    }
+  }
+  function openQuickCreate(roomId, quickRange) {
+    if (!quickRange) {
+      openCreateBooking(true, { roomId: String(roomId) });
+      return;
+    }
+    openCreateBooking(true, {
+      roomId: String(roomId),
+      startDate: quickRange.startDate,
+      startTime: quickRange.startTime,
+      endDate: quickRange.endDate,
+      endTime: quickRange.endTime,
+    });
+  }
+  function openSlotBooking(roomId, slot) {
+    openCreateBooking(true, {
+      roomId: String(roomId),
+      startDate: slot.startDate,
+      startTime: slot.startTime,
+      endDate: slot.endDate,
+      endTime: slot.endTime,
+    });
+  }
+  function openTimelineItem(entry) {
+    if (entry.item.kind === 'single') {
+      edit(entry.item.booking);
+    } else {
+      editOccurrence(entry.item.series, entry.item.occurrence);
     }
   }
   function closeComposer(updateHash = true) {
@@ -170,6 +228,27 @@
   function durationLabel(item) {
     return formatDuration(Math.max(1, Math.round((item.ends - item.starts) / 60)), language);
   }
+  function freeStatusLabel(avail) {
+    if (!avail.freeUntil || !zone) return t('Trống cả ngày', 'Free all day');
+    const localNext = localTime(avail.freeUntil, zone);
+    if (localNext.slice(0, 10) === anchors.today) {
+      return `${t('Trống đến', 'Free until')} ${localNext.slice(11, 16)}`;
+    }
+    return t('Trống hôm nay', 'Free today');
+  }
+  function itemMatchesSearch(item, roomName) {
+    const needle = searchQuery.trim().toLowerCase();
+    if (!needle) return true;
+    return `${item.title ?? ''}\n${item.organizer ?? ''}\n${roomName}`.toLowerCase().includes(needle);
+  }
+  function shiftDate(days) {
+    if (!effectiveDate) return;
+    const shifted = addMinutesLocal(effectiveDate, '00:00', days * 1440);
+    if (shifted) selectedDate = shifted.date;
+  }
+  function goToday() {
+    if (anchors.today) selectedDate = anchors.today;
+  }
   function selectTab(tab) {
     activeTab = tab;
     if (tab !== 'series') focusedSeriesId = null;
@@ -221,19 +300,6 @@
   });
 </script>
 
-{#if composerState}
-  {#key composerState.key}
-    <BookingComposer
-      {rooms}
-      {zone}
-      {csrf}
-      {language}
-      request={composerState}
-      onClose={() => closeComposer(true)}
-      onSaved={handleComposerSaved}
-    />
-  {/key}
-{:else}
 <section aria-labelledby="bookings-heading">
   <div class="section-head">
     <div>
@@ -243,8 +309,22 @@
     <div class="section-actions">
       <span class="ui-pill ui-pill--neutral tz-pill">
         <Icon name="clock" />
-        <span>{t('Múi giờ hệ thống:', 'System time zone:')} {zone || t('đang tải', 'loading')}</span>
+        <span>{zone || t('đang tải', 'loading')}</span>
       </span>
+      {#if seriesEnabled && !healthNeedsAttention && scanStatus}
+        <button
+          type="button"
+          class="scan-pill-btn"
+          aria-expanded={showScanDetails}
+          onclick={() => showScanDetails = !showScanDetails}
+        >
+          <Icon name="check-circle" />
+          <span>{t('Quét xung đột ổn định', 'Scan healthy')}</span>
+          {#if alerts.length > 0}
+            <span class="scan-pill-ack">{alerts.length}</span>
+          {/if}
+        </button>
+      {/if}
       <button type="button" disabled={busy} onclick={() => openCreateBooking(true)}>
         <Icon name="plus" />
         <span>{t('Tạo lịch', 'Create booking')}</span>
@@ -287,7 +367,7 @@
                   <div class="scan-room-top">
                     <strong>{room.room}</strong>
                     {#if room.failed || room.stale}
-                      <span class="ui-pill ui-pill--danger" role="alert">{room.failed ? t('Quét lỗi', 'Scan failed') : t('Quá hạn', 'Overdue')}</span>
+                      <span class="ui-pill ui-pill--danger" role="alert">{room.failed ? t('Quét lỗi', 'Scan failed') : t('Quét quá hạn', 'Overdue')}</span>
                     {:else}
                       <span class="ui-pill ui-pill--success">{t('Quét xong', 'Scanned')}</span>
                     {/if}
@@ -348,21 +428,12 @@
           </ul>
         {/if}
       </div>
-    {:else}
-      <details class="health-compact">
-        <summary class="health-compact-summary">
-          <span class="health-compact-left">
-            <Icon name="check-circle" />
-            <strong>{t('Kiểm tra xung đột ổn định', 'Conflict scan healthy')}</strong>
-            <span class="health-compact-meta mono">
-              {localTimeSeconds(scanStatus.checked_from, zone).slice(0, 10)} → {localTimeSeconds(scanStatus.checked_through, zone).slice(0, 10)}
-            </span>
-            {#if alerts.length > 0}
-              <span class="ui-pill ui-pill--neutral">{alerts.length} {t('đã xác nhận', 'acknowledged')}</span>
-            {/if}
-          </span>
-          <span class="health-compact-toggle">{t('Chi tiết quét', 'Scan details')}</span>
-        </summary>
+    {:else if showScanDetails && scanStatus}
+      <div class="health-compact">
+        <div class="health-compact-head">
+          <strong>{t('Chi tiết quét', 'Scan details')}</strong>
+          <button type="button" class="secondary scan-close-btn" onclick={() => showScanDetails = false}>{t('Đóng', 'Close')}</button>
+        </div>
         <div class="health-compact-body">
           <p class="ui-banner ui-banner--info">
             <Icon name="shield" />
@@ -431,8 +502,58 @@
             </ul>
           {/if}
         </div>
-      </details>
+      </div>
     {/if}
+  {/if}
+
+  {#if !loading && roomAvailability.length > 0}
+    <div class="room-strip-wrap" role="region" aria-label={t('Tình trạng phòng hiện tại', 'Live room availability')}>
+      <ul class="room-strip">
+        {#each roomAvailability as avail (avail.room.id)}
+          <li class="room-strip-card" class:is-free={avail.status === 'free'} class:is-busy={avail.status === 'busy'}>
+            <div class="room-strip-top">
+              <strong class="room-strip-name">{avail.room.name}</strong>
+              {#if avail.status === 'free'}
+                <span class="ui-pill ui-pill--success">
+                  <Icon name="check-circle" />
+                  <span>{t('Trống', 'Available')}</span>
+                </span>
+              {:else}
+                <span class="ui-pill ui-pill--danger">
+                  <span class="live-dot live-dot--busy" aria-hidden="true"></span>
+                  <span>{t('Đang họp', 'In meeting')}</span>
+                </span>
+              {/if}
+            </div>
+
+            <div class="room-strip-info">
+              {#if avail.status === 'busy' && avail.current}
+                <span class="room-strip-meeting">{avail.current.title}</span>
+                <span class="room-strip-time mono">
+                  {t('Đến', 'Until')} {zone ? localTime(avail.current.ends, zone).slice(11, 16) : ''} · {t('Còn', 'Remaining')} {remainingLabel(avail.current)}
+                </span>
+              {:else}
+                <span class="room-strip-time">{freeStatusLabel(avail)}</span>
+              {/if}
+            </div>
+
+            <button
+              type="button"
+              class={avail.status === 'free' ? 'room-quick-btn' : 'secondary room-quick-btn'}
+              disabled={busy}
+              aria-label={`${avail.status === 'free' ? t('Đặt ngay', 'Book now') : t('Đặt tiếp', 'Book next')} ${avail.room.name}${avail.quickRange ? ` ${avail.quickRange.startTime}–${avail.quickRange.endTime}` : ''}`}
+              onclick={() => openQuickCreate(avail.room.id, avail.quickRange)}
+            >
+              <Icon name="plus" />
+              <span>{avail.status === 'free' ? t('Đặt ngay', 'Book now') : t('Đặt tiếp', 'Book next')}</span>
+              {#if avail.quickRange}
+                <span class="mono">{avail.quickRange.startTime}–{avail.quickRange.endTime}</span>
+              {/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
   {/if}
 
   {#snippet scheduleCard(item)}
@@ -566,37 +687,79 @@
   <div class="ui-view-body bookings-main">
     <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden={activeTab !== 'schedule'}>
       <div class="schedule-toolbar">
-        <div class="scope-pills" role="group" aria-label={t('Lọc theo trạng thái thời gian', 'Filter by time status')}>
-          <button
-            type="button"
-            class="scope-pill"
-            class:is-active={timeScope === 'current'}
-            aria-pressed={timeScope === 'current'}
-            onclick={() => timeScope = 'current'}
-          >
-            <span>{t('Đang & sắp tới', 'Live & upcoming')}</span>
-            <span class="scope-count">{partitioned.live.length + partitioned.upcoming.length}</span>
-          </button>
-          <button
-            type="button"
-            class="scope-pill"
-            class:is-active={timeScope === 'past'}
-            aria-pressed={timeScope === 'past'}
-            onclick={() => timeScope = 'past'}
-          >
-            <span>{t('Đã trôi qua', 'Past')}</span>
-            <span class="scope-count">{partitioned.past.length}</span>
-          </button>
-          <button
-            type="button"
-            class="scope-pill"
-            class:is-active={timeScope === 'inactive'}
-            aria-pressed={timeScope === 'inactive'}
-            onclick={() => timeScope = 'inactive'}
-          >
-            <span>{t('Đã hủy / Bỏ qua', 'Canceled / Skipped')}</span>
-            <span class="scope-count">{partitioned.inactive.length}</span>
-          </button>
+        <div class="toolbar-left">
+          <div class="scope-pills" role="group" aria-label={t('Kiểu hiển thị', 'Display mode')}>
+            <button
+              type="button"
+              class="scope-pill"
+              class:is-active={scheduleMode === 'timeline'}
+              aria-pressed={scheduleMode === 'timeline'}
+              onclick={() => scheduleMode = 'timeline'}
+            >
+              <span>{t('Timeline', 'Timeline')}</span>
+            </button>
+            <button
+              type="button"
+              class="scope-pill"
+              class:is-active={scheduleMode === 'list'}
+              aria-pressed={scheduleMode === 'list'}
+              onclick={() => scheduleMode = 'list'}
+            >
+              <span>{t('Danh sách', 'List')}</span>
+            </button>
+          </div>
+
+          {#if scheduleMode === 'timeline'}
+            <div class="date-nav" role="group" aria-label={t('Điều hướng ngày', 'Date navigation')}>
+              <button type="button" class="secondary date-nav-icon" aria-label={t('Ngày trước', 'Previous day')} onclick={() => shiftDate(-1)}>
+                <Icon name="chevron-left" />
+              </button>
+              <button type="button" class="secondary date-today-btn" disabled={!anchors.today || effectiveDate === anchors.today} onclick={goToday}>
+                {t('Hôm nay', 'Today')}
+              </button>
+              <label class="sr-only" for="timeline-date-picker">{t('Chọn ngày xem timeline', 'Select timeline date')}</label>
+              <input id="timeline-date-picker" class="date-picker-input" type="date" bind:value={selectedDate} />
+              <button type="button" class="secondary date-nav-icon" aria-label={t('Ngày sau', 'Next day')} onclick={() => shiftDate(1)}>
+                <Icon name="chevron-right" />
+              </button>
+              {#if timelineHeading.label}
+                <span class="date-nav-label">{timelineHeading.label}{#if timelineHeading.date}{' · '}{timelineHeading.date}{/if}</span>
+              {/if}
+            </div>
+          {:else}
+            <div class="scope-pills" role="group" aria-label={t('Lọc theo trạng thái thời gian', 'Filter by time status')}>
+              <button
+                type="button"
+                class="scope-pill"
+                class:is-active={timeScope === 'current'}
+                aria-pressed={timeScope === 'current'}
+                onclick={() => timeScope = 'current'}
+              >
+                <span>{t('Đang & sắp tới', 'Live & upcoming')}</span>
+                <span class="scope-count">{partitioned.live.length + partitioned.upcoming.length}</span>
+              </button>
+              <button
+                type="button"
+                class="scope-pill"
+                class:is-active={timeScope === 'past'}
+                aria-pressed={timeScope === 'past'}
+                onclick={() => timeScope = 'past'}
+              >
+                <span>{t('Đã trôi qua', 'Past')}</span>
+                <span class="scope-count">{partitioned.past.length}</span>
+              </button>
+              <button
+                type="button"
+                class="scope-pill"
+                class:is-active={timeScope === 'inactive'}
+                aria-pressed={timeScope === 'inactive'}
+                onclick={() => timeScope = 'inactive'}
+              >
+                <span>{t('Đã hủy / Bỏ qua', 'Canceled / Skipped')}</span>
+                <span class="scope-count">{partitioned.inactive.length}</span>
+              </button>
+            </div>
+          {/if}
         </div>
 
         <div class="schedule-filters">
@@ -629,6 +792,96 @@
           <span class="ui-spinner" aria-hidden="true"></span>
           <span>{t('Đang tải lịch phòng…', 'Loading bookings…')}</span>
         </p>
+      {:else if scheduleMode === 'timeline'}
+        {#if timeline.rows.length === 0}
+          <div class="ui-empty">
+            <strong>{t('Chưa có phòng nào đang hoạt động.', 'No active rooms yet.')}</strong>
+            <p><a href="#rooms">{t('Quản lý phòng', 'Manage rooms')}</a></p>
+          </div>
+        {:else}
+          <p class="tl-hint">{t('Bấm vào ô trống để đặt nhanh · Bấm vào lịch để xem hoặc sửa', 'Click an open slot to book · Click a booking to view or edit')}</p>
+          <div class="tl-scroll" role="region" aria-label={t('Lịch theo phòng và giờ', 'Room and hour schedule')}>
+            <div class="tl-grid" style={`--tl-hours: ${timeline.hours.length}`}>
+              <div class="tl-header">
+                <div class="tl-room-col tl-corner">{t('Phòng', 'Room')}</div>
+                <div class="tl-track tl-hours-track">
+                  {#each timeline.hours as h (h.hour)}
+                    <div class="tl-hour-label mono">{h.label}</div>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="tl-body">
+                {#each timeline.rows as row (row.room.id)}
+                  {@const rowHeightRem = Math.max(3.6, row.laneCount * 2.55)}
+                  <div class="tl-row" style={`min-height: ${rowHeightRem}rem`}>
+                    <div class="tl-room-col tl-room-cell">
+                      <strong>{row.room.name}</strong>
+                      {#if !row.room.active}
+                        <small>{t('Ngừng dùng', 'Inactive')}</small>
+                      {/if}
+                    </div>
+                    <div class="tl-track tl-row-track">
+                      <div class="tl-slots" style={`grid-template-columns: repeat(${timeline.slots.length}, minmax(0, 1fr))`}>
+                        {#each timeline.slots as slot, idx (slot.startMin)}
+                          <button
+                            type="button"
+                            class="tl-slot-btn"
+                            class:is-hour-start={idx % 2 === 0}
+                            disabled={busy || !row.room.active}
+                            aria-label={`${t('Đặt phòng', 'Book room')} ${row.room.name}: ${slot.startTime}–${slot.endTime} (${effectiveDate})`}
+                            title={`${row.room.name} · ${slot.startTime}–${slot.endTime}`}
+                            onclick={() => openSlotBooking(row.room.id, slot)}
+                          ></button>
+                        {/each}
+                      </div>
+
+                      {#if timelineNowPct !== null}
+                        <div class="tl-now-line" style={`left: ${timelineNowPct}%`} aria-hidden="true">
+                          <span class="tl-now-dot"></span>
+                        </div>
+                      {/if}
+
+                      {#each row.items as entry (entry.item.key)}
+                        {@const leftPct = ((entry.startMin - timeline.displayStartMin) / timeline.totalMinutes) * 100}
+                        {@const widthPct = ((entry.endMin - entry.startMin) / timeline.totalMinutes) * 100}
+                        {@const topPct = (entry.lane / entry.laneCount) * 100}
+                        {@const heightPct = 100 / entry.laneCount}
+                        {@const itemStatus = classifyBookingStatus(entry.item, nowSec)}
+                        {@const matches = itemMatchesSearch(entry.item, row.room.name)}
+                        {@const isEditingItem = entry.item.kind === 'single'
+                          ? (composerState?.kind === 'booking' && composerState.booking?.id === entry.item.id)
+                          : (composerState?.kind === 'occurrence' && composerState.series?.id === entry.item.seriesId && composerState.occurrence?.original_starts === entry.item.originalStarts)}
+                        {@const startText = zone ? localTime(entry.item.starts, zone).slice(11, 16) : ''}
+                        {@const endText = zone ? localTime(entry.item.ends, zone).slice(11, 16) : ''}
+                        <button
+                          type="button"
+                          class="tl-event"
+                          class:is-live={itemStatus === 'live'}
+                          class:is-past={itemStatus === 'past'}
+                          class:is-conflicting={entry.item.conflicting}
+                          class:is-editing={isEditingItem}
+                          class:is-dimmed={!matches}
+                          style={`left: ${leftPct}%; width: ${widthPct}%; top: calc(${topPct}% + 3px); height: calc(${heightPct}% - 6px);`}
+                          aria-label={`${entry.item.title}, ${row.room.name}, ${startText}–${endText}${entry.item.private ? `, ${t('Riêng tư', 'Private')}` : ''}`}
+                          title={`${entry.item.title} (${startText}–${endText}) · ${entry.item.organizer}`}
+                          onclick={() => openTimelineItem(entry)}
+                        >
+                          <span class="tl-event-top">
+                            <span class="tl-event-title">{entry.item.title}</span>
+                            {#if entry.item.private}<Icon name="lock" />{/if}
+                            {#if entry.item.conflicting}<Icon name="warning" />{/if}
+                          </span>
+                          <span class="tl-event-meta mono">{startText}–{endText}</span>
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          </div>
+        {/if}
       {:else if timeScope === 'current'}
         {#if liveBlockItems.length === 0 && partitioned.upcoming.length === 0}
           <div class="ui-empty">
@@ -889,20 +1142,57 @@
       </div>
     {/if}
   </div>
+
+  <BookingComposer
+    open={Boolean(composerState)}
+    {rooms}
+    {zone}
+    {csrf}
+    {language}
+    {defaultOrganizer}
+    request={composerState}
+    onClose={() => closeComposer(true)}
+    onSaved={handleComposerSaved}
+  />
 </section>
-{/if}
 
 <ConfirmDialog bind:this={confirmDialog} {language} />
 
 <style>
   .tz-pill {
-    font-size: 0.84rem;
-    padding: 0.35rem 0.8rem;
+    font-size: 0.82rem;
+    padding: 0.3rem 0.7rem;
+  }
+
+  .scan-pill-btn {
+    min-height: 2.15rem !important;
+    padding: 0.25rem 0.7rem !important;
+    border-radius: var(--radius-pill) !important;
+    border: 1px solid var(--success-border) !important;
+    background: var(--success-soft) !important;
+    color: var(--success-ink) !important;
+    font-size: 0.8rem !important;
+    font-weight: 650 !important;
+  }
+
+  .scan-pill-btn:hover:not(:disabled) {
+    border-color: var(--success) !important;
+  }
+
+  .scan-pill-ack {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.25rem;
+    padding: 0 0.35rem;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface);
+    color: var(--ink-secondary);
+    font-size: 0.72rem;
   }
 
   .health-panel {
-    margin-top: 1.15rem;
-    padding: 1.05rem 1.15rem;
+    margin-top: 1rem;
+    padding: 1rem 1.15rem;
     border: 1px solid var(--warning-border);
     border-radius: var(--radius-md);
     background: var(--warning-soft);
@@ -920,49 +1210,24 @@
   }
 
   .health-compact {
-    margin-top: 1.1rem;
+    margin-top: 0.9rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
   }
 
-  .health-compact-summary {
+  .health-compact-head {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.65rem;
+    gap: 0.75rem;
     padding: 0.65rem 0.95rem;
-    cursor: pointer;
-    list-style: none;
-    font-size: 0.88rem;
-    color: var(--ink-secondary);
   }
 
-  .health-compact-summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .health-compact-left {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .health-compact-left :global(.icon) {
-    color: var(--accent);
-  }
-
-  .health-compact-meta {
-    color: var(--ink-muted);
-    font-size: 0.8rem;
-  }
-
-  .health-compact-toggle {
-    font-size: 0.82rem;
-    font-weight: 650;
-    color: var(--accent);
+  .scan-close-btn {
+    min-height: 2rem !important;
+    padding: 0.25rem 0.65rem !important;
+    font-size: 0.8rem !important;
   }
 
   .health-compact-body {
@@ -970,12 +1235,88 @@
     border-top: 1px solid var(--border-subtle);
   }
 
+  /* Live Room Strip */
+  .room-strip-wrap {
+    margin-top: 1rem;
+  }
+
+  .room-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
+    gap: 0.7rem;
+  }
+
+  .room-strip-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+  }
+
+  .room-strip-card.is-free {
+    border-color: var(--success-border);
+    background: color-mix(in srgb, var(--success-soft) 55%, var(--bg-surface));
+  }
+
+  .room-strip-card.is-busy {
+    border-color: var(--danger-border);
+    background: color-mix(in srgb, var(--danger-soft) 45%, var(--bg-surface));
+  }
+
+  .room-strip-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .room-strip-name {
+    font-size: 0.98rem;
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .room-strip-info {
+    display: grid;
+    gap: 0.12rem;
+    min-height: 2.2rem;
+    align-content: start;
+  }
+
+  .room-strip-meeting {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .room-strip-time {
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .room-quick-btn {
+    margin-top: auto;
+    width: 100%;
+    min-height: 2.25rem !important;
+    padding: 0.35rem 0.7rem !important;
+    font-size: 0.82rem !important;
+  }
+
   .subtabs-bar {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-top: 1.25rem;
-    padding-bottom: 0.75rem;
+    margin-top: 1.1rem;
+    padding-bottom: 0.7rem;
     border-bottom: 1px solid var(--border-subtle);
   }
 
@@ -983,14 +1324,14 @@
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 2.5rem;
-    padding: 0.45rem 0.95rem;
+    min-height: 2.4rem;
+    padding: 0.4rem 0.9rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
     color: var(--ink-secondary);
     font-weight: 650;
-    font-size: 0.92rem;
+    font-size: 0.9rem;
     cursor: pointer;
     transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
   }
@@ -1018,14 +1359,54 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.85rem;
-    margin-bottom: 1.15rem;
+    gap: 0.75rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .toolbar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .date-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .date-nav-icon {
+    min-width: 2.25rem !important;
+    min-height: 2.25rem !important;
+    padding: 0.3rem !important;
+  }
+
+  .date-today-btn {
+    min-height: 2.25rem !important;
+    padding: 0.3rem 0.7rem !important;
+    font-size: 0.84rem !important;
+  }
+
+  .date-picker-input {
+    width: auto !important;
+    min-height: 2.25rem !important;
+    padding: 0.25rem 0.55rem !important;
+    font-size: 0.84rem !important;
+  }
+
+  .date-nav-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    padding-left: 0.25rem;
   }
 
   .scope-pills {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.35rem;
     padding: 0.25rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
@@ -1036,13 +1417,13 @@
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    min-height: 2.15rem !important;
-    padding: 0.3rem 0.75rem !important;
+    min-height: 2.05rem !important;
+    padding: 0.25rem 0.7rem !important;
     border: 1px solid transparent !important;
     border-radius: var(--radius-sm) !important;
     background: transparent !important;
     color: var(--ink-secondary) !important;
-    font-size: 0.86rem !important;
+    font-size: 0.84rem !important;
     font-weight: 600 !important;
     cursor: pointer;
   }
@@ -1083,29 +1464,262 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    flex: 1 1 20rem;
+    flex: 1 1 18rem;
     justify-content: flex-end;
   }
 
   .schedule-filters select {
     width: auto !important;
-    min-width: 10.5rem;
-    max-width: 16rem;
-    min-height: 2.35rem !important;
+    min-width: 10rem;
+    max-width: 15rem;
+    min-height: 2.25rem !important;
   }
 
   .search-wrap {
-    flex: 1 1 12rem;
-    max-width: 17rem;
+    flex: 1 1 11rem;
+    max-width: 16rem;
   }
 
   .search-wrap input {
-    min-height: 2.35rem !important;
+    min-height: 2.25rem !important;
   }
 
   .clear-filter-btn {
-    min-height: 2.35rem !important;
+    min-height: 2.25rem !important;
     padding-inline: 0.75rem !important;
+  }
+
+  /* Room x Hour Timeline */
+  .tl-hint {
+    margin: 0 0 0.5rem;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+
+  .tl-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+  }
+
+  .tl-grid {
+    min-width: calc(9.5rem + var(--tl-hours, 13) * 4.25rem);
+  }
+
+  .tl-header {
+    display: flex;
+    border-bottom: 1px solid var(--border-strong);
+    background: var(--bg-subtle);
+  }
+
+  .tl-room-col {
+    position: sticky;
+    left: 0;
+    z-index: 4;
+    flex: 0 0 9.5rem;
+    width: 9.5rem;
+    padding: 0.55rem 0.75rem;
+    border-right: 1px solid var(--border-strong);
+    background: var(--bg-subtle);
+  }
+
+  .tl-corner {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+  }
+
+  .tl-track {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .tl-hours-track {
+    display: flex;
+  }
+
+  .tl-hour-label {
+    flex: 1 1 0;
+    padding: 0.45rem 0.35rem;
+    border-left: 1px solid var(--border-subtle);
+    font-size: 0.76rem;
+    font-weight: 650;
+    color: var(--ink-muted);
+  }
+
+  .tl-hour-label:first-child {
+    border-left: 0;
+  }
+
+  .tl-row {
+    display: flex;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .tl-row:last-child {
+    border-bottom: 0;
+  }
+
+  .tl-room-cell {
+    display: grid;
+    align-content: center;
+    gap: 0.1rem;
+    background: var(--bg-surface);
+  }
+
+  .tl-room-cell strong {
+    font-size: 0.88rem;
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tl-room-cell small {
+    font-size: 0.72rem;
+    color: var(--ink-muted);
+  }
+
+  .tl-row-track {
+    display: flex;
+  }
+
+  .tl-slots {
+    display: grid;
+    width: 100%;
+    height: 100%;
+  }
+
+  .tl-slot-btn {
+    width: 100%;
+    height: 100%;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-left: 1px dashed var(--border-subtle) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    cursor: pointer;
+  }
+
+  .tl-slot-btn.is-hour-start {
+    border-left: 1px solid var(--border-subtle) !important;
+  }
+
+  .tl-slot-btn:first-child {
+    border-left: 0 !important;
+  }
+
+  .tl-slot-btn:hover:not(:disabled),
+  .tl-slot-btn:focus-visible {
+    background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  }
+
+  .tl-slot-btn:focus-visible {
+    outline-offset: -3px;
+    z-index: 3;
+  }
+
+  .tl-now-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--danger);
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .tl-now-dot {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+
+  .tl-event {
+    position: absolute;
+    z-index: 2;
+    display: flex !important;
+    flex-direction: column;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 0.05rem !important;
+    min-height: 0 !important;
+    padding: 0.2rem 0.45rem !important;
+    border: 1px solid var(--accent-border) !important;
+    border-left: 3px solid var(--accent) !important;
+    border-radius: var(--radius-sm) !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent-ink) !important;
+    text-align: left;
+    overflow: hidden;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .tl-event:hover:not(:disabled) {
+    background: var(--accent-soft-hover) !important;
+    border-color: var(--accent) !important;
+    z-index: 4;
+  }
+
+  .tl-event.is-live {
+    background: var(--success-soft) !important;
+    border-color: var(--success-border) !important;
+    border-left-color: var(--success) !important;
+    color: var(--success-ink) !important;
+  }
+
+  .tl-event.is-past {
+    background: var(--bg-subtle) !important;
+    border-color: var(--border-strong) !important;
+    border-left-color: var(--ink-muted) !important;
+    color: var(--ink-secondary) !important;
+  }
+
+  .tl-event.is-conflicting {
+    border-color: var(--warning) !important;
+    border-left-color: var(--warning) !important;
+  }
+
+  .tl-event.is-editing {
+    box-shadow: 0 0 0 2px var(--accent);
+    z-index: 4;
+  }
+
+  .tl-event.is-dimmed {
+    opacity: 0.28;
+  }
+
+  .tl-event-top {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+  }
+
+  .tl-event-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tl-event-meta {
+    font-size: 0.7rem !important;
+    opacity: 0.85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
   }
 
   .empty-actions {
@@ -1167,6 +1781,10 @@
     background: var(--success);
     flex-shrink: 0;
     animation: live-pulse 2s ease-in-out infinite;
+  }
+
+  .live-dot--busy {
+    background: var(--danger);
   }
 
   @keyframes live-pulse {
@@ -1352,7 +1970,11 @@
     display: grid;
     gap: 1.25rem;
     min-width: 0;
-    margin-top: 1rem;
+    margin-top: 0.9rem;
+  }
+
+  .bookings-main > div {
+    min-width: 0;
   }
 
   .block-header {
@@ -1405,6 +2027,11 @@
   }
 
   @media (max-width: 720px) {
+    .tl-room-col {
+      flex: 0 0 7rem;
+      width: 7rem;
+      padding: 0.45rem 0.5rem;
+    }
     .card-time-col {
       flex: 1 1 100%;
       border-right: 0;

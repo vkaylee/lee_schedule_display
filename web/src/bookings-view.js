@@ -1,4 +1,4 @@
-import { localTime, addMinutesLocal } from './timezone.js';
+import { localTime, addMinutesLocal, instant } from './timezone.js';
 
 export function normalizeBookings(bookings = [], series = []) {
   const items = [];
@@ -248,4 +248,264 @@ export function formatRecurrenceSummary(
   }
 
   return `${base} · ${tail}`;
+}
+
+function roundUp15Sec(epochSec, zone) {
+  if (!zone) return epochSec;
+  const [date, time] = localTime(epochSec, zone).split('T');
+  const mm = Number(time.slice(3, 5));
+  const step = 15 - (mm % 15);
+  for (let add = step; add <= 180; add += 15) {
+    const next = addMinutesLocal(date, time, add);
+    if (!next) break;
+    const sec = instant(`${next.date}T${next.time}`, zone);
+    if (sec !== null && sec > epochSec) return sec;
+  }
+  return epochSec + step * 60;
+}
+
+function mergeBusyIntervals(sortedItems) {
+  const merged = [];
+  for (const item of sortedItems) {
+    if (!merged.length || item.starts > merged[merged.length - 1].end) {
+      merged.push({ start: item.starts, end: item.ends });
+    } else if (item.ends > merged[merged.length - 1].end) {
+      merged[merged.length - 1].end = item.ends;
+    }
+  }
+  return merged;
+}
+
+function buildQuickRange(cursorStartSec, busyIntervals, zone) {
+  let cursor = cursorStartSec;
+  let duration = 30;
+  for (const b of busyIntervals) {
+    if (b.end <= cursor) continue;
+    if (b.start <= cursor && cursor < b.end) {
+      cursor = b.end;
+      continue;
+    }
+    const gapMin = Math.floor((b.start - cursor) / 60);
+    if (gapMin < 15) {
+      cursor = b.end;
+      continue;
+    }
+    duration = Math.min(30, gapMin);
+    break;
+  }
+  const endSec = cursor + duration * 60;
+  const startLocal = localTime(cursor, zone);
+  const endLocal = localTime(endSec, zone);
+  return {
+    startDate: startLocal.slice(0, 10),
+    startTime: startLocal.slice(11, 16),
+    endDate: endLocal.slice(0, 10),
+    endTime: endLocal.slice(11, 16),
+    durationMinutes: duration,
+    startsSec: cursor,
+    endsSec: endSec,
+  };
+}
+
+export function computeRoomAvailability(rooms = [], scheduleItems = [], nowSec = Math.floor(Date.now() / 1000), zone = '') {
+  const activeRooms = rooms.filter(r => r.active);
+  const byRoom = new Map();
+  for (const room of activeRooms) byRoom.set(room.id, []);
+  for (const item of scheduleItems) {
+    if (item.canceled || item.skipped) continue;
+    const bucket = byRoom.get(item.room_id);
+    if (bucket) bucket.push(item);
+  }
+
+  return activeRooms.map(room => {
+    const items = byRoom.get(room.id) ?? [];
+    items.sort((a, b) => a.starts - b.starts || a.ends - b.ends || a.key.localeCompare(b.key));
+    const busyIntervals = mergeBusyIntervals(items);
+    const liveItems = items
+      .filter(i => i.starts <= nowSec && nowSec < i.ends)
+      .sort((a, b) => a.ends - b.ends || a.starts - b.starts || a.key.localeCompare(b.key));
+    const current = liveItems[0] ?? null;
+    const liveInterval = current ? busyIntervals.find(b => b.start <= nowSec && nowSec < b.end) : null;
+    const status = current ? 'busy' : 'free';
+    const next = current
+      ? (items.find(i => i.starts >= (liveInterval?.end ?? current.ends)) ?? null)
+      : (items.find(i => i.starts > nowSec) ?? null);
+    const freeUntil = current ? null : (next?.starts ?? null);
+    const busyUntil = current ? current.ends : null;
+    const anchorSec = zone
+      ? (current ? (liveInterval?.end ?? current.ends) : roundUp15Sec(nowSec, zone))
+      : null;
+    const quickRange = zone && anchorSec !== null ? buildQuickRange(anchorSec, busyIntervals, zone) : null;
+
+    return {
+      room,
+      status,
+      current,
+      next,
+      freeUntil,
+      busyUntil,
+      quickRange,
+    };
+  });
+}
+
+function resolveDayBoundarySec(dateStr, zone) {
+  if (!dateStr || !zone) return null;
+  const direct = instant(`${dateStr}T00:00`, zone);
+  if (direct !== null) return direct;
+  const atOne = instant(`${dateStr}T01:00`, zone);
+  if (atOne !== null) return atOne - 3600;
+  const atTwo = instant(`${dateStr}T02:00`, zone);
+  return atTwo !== null ? atTwo - 7200 : null;
+}
+
+function assignOverlapLanes(entries) {
+  if (!entries.length) return { items: [], laneCount: 1 };
+  const sorted = [...entries].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin || a.item.key.localeCompare(b.item.key));
+  let maxLanes = 1;
+  let idx = 0;
+  while (idx < sorted.length) {
+    let clusterEnd = sorted[idx].endMin;
+    let endIdx = idx + 1;
+    while (endIdx < sorted.length && sorted[endIdx].startMin < clusterEnd) {
+      clusterEnd = Math.max(clusterEnd, sorted[endIdx].endMin);
+      endIdx += 1;
+    }
+    const laneEnds = [];
+    for (let j = idx; j < endIdx; j++) {
+      const entry = sorted[j];
+      let lane = laneEnds.findIndex(end => end <= entry.startMin);
+      if (lane === -1) {
+        lane = laneEnds.length;
+        laneEnds.push(entry.endMin);
+      } else {
+        laneEnds[lane] = entry.endMin;
+      }
+      entry.lane = lane;
+    }
+    const clusterLanes = Math.max(1, laneEnds.length);
+    maxLanes = Math.max(maxLanes, clusterLanes);
+    for (let j = idx; j < endIdx; j++) {
+      sorted[j].laneCount = clusterLanes;
+    }
+    idx = endIdx;
+  }
+  return { items: sorted, laneCount: maxLanes };
+}
+
+export function buildTimelineModel(rooms = [], scheduleItems = [], dateStr = '', zone = '', options = {}) {
+  const { roomId = '' } = options;
+  const roomFilter = roomId ? String(roomId) : '';
+  const visibleRooms = rooms.filter(r => (roomFilter ? String(r.id) === roomFilter : r.active));
+  const dayStartSec = resolveDayBoundarySec(dateStr, zone);
+  const nextDateStr = dateStr ? addMinutesLocal(dateStr, '00:00', 1440)?.date ?? '' : '';
+  const dayEndSec = resolveDayBoundarySec(nextDateStr, zone);
+
+  if (dayStartSec === null || dayEndSec === null || dayEndSec <= dayStartSec) {
+    return {
+      date: dateStr,
+      dayStartSec: null,
+      dayEndSec: null,
+      dayMinutes: 1440,
+      startHour: 7,
+      endHour: 20,
+      displayStartMin: 420,
+      displayEndMin: 1200,
+      totalMinutes: 780,
+      hours: [],
+      slots: [],
+      rows: visibleRooms.map(room => ({ room, items: [], laneCount: 1 })),
+    };
+  }
+
+  const dayMinutes = Math.round((dayEndSec - dayStartSec) / 60);
+  const dayHours = Math.ceil(dayMinutes / 60);
+  const visibleRoomIds = new Set(visibleRooms.map(r => r.id));
+  const rawByRoom = new Map(visibleRooms.map(r => [r.id, []]));
+
+  let minStartMin = 7 * 60;
+  let maxEndMin = Math.min(dayMinutes, 20 * 60);
+
+  for (const item of scheduleItems) {
+    if (item.canceled || item.skipped) continue;
+    if (!visibleRoomIds.has(item.room_id)) continue;
+    if (item.ends <= dayStartSec || item.starts >= dayEndSec) continue;
+
+    const clampedStartSec = Math.max(item.starts, dayStartSec);
+    const clampedEndSec = Math.min(item.ends, dayEndSec);
+    const startMin = Math.max(0, Math.floor((clampedStartSec - dayStartSec) / 60));
+    const endMin = Math.min(dayMinutes, Math.max(startMin + 1, Math.ceil((clampedEndSec - dayStartSec) / 60)));
+
+    minStartMin = Math.min(minStartMin, startMin);
+    maxEndMin = Math.max(maxEndMin, endMin);
+
+    rawByRoom.get(item.room_id).push({
+      item,
+      startMin,
+      endMin,
+      clippedStart: item.starts < dayStartSec,
+      clippedEnd: item.ends > dayEndSec,
+      lane: 0,
+      laneCount: 1,
+    });
+  }
+
+  const startHour = Math.max(0, Math.floor(minStartMin / 60));
+  const endHour = Math.min(dayHours, Math.max(startHour + 1, Math.ceil(maxEndMin / 60)));
+  const displayStartMin = startHour * 60;
+  const displayEndMin = endHour * 60;
+  const totalMinutes = displayEndMin - displayStartMin;
+
+  const hours = [];
+  for (let h = startHour; h < endHour; h++) {
+    const hSec = dayStartSec + h * 3600;
+    const hLocal = localTime(hSec, zone);
+    hours.push({
+      hour: h,
+      label: hLocal.slice(11, 16),
+      offsetMin: h * 60 - displayStartMin,
+    });
+  }
+
+  const slots = [];
+  for (let m = displayStartMin; m < displayEndMin; m += 30) {
+    const slotStartSec = dayStartSec + m * 60;
+    const slotEndSec = Math.min(dayEndSec, slotStartSec + 1800);
+    const sLocal = localTime(slotStartSec, zone);
+    const eLocal = localTime(slotEndSec, zone);
+    slots.push({
+      startMin: m,
+      endMin: Math.min(displayEndMin, m + 30),
+      startDate: sLocal.slice(0, 10),
+      startTime: sLocal.slice(11, 16),
+      endDate: eLocal.slice(0, 10),
+      endTime: eLocal.slice(11, 16),
+      startsSec: slotStartSec,
+      endsSec: slotEndSec,
+    });
+  }
+
+  const rows = visibleRooms.map(room => {
+    const assigned = assignOverlapLanes(rawByRoom.get(room.id) ?? []);
+    return {
+      room,
+      items: assigned.items,
+      laneCount: assigned.laneCount,
+    };
+  });
+
+  return {
+    date: dateStr,
+    dayStartSec,
+    dayEndSec,
+    dayMinutes,
+    startHour,
+    endHour,
+    displayStartMin,
+    displayEndMin,
+    totalMinutes,
+    hours,
+    slots,
+    rows,
+  };
 }

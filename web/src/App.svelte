@@ -49,14 +49,12 @@
   let resetPassword = '';
   let showResetPassword = false;
   let resetPasswordError = '';
-  const views = ['overview', 'rooms', 'bookings', 'devices', 'users', 'token-lifetime'];
+  const views = ['bookings', 'rooms', 'devices', 'overview', 'users', 'token-lifetime'];
   const parseViewFromHash = (hash = window.location.hash) => {
     const view = hash.slice(1).split('/')[0];
-    return views.includes(view) ? view : 'overview';
+    return views.includes(view) ? view : 'bookings';
   };
   let activeView = parseViewFromHash();
-  let bookingComposerOpen = false;
-  $: isBookingComposerPage = activeView === 'bookings' && bookingComposerOpen;
   let overview = null;
   let overviewError = false;
   let overviewLoading = false;
@@ -84,9 +82,7 @@
 
   onMount(() => {
     const syncView = () => {
-      const view = parseViewFromHash();
-      activeView = view;
-      if (view !== 'bookings') bookingComposerOpen = false;
+      activeView = parseViewFromHash();
     };
     window.addEventListener('hashchange', syncView);
     return () => window.removeEventListener('hashchange', syncView);
@@ -525,23 +521,24 @@
       </div>
     </div>
 
-    <header class="workspace-header" hidden={isBookingComposerPage}>
-      <div>
-        <h1>{t('Lịch phòng họp', 'Meeting rooms')}</h1>
-      </div>
-      {#if error}<Banner kind="error" class="header-alert" text={t(...error)} />{/if}
-    </header>
+    <h1 class="sr-only">{t('Lịch phòng họp', 'Meeting rooms')}</h1>
 
-    <nav class="workspace-nav" hidden={isBookingComposerPage} aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
-      <a href="#overview" aria-current={activeView === 'overview' ? 'page' : undefined}><Icon name="overview" /><span>{t('Tổng quan', 'Overview')}</span></a>
-      <a href="#rooms" aria-current={activeView === 'rooms' ? 'page' : undefined}><Icon name="rooms" /><span>{t('Phòng', 'Rooms')}</span></a>
+    <nav class="workspace-nav" aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
       <a href="#bookings" aria-current={activeView === 'bookings' ? 'page' : undefined}><Icon name="calendar" /><span>{t('Lịch phòng', 'Bookings')}</span></a>
+      <a href="#rooms" aria-current={activeView === 'rooms' ? 'page' : undefined}><Icon name="rooms" /><span>{t('Phòng', 'Rooms')}</span></a>
       <a href="#devices" aria-current={activeView === 'devices' ? 'page' : undefined}><Icon name="monitor" /><span>{t('Thiết bị', 'Devices')}</span></a>
+      <a href="#overview" aria-current={activeView === 'overview' ? 'page' : undefined}><Icon name="overview" /><span>{t('Tổng quan', 'Overview')}</span></a>
       <a href="#users" aria-current={activeView === 'users' ? 'page' : undefined}><Icon name="users" /><span>{t('Tài khoản', 'Accounts')}</span></a>
       {#if session.is_admin}<a href="#token-lifetime" aria-current={activeView === 'token-lifetime' ? 'page' : undefined}><Icon name="clock" /><span>{t('Thời hạn token', 'Token lifetime')}</span></a>{/if}
     </nav>
 
-    <div class="workspace-content" class:is-composer={isBookingComposerPage}>
+    {#if error}
+      <div class="workspace-alert">
+        <Banner kind="error" class="header-alert" text={t(...error)} />
+      </div>
+    {/if}
+
+    <div class="workspace-content">
       {#if activeView === 'overview'}
         <section class="overview" aria-labelledby="overview-heading">
           <div class="section-head">
@@ -628,7 +625,7 @@
       {/if}
 
       <div class="view" hidden={activeView !== 'rooms'}><Rooms csrf={session.csrf_token} language={session.language} /></div>
-      <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} onComposerChange={(open) => bookingComposerOpen = open} /></div>
+      <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} defaultOrganizer={session.username} /></div>
       <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} /></div>
 
       {#if session.is_admin && activeView === 'token-lifetime'}
@@ -890,39 +887,26 @@
     background: var(--bg-header-hover);
   }
 
-  .workspace-header,
   .workspace-nav,
+  .workspace-alert,
   .workspace-content {
     width: min(100% - 3rem, 78rem);
     margin-inline: auto;
   }
 
-  .workspace-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 1.25rem;
-    padding-block: 1rem;
-  }
-
-  .workspace-header h1 {
-    margin: 0;
-    font-size: clamp(1.75rem, 3.2vw, 2.5rem);
-    letter-spacing: -0.03em;
-    line-height: 1.15;
-    color: var(--ink-primary);
+  .workspace-alert {
+    padding-top: 0.75rem;
   }
 
   :global(.header-alert) {
     margin: 0 !important;
-    max-width: 30rem;
   }
 
   .workspace-nav {
     display: flex;
     gap: 0.35rem;
     overflow-x: auto;
+    padding-top: 0.25rem;
     border-bottom: 1px solid var(--border-subtle);
   }
 
@@ -954,18 +938,12 @@
   }
 
   .workspace-content {
-    padding-block: 1.5rem 4rem;
+    padding-block: 1.15rem 4rem;
   }
 
-  .workspace-header[hidden],
-  .workspace-nav[hidden],
   .view[hidden],
   .workspace-content > section[hidden] {
     display: none;
-  }
-
-  .workspace-content.is-composer {
-    padding-top: 1.75rem;
   }
 
   .overview-status {
@@ -1155,8 +1133,8 @@
 
   @media (max-width: 760px) {
     .topbar-inner,
-    .workspace-header,
     .workspace-nav,
+    .workspace-alert,
     .workspace-content {
       width: min(100% - 1.5rem, 78rem);
     }
