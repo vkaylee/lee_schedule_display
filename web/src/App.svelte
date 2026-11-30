@@ -527,9 +527,7 @@
 
     <header class="workspace-header" hidden={isBookingComposerPage}>
       <div>
-        <p class="section-kicker">{t('QUẢN LÝ KHÔNG GIAN', 'SPACE MANAGEMENT')}</p>
         <h1>{t('Lịch phòng họp', 'Meeting rooms')}</h1>
-        <p class="intro">{t('Mọi cuộc họp, mọi không gian — trong tầm tay.', 'Your meetings and spaces, all in one place.')}</p>
       </div>
       {#if error}<Banner kind="error" class="header-alert" text={t(...error)} />{/if}
     </header>
@@ -905,7 +903,7 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: 1.25rem;
-    padding-block: 2.25rem 1.5rem;
+    padding-block: 1rem;
   }
 
   .workspace-header h1 {
@@ -914,12 +912,6 @@
     letter-spacing: -0.03em;
     line-height: 1.15;
     color: var(--ink-primary);
-  }
-
-  .intro {
-    margin: 0.45rem 0 0;
-    color: var(--ink-muted);
-    font-size: 0.98rem;
   }
 
   :global(.header-alert) {
@@ -1167,9 +1159,6 @@
     .workspace-nav,
     .workspace-content {
       width: min(100% - 1.5rem, 78rem);
-    }
-    .workspace-header {
-      padding-block: 1.5rem 1rem;
     }
     .workspace-nav a {
       padding: 0.7rem 0.85rem;
