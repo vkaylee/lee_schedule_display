@@ -14,28 +14,34 @@ import (
 	"time"
 )
 
+type displayPartStyle struct {
+	TextColor string `json:"textColor,omitempty"`
+	FontScale int    `json:"fontScale,omitempty"`
+}
+
 type displayBlock struct {
-	Type          string   `json:"type"`
-	X             int      `json:"x"`
-	Y             int      `json:"y"`
-	W             int      `json:"w"`
-	H             int      `json:"h"`
-	ID            string   `json:"id,omitempty"`
-	RoomID        int64    `json:"roomId,omitempty"`
-	Text          string   `json:"text,omitempty"`
-	Color         string   `json:"color,omitempty"`
-	BgColor       string   `json:"bgColor,omitempty"`
-	TextColor     string   `json:"textColor,omitempty"`
-	AccentColor   string   `json:"accentColor,omitempty"`
-	FontSize      int      `json:"fontSize,omitempty"`
-	FontScale     int      `json:"fontScale,omitempty"`
-	LetterSpacing int      `json:"letterSpacing,omitempty"`
-	Padding       int      `json:"padding,omitempty"`
-	Margin        int      `json:"margin,omitempty"`
-	Align         string   `json:"align,omitempty"`
-	VAlign        string   `json:"valign,omitempty"`
-	SubLayout     string   `json:"subLayout,omitempty"`
-	HideParts     []string `json:"hideParts,omitempty"`
+	Type          string                      `json:"type"`
+	X             int                         `json:"x"`
+	Y             int                         `json:"y"`
+	W             int                         `json:"w"`
+	H             int                         `json:"h"`
+	ID            string                      `json:"id,omitempty"`
+	RoomID        int64                       `json:"roomId,omitempty"`
+	Text          string                      `json:"text,omitempty"`
+	Color         string                      `json:"color,omitempty"`
+	BgColor       string                      `json:"bgColor,omitempty"`
+	TextColor     string                      `json:"textColor,omitempty"`
+	AccentColor   string                      `json:"accentColor,omitempty"`
+	FontSize      int                         `json:"fontSize,omitempty"`
+	FontScale     int                         `json:"fontScale,omitempty"`
+	LetterSpacing int                         `json:"letterSpacing,omitempty"`
+	Padding       int                         `json:"padding,omitempty"`
+	Margin        int                         `json:"margin,omitempty"`
+	Align         string                      `json:"align,omitempty"`
+	VAlign        string                      `json:"valign,omitempty"`
+	SubLayout     string                      `json:"subLayout,omitempty"`
+	HideParts     []string                    `json:"hideParts,omitempty"`
+	PartStyles    map[string]displayPartStyle `json:"partStyles,omitempty"`
 }
 type displayConfig struct {
 	Organization string         `json:"organization"`
@@ -58,9 +64,18 @@ var widgetHideParts = map[string]map[string]bool{
 	"clock":    {"zone": true, "date": true},
 	"branding": {"eyebrow": true, "logo": true},
 	"room":     {"eyebrow": true, "accentBar": true},
-	"status":   {"pill": true, "icon": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
+	"status":   {"pill": true, "icon": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
 	"upcoming": {"count": true, "title": true, "organizer": true, "relative": true, "duration": true},
 	"footer":   {"badge": true, "zone": true},
+}
+
+var widgetStyleParts = map[string]map[string]bool{
+	"clock":    {"time": true, "zone": true, "date": true},
+	"branding": {"eyebrow": true, "name": true, "logo": true},
+	"room":     {"eyebrow": true, "name": true, "accentBar": true},
+	"status":   {"pill": true, "icon": true, "state": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
+	"upcoming": {"heading": true, "count": true, "time": true, "title": true, "organizer": true, "relative": true, "duration": true},
+	"footer":   {"status": true, "badge": true, "zone": true},
 }
 
 func validHexOpt(value string) bool {
@@ -68,16 +83,29 @@ func validHexOpt(value string) bool {
 }
 
 func validHideParts(widgetType string, parts []string) bool {
-	if len(parts) > 8 {
+	allowed := widgetHideParts[widgetType]
+	if len(parts) > len(allowed) {
 		return false
 	}
-	allowed := widgetHideParts[widgetType]
 	seen := map[string]bool{}
 	for _, part := range parts {
 		if !allowed[part] || seen[part] {
 			return false
 		}
 		seen[part] = true
+	}
+	return true
+}
+
+func validPartStyles(widgetType string, styles map[string]displayPartStyle) bool {
+	allowed := widgetStyleParts[widgetType]
+	if len(styles) > len(allowed) {
+		return false
+	}
+	for part, style := range styles {
+		if !allowed[part] || !validHexOpt(style.TextColor) || style.FontScale < 0 || style.FontScale > 250 || (style.FontScale > 0 && style.FontScale < 60) {
+			return false
+		}
 	}
 	return true
 }
@@ -117,13 +145,14 @@ func validDisplayConfig(c displayConfig) bool {
 				(a.Align != "" && a.Align != "left" && a.Align != "center" && a.Align != "right") ||
 				(a.VAlign != "" && a.VAlign != "top" && a.VAlign != "center" && a.VAlign != "bottom") ||
 				(a.SubLayout != "" && a.SubLayout != "default" && a.SubLayout != "reverse" && a.SubLayout != "compact") ||
-				!validHideParts(a.Type, a.HideParts) {
+				!validHideParts(a.Type, a.HideParts) ||
+				!validPartStyles(a.Type, a.PartStyles) {
 				return false
 			}
 		case "text":
 			if a.RoomID != 0 || !layerID.MatchString(a.ID) || len(a.Text) > 512 || a.Color != "" ||
 				!validHexOpt(a.BgColor) || !validHexOpt(a.TextColor) || a.AccentColor != "" ||
-				a.FontScale != 0 || a.SubLayout != "" || len(a.HideParts) > 0 ||
+				a.FontScale != 0 || a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 ||
 				a.LetterSpacing < -4 || a.LetterSpacing > 20 ||
 				a.FontSize < 0 || a.FontSize > 256 || (a.FontSize > 0 && a.FontSize < 8) ||
 				a.Padding < 0 || a.Padding > 128 || a.Margin < 0 || a.Margin > 128 ||
@@ -137,7 +166,7 @@ func validDisplayConfig(c displayConfig) bool {
 				a.BgColor != "" || a.TextColor != "" || a.AccentColor != "" ||
 				a.FontSize != 0 || a.FontScale != 0 || a.LetterSpacing != 0 ||
 				a.Padding != 0 || a.Margin != 0 || a.Align != "" || a.VAlign != "" ||
-				a.SubLayout != "" || len(a.HideParts) > 0 {
+				a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 {
 				return false
 			}
 			key = a.ID
@@ -199,7 +228,7 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 		}
 		id, err := idOf(r)
 		var c displayConfig
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 		d.DisallowUnknownFields()
 		if err != nil || d.Decode(&c) != nil || d.Decode(&struct{}{}) != io.EOF || !validDisplayConfig(c) {
 			http.Error(w, "invalid request", 400)

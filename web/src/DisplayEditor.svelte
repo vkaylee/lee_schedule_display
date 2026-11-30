@@ -7,8 +7,13 @@
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { translate } from './i18n.js';
-  import { blockKey, contrastRatio, displayBlocks, roomBlocks, defaultDisplayLayout, hasInvalidRoomAssignment, validDisplayLayout, widgetParts } from './display-layout.js';
-  const widgetIcons = { clock:'clock', branding:'brand', room:'rooms', status:'check-circle', upcoming:'calendar', footer:'monitor', text:'edit', rectangle:'grid' };
+  import { blockKey, contrastRatio, displayBlocks, roomBlocks, defaultDisplayLayout, hasInvalidRoomAssignment, validDisplayLayout } from './display-layout.js';
+  import { WIDGET_DEFS } from './widgets/registry.js';
+  const widgetIcons = {
+    ...Object.fromEntries(Object.entries(WIDGET_DEFS).map(([k, v]) => [k, v.icon])),
+    text: 'edit',
+    rectangle: 'grid'
+  };
   const colorPresets = [
     { id: 'default', vi: 'Mặc định', en: 'Default', bgColor: '', textColor: '', accentColor: '' },
     { id: 'dark', vi: 'Đêm sâu', en: 'Midnight', bgColor: '#0f172a', textColor: '#f8fafc', accentColor: '#818cf8' },
@@ -18,30 +23,13 @@
     { id: 'warm', vi: 'Vàng ấm', en: 'Warm', bgColor: '#fffbeb', textColor: '#451a03', accentColor: '#d97706' },
     { id: 'crimson', vi: 'Đỏ hoa hồng', en: 'Rose', bgColor: '#fff1f2', textColor: '#4c0519', accentColor: '#e11d48' }
   ];
-  const partLabels = {
-    zone: ['Múi giờ', 'Timezone'],
-    date: ['Ngày tháng', 'Date'],
-    eyebrow: ['Nhãn phụ', 'Eyebrow label'],
-    logo: ['Logo / biểu tượng', 'Logo / mark'],
-    accentBar: ['Thanh màu bên', 'Accent bar'],
-    pill: ['Nhãn HIỆN TẠI', 'CURRENT pill'],
-    icon: ['Biểu tượng', 'Status icon'],
-    title: ['Tiêu đề cuộc họp', 'Meeting title'],
-    organizer: ['Người tổ chức', 'Organizer'],
-    until: ['Giờ kết thúc / tiếp theo', 'End / next time'],
-    remaining: ['Thời gian còn lại', 'Remaining time'],
-    progress: ['Thanh tiến độ', 'Progress bar'],
-    count: ['Số lượng lịch', 'Item count'],
-    relative: ['Nhãn Kế tiếp · Sau…', 'Next countdown'],
-    duration: ['Thời lượng họp', 'Slot duration'],
-    badge: ['Trực tuyến / Ngoại tuyến', 'Live / Offline badge']
-  };
   let { device, rooms = [], csrf, language = 'vi', onclose } = $props();
   const t = (vi, en) => translate(vi, en, language);
   let config = $state(null), selected = $state('room'), message = $state(null), busy = $state(false), saved = $state('');
   let width = $state(''), height = $state('');
   let zoomMode = $state('width'), zoom = $state(1);
   let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
+  let expandedPart = $state('');
   let popoverEl = $state(null);
   let lastTrigger = null;
   let labels = $derived(Object.fromEntries(Object.entries({ clock:['Giờ và ngày','Clock & date'], branding:['Tổ chức','Organization'], room:['Tên phòng','Room name'], status:['Trạng thái','Status'], upcoming:['Lịch tiếp theo','Upcoming'], footer:['Kết nối','Connection'], text:['Chữ','Text'], rectangle:['Hình chữ nhật','Rectangle'] }).map(([key, values]) => [key, t(...values)])));
@@ -85,6 +73,18 @@
     if (!next.letterSpacing) delete next.letterSpacing;
     if (!next.padding && next.type !== 'text') delete next.padding;
     if (!next.hideParts?.length) delete next.hideParts;
+    if (next.partStyles) {
+      const cleaned = {};
+      for (const [part, s] of Object.entries(next.partStyles)) {
+        if (!s) continue;
+        const entry = {};
+        if (s.textColor) entry.textColor = s.textColor;
+        if (Number.isInteger(s.fontScale) && s.fontScale !== 100) entry.fontScale = s.fontScale;
+        if (entry.textColor || entry.fontScale) cleaned[part] = entry;
+      }
+      if (Object.keys(cleaned).length) next.partStyles = cleaned;
+      else delete next.partStyles;
+    }
     return next;
   }
   function replace(type, updates) {
@@ -96,6 +96,17 @@
     const current = block.hideParts || [];
     const hideParts = visible ? current.filter(p => p !== part) : [...new Set([...current, part])];
     replace(selected, { hideParts });
+  }
+  function setPartStyle(part, updates) {
+    if (!block) return;
+    const prev = block.partStyles?.[part] || {};
+    replace(selected, { partStyles: { ...(block.partStyles || {}), [part]: { ...prev, ...updates } } });
+  }
+  function resetPartStyle(part) {
+    if (!block?.partStyles?.[part]) return;
+    const partStyles = { ...block.partStyles };
+    delete partStyles[part];
+    replace(selected, { partStyles });
   }
   function add(type) {
     if (config.blocks.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
@@ -119,6 +130,7 @@
     popoverOpen = false;
   }
   async function openPopover(targetKey, point = null, triggerEl = null) {
+    if (selected !== targetKey) expandedPart = '';
     selected = targetKey;
     const targetBlock = config?.blocks.find(b => key(b) === targetKey);
     if (!targetBlock) return;
@@ -269,7 +281,7 @@
                 >
                   <Icon name={widgetIcons[b.type]} />
                   <span class="layer-name">{labels[b.type]}{b.id ? ` (${b.id.slice(-4)})` : ''}</span>
-                  {#if b.bgColor || b.textColor || b.accentColor || b.hideParts?.length || b.subLayout || b.fontScale}
+                  {#if b.bgColor || b.textColor || b.accentColor || b.hideParts?.length || b.subLayout || b.fontScale || b.partStyles}
                     <span class="layer-dot" title={t('Đã tùy chỉnh', 'Customized')}></span>
                   {/if}
                 </button>
@@ -445,21 +457,96 @@
               </select>
             </label>
 
-            {#if widgetParts[block.type]?.length}
+            {#if WIDGET_DEFS[block.type]?.parts?.length}
               <div class="prop-group">
-                <span class="prop-label">{t('Hiển thị chi tiết phụ', 'Visible details')}</span>
-                <div class="toggle-grid">
-                  {#each widgetParts[block.type] as part}
-                    <label class="toggle-chip">
-                      <input type="checkbox" checked={!block.hideParts?.includes(part)} onchange={(e) => togglePart(part, e.currentTarget.checked)} />
-                      <span>{t(...(partLabels[part] || [part, part]))}</span>
-                    </label>
+                <span class="prop-label">{t('Thành phần hiển thị', 'Elements')}</span>
+                <div class="part-list">
+                  {#each WIDGET_DEFS[block.type].parts as part (part.id)}
+                    {@const partLabel = t(...part.label)}
+                    {@const partStyle = block.partStyles?.[part.id]}
+                    {@const hasPartStyle = Boolean(partStyle?.textColor || (partStyle?.fontScale && partStyle.fontScale !== 100))}
+                    {@const isExpanded = expandedPart === part.id}
+                    {@const visible = !part.hideable || !block.hideParts?.includes(part.id)}
+                    <div class="part-item" class:is-expanded={isExpanded} class:is-hidden={!visible}>
+                      <div class="part-item-head">
+                        {#if part.hideable}
+                          <label class="part-toggle">
+                            <input type="checkbox" checked={visible} onchange={(e) => togglePart(part.id, e.currentTarget.checked)} />
+                            <span>{partLabel}</span>
+                          </label>
+                        {:else}
+                          <div class="part-fixed">
+                            <span class="part-fixed-name">{partLabel}</span>
+                            <span class="part-fixed-tag">{t('Luôn hiện', 'Always shown')}</span>
+                          </div>
+                        {/if}
+                        <div class="part-item-actions">
+                          {#if hasPartStyle}
+                            <span
+                              class="part-style-dot"
+                              style={partStyle?.textColor ? `background:${partStyle.textColor}` : ''}
+                              title={t('Có kiểu riêng', 'Custom style')}
+                            ></span>
+                          {/if}
+                          <button
+                            type="button"
+                            class="part-expand-btn"
+                            aria-expanded={isExpanded}
+                            aria-controls={isExpanded ? `part-panel-${part.id}` : undefined}
+                            aria-label={`${t('Tùy chỉnh', 'Customize')} ${partLabel}`}
+                            onclick={() => expandedPart = isExpanded ? '' : part.id}
+                          >
+                            {isExpanded ? '▾' : '▸'}
+                          </button>
+                        </div>
+                      </div>
+                      {#if isExpanded}
+                        <div class="part-panel" id={`part-panel-${part.id}`}>
+                          <div class="grid-2 part-controls">
+                            <label class="color-field">
+                              <span>{part.visual ? t('Màu sắc', 'Color') : t('Màu chữ', 'Text color')}</span>
+                              <span class="color-ctrl">
+                                <input
+                                  type="color"
+                                  value={partStyle?.textColor || (part.visual ? block.accentColor : '') || block.textColor || '#0f172a'}
+                                  oninput={(e) => setPartStyle(part.id, { textColor: e.currentTarget.value })}
+                                />
+                                {#if partStyle?.textColor}
+                                  <button type="button" class="clear-btn" aria-label={part.visual ? t('Đặt lại màu', 'Reset color') : t('Đặt lại màu chữ', 'Reset text color')} onclick={() => setPartStyle(part.id, { textColor: '' })}>×</button>
+                                {/if}
+                              </span>
+                            </label>
+                            <label>
+                              <span>{part.visual ? t('Tỷ lệ (%)', 'Scale (%)') : t('Cỡ chữ (%)', 'Font scale (%)')}</span>
+                              <input
+                                type="number"
+                                min="60"
+                                max="250"
+                                step="5"
+                                value={partStyle?.fontScale || 100}
+                                onchange={(e) => {
+                                  const input = e.currentTarget;
+                                  const val = Math.round(Number(input.value));
+                                  if (Number.isInteger(val) && val >= 60 && val <= 250) setPartStyle(part.id, { fontScale: val });
+                                  else input.value = String(partStyle?.fontScale || 100);
+                                }}
+                              />
+                            </label>
+                          </div>
+                          {#if hasPartStyle}
+                            <button type="button" class="secondary part-reset-btn" onclick={() => resetPartStyle(part.id)}>
+                              {t('Đặt lại mặc định', 'Reset to default')}
+                            </button>
+                          {/if}
+                        </div>
+                      {/if}
+                    </div>
                   {/each}
                 </div>
               </div>
             {/if}
 
-            <button type="button" class="secondary reset-widget-btn" onclick={() => replace(selected, { bgColor: '', textColor: '', accentColor: '', fontScale: 100, letterSpacing: 0, padding: 0, align: '', valign: '', subLayout: '', hideParts: [] })}>
+            <button type="button" class="secondary reset-widget-btn" onclick={() => { expandedPart = ''; replace(selected, { bgColor: '', textColor: '', accentColor: '', fontScale: 100, letterSpacing: 0, padding: 0, align: '', valign: '', subLayout: '', hideParts: [], partStyles: {} }); }}>
               {t('Đặt lại kiểu mặc định cho widget này', 'Reset style for this widget')}
             </button>
           {:else}
@@ -976,34 +1063,119 @@
     gap: 0.45rem;
   }
 
-  .toggle-chip {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.45rem 0.6rem;
+  .part-list {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .part-item {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-subtle);
-    color: var(--ink-primary);
+    overflow: hidden;
+  }
+
+  .part-item.is-expanded {
+    border-color: var(--accent-border);
+    background: var(--bg-surface);
+  }
+
+  .part-item.is-hidden .part-toggle span {
+    opacity: 0.65;
+  }
+
+  .part-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.35rem 0.45rem 0.35rem 0.6rem;
+  }
+
+  .part-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: 1;
+    min-width: 0;
     font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--ink-primary);
     cursor: pointer;
-    transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
   }
 
-  .toggle-chip:hover {
-    background: var(--bg-muted);
-    border-color: var(--border-strong);
+  .part-fixed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    flex: 1;
+    min-width: 0;
   }
 
-  .toggle-chip:has(input:checked) {
+  .part-fixed-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .part-fixed-tag {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.1rem 0.4rem;
+    border-radius: 9999px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .part-item-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+
+  .part-style-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--accent);
+    border: 1px solid rgba(15, 23, 42, 0.2);
+  }
+
+  .part-expand-btn {
+    min-width: 1.85rem;
+    min-height: 1.85rem;
+    padding: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--ink-secondary);
+    font-size: 0.85rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .part-expand-btn:hover:not(:disabled) {
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: var(--accent-ink);
   }
 
-  .toggle-chip:has(input:checked):hover {
-    background: var(--accent-soft-hover);
-    border-color: var(--accent);
+  .part-panel {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.55rem 0.6rem 0.6rem;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-subtle);
+  }
+
+  .part-reset-btn {
+    min-height: 2rem;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8rem;
   }
 
   .color-row {

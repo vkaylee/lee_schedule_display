@@ -58,8 +58,37 @@ func TestDisplayWidgetStyleValidation(t *testing.T) {
 	c.Blocks[0].VAlign = "top"
 	c.Blocks[0].SubLayout = "reverse"
 	c.Blocks[0].HideParts = []string{"zone"}
-	c.Blocks[3].HideParts = []string{"title", "organizer"}
+	c.Blocks[0].PartStyles = map[string]displayPartStyle{
+		"time": {TextColor: "#112233", FontScale: 110},
+		"zone": {TextColor: "#aabbcc", FontScale: 120},
+		"date": {FontScale: 100},
+	}
+	c.Blocks[1].PartStyles = map[string]displayPartStyle{
+		"name": {TextColor: "#223344", FontScale: 130},
+	}
+	c.Blocks[2].PartStyles = map[string]displayPartStyle{
+		"name": {TextColor: "#334455", FontScale: 115},
+	}
+	c.Blocks[3].HideParts = []string{"kicker", "title", "organizer"}
+	c.Blocks[3].PartStyles = map[string]displayPartStyle{
+		"pill":      {TextColor: "#111111", FontScale: 90},
+		"icon":      {TextColor: "#222222", FontScale: 110},
+		"state":     {TextColor: "#333333", FontScale: 125},
+		"kicker":    {TextColor: "#444444", FontScale: 105},
+		"title":     {TextColor: "#123456", FontScale: 150},
+		"organizer": {TextColor: "#654321", FontScale: 60},
+		"until":     {TextColor: "#555555", FontScale: 100},
+		"remaining": {TextColor: "#666666", FontScale: 95},
+		"progress":  {TextColor: "#777777", FontScale: 140},
+	}
 	c.Blocks[4].HideParts = []string{"title", "organizer"}
+	c.Blocks[4].PartStyles = map[string]displayPartStyle{
+		"heading": {TextColor: "#112233", FontScale: 120},
+		"time":    {TextColor: "#223344", FontScale: 115},
+	}
+	c.Blocks[5].PartStyles = map[string]displayPartStyle{
+		"status": {TextColor: "#f8fafc", FontScale: 110},
+	}
 	if !validDisplayConfig(c) {
 		t.Fatal("valid widget style rejected")
 	}
@@ -71,7 +100,20 @@ func TestDisplayWidgetStyleValidation(t *testing.T) {
 		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, LetterSpacing: 21},
 		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, SubLayout: "floating"},
 		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, HideParts: []string{"progress"}},
+		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, HideParts: []string{"time"}},
+		{Type: "branding", X: 3, Y: 0, W: 9, H: 1, HideParts: []string{"name"}},
+		{Type: "room", ID: "room", X: 0, Y: 1, W: 12, H: 1, HideParts: []string{"name"}},
+		{Type: "status", ID: "status", X: 0, Y: 2, W: 7, H: 4, HideParts: []string{"state"}},
+		{Type: "upcoming", ID: "upcoming", X: 7, Y: 2, W: 5, H: 4, HideParts: []string{"heading"}},
+		{Type: "upcoming", ID: "upcoming", X: 7, Y: 2, W: 5, H: 4, HideParts: []string{"time"}},
+		{Type: "footer", X: 0, Y: 6, W: 12, H: 1, HideParts: []string{"status"}},
 		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, HideParts: []string{"zone", "zone"}},
+		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, PartStyles: map[string]displayPartStyle{"progress": {FontScale: 110}}},
+		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, PartStyles: map[string]displayPartStyle{"zone": {TextColor: "blue"}}},
+		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, PartStyles: map[string]displayPartStyle{"zone": {FontScale: 59}}},
+		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, PartStyles: map[string]displayPartStyle{"zone": {FontScale: 251}}},
+		{Type: "text", ID: "layer_text", X: 0, Y: 0, W: 4, H: 1, Text: "hi", PartStyles: map[string]displayPartStyle{"title": {FontScale: 110}}},
+		{Type: "rectangle", ID: "layer_box", X: 0, Y: 0, W: 4, H: 1, Color: "#ffffff", PartStyles: map[string]displayPartStyle{"title": {FontScale: 110}}},
 	} {
 		candidate := displayConfig{Blocks: []displayBlock{invalid}}
 		if validDisplayConfig(candidate) {
@@ -161,6 +203,10 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	config := defaultDisplayConfig()
 	config.Blocks[2].RoomID = 1
 	config.Blocks[3].RoomID = 1
+	config.Blocks[3].PartStyles = map[string]displayPartStyle{
+		"title":     {TextColor: "#112233", FontScale: 135},
+		"organizer": {TextColor: "#445566", FontScale: 90},
+	}
 	config.Blocks[4].RoomID = 1
 	config.Organization = "Example"
 	config.Width, config.Height, config.Rows = 1920, 1080, 7
@@ -172,12 +218,42 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w = request("GET", "/api/display/"+publicID, "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "Example") || !strings.Contains(w.Body.String(), `"width":1920`) || !strings.Contains(w.Body.String(), `"height":1080`) || !strings.Contains(w.Body.String(), `"rows":7`) {
+	if w = request("GET", "/api/display/"+publicID, "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "Example") || !strings.Contains(w.Body.String(), `"width":1920`) || !strings.Contains(w.Body.String(), `"height":1080`) || !strings.Contains(w.Body.String(), `"rows":7`) || !strings.Contains(w.Body.String(), `"partStyles":{"organizer":{"textColor":"#445566","fontScale":90},"title":{"textColor":"#112233","fontScale":135}}`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = request("GET", "/api/devices/1/display", "", true)
 	var loaded displayConfig
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &loaded) != nil || len(loaded.Blocks) != len(config.Blocks) || loaded.Blocks[len(loaded.Blocks)-1].Text != "<b>hello</b>" || loaded.Blocks[len(loaded.Blocks)-2].Color != "#123456" {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &loaded) != nil || len(loaded.Blocks) != len(config.Blocks) || loaded.Blocks[len(loaded.Blocks)-1].Text != "<b>hello</b>" || loaded.Blocks[len(loaded.Blocks)-2].Color != "#123456" || loaded.Blocks[3].PartStyles["title"].TextColor != "#112233" || loaded.Blocks[3].PartStyles["title"].FontScale != 135 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	many := defaultDisplayConfig()
+	for i := range many.Blocks {
+		if many.Blocks[i].RoomID == 0 && (many.Blocks[i].Type == "room" || many.Blocks[i].Type == "status" || many.Blocks[i].Type == "upcoming") {
+			many.Blocks[i].RoomID = 1
+		}
+	}
+	for i := 0; i < 24; i++ {
+		many.Blocks = append(many.Blocks, displayBlock{
+			Type: "status", ID: fmt.Sprintf("status_%d", i), RoomID: 1, X: 0, Y: 0, W: 4, H: 2,
+			PartStyles: map[string]displayPartStyle{
+				"pill":      {TextColor: "#112233", FontScale: 110},
+				"icon":      {TextColor: "#223344", FontScale: 120},
+				"title":     {TextColor: "#334455", FontScale: 130},
+				"organizer": {TextColor: "#445566", FontScale: 90},
+				"until":     {TextColor: "#556677", FontScale: 105},
+				"remaining": {TextColor: "#667788", FontScale: 95},
+				"progress":  {TextColor: "#778899", FontScale: 140},
+			},
+		})
+	}
+	manyRaw, _ := json.Marshal(many)
+	if len(manyRaw) <= 8192 {
+		t.Fatalf("expected large payload > 8192 bytes, got %d", len(manyRaw))
+	}
+	if w = request("POST", "/api/devices/1/display", string(manyRaw), true); w.Code != 204 {
+		t.Fatalf("large valid payload rejected: %d %s", w.Code, w.Body.String())
+	}
+	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if _, err := db.Exec(`INSERT INTO devices(name) VALUES('second')`); err != nil {

@@ -1,0 +1,80 @@
+export const WIDGET_DEFS = {
+  clock: {
+    label: ['Giờ và ngày', 'Clock & date'],
+    icon: 'clock',
+    roomBound: false,
+    parts: [
+      { id: 'time', hideable: false, label: ['Giờ', 'Time'] },
+      { id: 'zone', hideable: true, label: ['Múi giờ', 'Timezone'] },
+      { id: 'date', hideable: true, label: ['Ngày tháng', 'Date'] }
+    ]
+  },
+  branding: {
+    label: ['Tổ chức', 'Organization'],
+    icon: 'brand',
+    roomBound: false,
+    parts: [
+      { id: 'eyebrow', hideable: true, label: ['Nhãn phụ', 'Eyebrow label'] },
+      { id: 'name', hideable: false, label: ['Tên tổ chức', 'Organization name'] },
+      { id: 'logo', hideable: true, visual: true, label: ['Logo / biểu tượng', 'Logo / mark'] }
+    ]
+  },
+  room: {
+    label: ['Tên phòng', 'Room name'],
+    icon: 'rooms',
+    roomBound: true,
+    parts: [
+      { id: 'eyebrow', hideable: true, label: ['Nhãn phụ', 'Eyebrow label'] },
+      { id: 'name', hideable: false, label: ['Tên phòng', 'Room name'] },
+      { id: 'accentBar', hideable: true, visual: true, label: ['Thanh màu bên', 'Accent bar'] }
+    ]
+  },
+  status: {
+    label: ['Trạng thái', 'Status'],
+    icon: 'check-circle',
+    roomBound: true,
+    parts: [
+      { id: 'pill', hideable: true, label: ['Nhãn HIỆN TẠI', 'CURRENT pill'] },
+      { id: 'icon', hideable: true, visual: true, label: ['Biểu tượng', 'Status icon'] },
+      { id: 'state', hideable: false, label: ['Trạng thái', 'Status text'] },
+      { id: 'kicker', hideable: true, label: ['Nhãn Sắp tới', 'Up next label'] },
+      { id: 'title', hideable: true, label: ['Tiêu đề cuộc họp', 'Meeting title'] },
+      { id: 'organizer', hideable: true, label: ['Người tổ chức', 'Organizer'] },
+      { id: 'until', hideable: true, label: ['Giờ kết thúc / tiếp theo', 'End / next time'] },
+      { id: 'remaining', hideable: true, label: ['Thời gian còn lại', 'Remaining time'] },
+      { id: 'progress', hideable: true, visual: true, label: ['Thanh tiến độ', 'Progress bar'] }
+    ]
+  },
+  upcoming: {
+    label: ['Lịch tiếp theo', 'Upcoming'],
+    icon: 'calendar',
+    roomBound: true,
+    parts: [
+      { id: 'heading', hideable: false, label: ['Tiêu đề mục', 'Section heading'] },
+      { id: 'count', hideable: true, label: ['Số lượng lịch', 'Item count'] },
+      { id: 'time', hideable: false, label: ['Khung giờ', 'Time range'] },
+      { id: 'title', hideable: true, label: ['Tiêu đề cuộc họp', 'Meeting title'] },
+      { id: 'organizer', hideable: true, label: ['Người tổ chức', 'Organizer'] },
+      { id: 'relative', hideable: true, label: ['Nhãn Kế tiếp · Sau…', 'Next countdown'] },
+      { id: 'duration', hideable: true, label: ['Thời lượng họp', 'Slot duration'] }
+    ]
+  },
+  footer: {
+    label: ['Kết nối', 'Connection'],
+    icon: 'monitor',
+    roomBound: false,
+    parts: [
+      { id: 'status', hideable: false, label: ['Trạng thái kết nối', 'Connection status'] },
+      { id: 'badge', hideable: true, label: ['Trực tuyến / Ngoại tuyến', 'Live / Offline badge'] },
+      { id: 'zone', hideable: true, label: ['Múi giờ', 'Timezone'] }
+    ]
+  }
+};
+
+export const widgetStyleParts = Object.fromEntries(
+  Object.entries(WIDGET_DEFS).map(([type, def]) => [type, def.parts.map(p => p.id)])
+);
+
+export const widgetHideParts = Object.fromEntries(
+  Object.entries(WIDGET_DEFS).map(([type, def]) => [type, def.parts.filter(p => p.hideable).map(p => p.id)])
+);

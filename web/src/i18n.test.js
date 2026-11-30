@@ -18,8 +18,12 @@ assert.equal(translate('你好', 'Sign in', 'zh-CN'), '登录');
 assert.equal(translate('xin chào', 'Signing in…', 'zh-CN'), '正在登录…');
 assert.equal(translate('xin chào', 'Untranslated test probe', 'zh-CN'), 'Untranslated test probe');
 
-for (const file of readdirSync(sourceDirectory).filter(name => name.endsWith('.svelte'))) {
-  const source = readFileSync(join(sourceDirectory, file), 'utf8');
+const scanFiles = [
+  ...readdirSync(sourceDirectory).filter(name => name.endsWith('.svelte')).map(name => join(sourceDirectory, name)),
+  ...readdirSync(join(sourceDirectory, 'widgets')).filter(name => name.endsWith('.svelte') || name === 'registry.js').map(name => join(sourceDirectory, 'widgets', name)),
+];
+for (const file of scanFiles) {
+  const source = readFileSync(file, 'utf8');
   const englishPhrases = [
     ...[...source.matchAll(/(?:\bt|\bsetMessage|\btranslate)\(\s*'((?:\\.|[^'])*)'\s*,\s*'((?:\\.|[^'])*)'\s*[,)]/g)].map(([, , english]) => english),
     ...[...source.matchAll(/\['((?:\\.|[^'])*)',\s*'((?:\\.|[^'])*)'\]/g)].filter(([, first, second]) => first !== 'en' && second !== 'zh-CN').map(([, , english]) => english),

@@ -1,14 +1,8 @@
+import { widgetHideParts, widgetStyleParts } from './widgets/registry.js';
+
 export const displayBlocks = ['clock', 'branding', 'room', 'status', 'upcoming', 'footer'];
 export const roomBlocks = ['room', 'status', 'upcoming'];
-
-export const widgetParts = {
-  clock: ['zone', 'date'],
-  branding: ['eyebrow', 'logo'],
-  room: ['eyebrow', 'accentBar'],
-  status: ['pill', 'icon', 'title', 'organizer', 'until', 'remaining', 'progress'],
-  upcoming: ['count', 'title', 'organizer', 'relative', 'duration'],
-  footer: ['badge', 'zone']
-};
+export { widgetHideParts as widgetParts, widgetStyleParts };
 
 export const hexColorRe = /^#[a-fA-F0-9]{6}$/;
 export const blockKey = block => block.id || block.type;
@@ -74,22 +68,35 @@ export function validDisplayLayout(blocks) {
     const optValign = (v) => v === undefined || v === '' || ['top', 'center', 'bottom'].includes(v);
     const optPadding = (v) => v === undefined || Number.isInteger(v) && v >= 0 && v <= 128;
     const optLs = (v) => v === undefined || Number.isInteger(v) && v >= -4 && v <= 20;
+    const optPartStyles = (v, type) => {
+      if (v === undefined) return true;
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+      const entries = Object.entries(v);
+      const allowed = widgetStyleParts[type] || [];
+      return entries.length <= allowed.length && entries.every(([part, s]) =>
+        allowed.includes(part) && s && typeof s === 'object' && !Array.isArray(s) &&
+        optHex(s.textColor) &&
+        (s.fontScale === undefined || s.fontScale === 0 || (Number.isInteger(s.fontScale) && s.fontScale >= 60 && s.fontScale <= 250))
+      );
+    };
     const widgetStyleValid = custom || (
       optHex(block?.bgColor) && optHex(block?.textColor) && optHex(block?.accentColor) &&
       (block?.fontScale === undefined || block.fontScale === 0 || Number.isInteger(block.fontScale) && block.fontScale >= 60 && block.fontScale <= 250) &&
       optLs(block?.letterSpacing) && optPadding(block?.padding) &&
       optAlign(block?.align) && optValign(block?.valign) &&
       (block?.subLayout === undefined || block.subLayout === '' || ['default', 'reverse', 'compact'].includes(block.subLayout)) &&
-      (block?.hideParts === undefined || Array.isArray(block.hideParts) && block.hideParts.length <= 8 &&
+      (block?.hideParts === undefined || Array.isArray(block.hideParts) && block.hideParts.length <= (widgetHideParts[block.type] || []).length &&
         new Set(block.hideParts).size === block.hideParts.length &&
-        block.hideParts.every(p => (widgetParts[block.type] || []).includes(p)))
+        block.hideParts.every(p => (widgetHideParts[block.type] || []).includes(p))) &&
+      optPartStyles(block?.partStyles, block?.type)
     );
     const textStyleValid = block?.type !== 'text' || (
       optHex(block.bgColor) && optHex(block.textColor) && optLs(block.letterSpacing) &&
       (block.fontSize === undefined || Number.isInteger(block.fontSize) && block.fontSize >= 8 && block.fontSize <= 256) &&
       optPadding(block.padding) &&
       (block.margin === undefined || Number.isInteger(block.margin) && block.margin >= 0 && block.margin <= 128) &&
-      optAlign(block.align) && optValign(block.valign)
+      optAlign(block.align) && optValign(block.valign) &&
+      block.partStyles === undefined
     );
     const key = block?.id || block?.type;
     const roomWidget = roomBlocks.includes(block?.type);
@@ -99,6 +106,7 @@ export function validDisplayLayout(blocks) {
         (!custom && !roomWidget && block.id) ||
         (roomWidget && block.roomId !== undefined && (!Number.isSafeInteger(block.roomId) || block.roomId <= 0)) ||
         (!roomWidget && block.roomId !== undefined) || !widgetStyleValid || !textStyleValid ||
+        (block.type === 'rectangle' && block.partStyles !== undefined) ||
         ![block.x, block.y, block.w, block.h].every(Number.isSafeInteger) ||
         block.x < 0 || block.y < 0 || block.w < 1 || block.h < 1 ||
         block.x + block.w > 12 || block.y + block.h > 24) return false;

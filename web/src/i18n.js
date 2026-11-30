@@ -151,7 +151,23 @@ const zhCN = {
   'Save settings': '保存设置',
   'Your session expired. Please sign in again.': '会话已过期，请重新登录。',
   'Could not refresh your session right now. Please try again.': '暂时无法刷新会话，请重试。',
-  'Session expired before the change was confirmed. Check current data before trying again.': '操作尚未确认前会话已过期。请先检查当前数据，再决定是否重试。'
+  'Session expired before the change was confirmed. Check current data before trying again.': '操作尚未确认前会话已过期。请先检查当前数据，再决定是否重试。',
+  'Sub-elements': '子元素',
+  'Elements': '显示元素',
+  'Always shown': '始终显示',
+  'Time': '时间',
+  'Status text': '状态文本',
+  'Up next label': '下一场标签',
+  'Section heading': '区块标题',
+  'Time range': '时间段',
+  'Connection status': '连接状态',
+  'Color': '颜色',
+  'Scale (%)': '缩放比例（%）',
+  'Reset color': '重置颜色',
+  'Custom style': '自定义样式',
+  'Customize': '自定义',
+  'Reset text color': '重置文字颜色',
+  'Reset to default': '恢复默认'
 };
 
 export function translate(vi, en, language) {

@@ -2,7 +2,11 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import { blockKey, canvasScale, contrastRatio, defaultDisplayLayout, gridCell, hasInvalidRoomAssignment, moveBlock, resizeEdges, validDisplayLayout } from './display-layout.js';
+import * as scheduleHelpers from './display-schedule.js';
+import * as layoutHelpers from './display-layout.js';
+import * as widgetRegistry from './widgets/registry.js';
+import * as i18nHelpers from './i18n.js';
+const { blockKey, canvasScale, contrastRatio, defaultDisplayLayout, gridCell, hasInvalidRoomAssignment, moveBlock, resizeEdges, validDisplayLayout } = layoutHelpers;
 
 assert.equal(canvasScale(1080, 1920, 810, 700, 'width'), 0.75);
 assert.equal(canvasScale(1080, 1920, 810, 700, 'fit'), 700 / 1920);
@@ -38,8 +42,26 @@ assert.equal(validDisplayLayout([{ type: 'text', id: 'layer_t1', x: 0, y: 0, w: 
 assert.equal(validDisplayLayout([{ id: 'room', type: 'room', x: 0, y: 0, w: 1, h: 25 }]), false);
 assert.equal(validDisplayLayout([{ id: 'room', type: 'room', x: 0.5, y: 0, w: 1, h: 1 }]), false);
 assert.equal(validDisplayLayout([{ type: 'unknown', x: 0, y: 0, w: 1, h: 1 }]), false);
-assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, bgColor: '#0f172a', textColor: '#f8fafc', accentColor: '#22c55e', fontScale: 115, letterSpacing: 3, padding: 18, align: 'center', valign: 'center', subLayout: 'reverse', hideParts: ['pill', 'title', 'organizer', 'progress'] }]), true);
-assert.equal(validDisplayLayout([{ id: 'upcoming', type: 'upcoming', x: 0, y: 0, w: 6, h: 4, hideParts: ['count', 'title', 'organizer', 'relative', 'duration'] }]), true);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, bgColor: '#0f172a', textColor: '#f8fafc', accentColor: '#22c55e', fontScale: 115, letterSpacing: 3, padding: 18, align: 'center', valign: 'center', subLayout: 'reverse', hideParts: ['pill', 'kicker', 'title', 'organizer', 'progress'], partStyles: { pill: { textColor: '#abcdef' }, icon: { fontScale: 110 }, state: { textColor: '#ffffff', fontScale: 120 }, kicker: { textColor: '#94a3b8', fontScale: 90 }, title: { textColor: '#123456', fontScale: 140 }, organizer: { fontScale: 85 }, until: { fontScale: 105 }, remaining: { fontScale: 95 }, progress: { textColor: '#22c55e', fontScale: 130 } } }]), true);
+assert.equal(validDisplayLayout([{ type: 'clock', x: 0, y: 0, w: 3, h: 1, partStyles: { time: { textColor: '#111111', fontScale: 130 }, zone: { fontScale: 90 } } }]), true);
+assert.equal(validDisplayLayout([{ type: 'branding', x: 3, y: 0, w: 9, h: 1, partStyles: { name: { textColor: '#111111', fontScale: 125 } } }]), true);
+assert.equal(validDisplayLayout([{ id: 'room', type: 'room', x: 0, y: 1, w: 12, h: 1, partStyles: { name: { textColor: '#111111', fontScale: 120 } } }]), true);
+assert.equal(validDisplayLayout([{ id: 'upcoming', type: 'upcoming', x: 0, y: 0, w: 6, h: 4, hideParts: ['count', 'title', 'organizer', 'relative', 'duration'], partStyles: { heading: { fontScale: 110 }, time: { textColor: '#111111', fontScale: 115 }, title: { textColor: '#ffffff', fontScale: 100 } } }]), true);
+assert.equal(validDisplayLayout([{ type: 'footer', x: 0, y: 6, w: 12, h: 1, partStyles: { status: { textColor: '#f8fafc', fontScale: 110 } } }]), true);
+assert.equal(validDisplayLayout([{ type: 'clock', x: 0, y: 0, w: 3, h: 1, hideParts: ['time'] }]), false);
+assert.equal(validDisplayLayout([{ type: 'branding', x: 3, y: 0, w: 9, h: 1, hideParts: ['name'] }]), false);
+assert.equal(validDisplayLayout([{ id: 'room', type: 'room', x: 0, y: 1, w: 12, h: 1, hideParts: ['name'] }]), false);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 2, w: 7, h: 4, hideParts: ['state'] }]), false);
+assert.equal(validDisplayLayout([{ id: 'upcoming', type: 'upcoming', x: 7, y: 2, w: 5, h: 4, hideParts: ['heading'] }]), false);
+assert.equal(validDisplayLayout([{ id: 'upcoming', type: 'upcoming', x: 7, y: 2, w: 5, h: 4, hideParts: ['time'] }]), false);
+assert.equal(validDisplayLayout([{ type: 'footer', x: 0, y: 6, w: 12, h: 1, hideParts: ['status'] }]), false);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, partStyles: { unknownPart: { fontScale: 110 } } }]), false);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, partStyles: { title: { textColor: 'red' } } }]), false);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, partStyles: { title: { fontScale: 59 } } }]), false);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, partStyles: { title: { fontScale: 251 } } }]), false);
+assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, partStyles: [] }]), false);
+assert.equal(validDisplayLayout([{ type: 'text', id: 'layer_t1', x: 0, y: 0, w: 2, h: 1, partStyles: { title: { fontScale: 110 } } }]), false);
+assert.equal(validDisplayLayout([{ type: 'rectangle', id: 'layer_r1', x: 0, y: 0, w: 2, h: 1, color: '#ffffff', partStyles: { title: { fontScale: 110 } } }]), false);
 assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, bgColor: 'invalid' }]), false);
 assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, fontScale: 250 }]), true);
 assert.equal(validDisplayLayout([{ id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4, fontScale: 251 }]), false);
@@ -84,8 +106,105 @@ for (const [roomId, expected] of [[1, 'Alpha'], [2, 'Beta — Unavailable'], [3,
   assert.match(body, new RegExp(`<option[^>]*selected=""[^>]*>${expected}</option>`));
 }
 
-// ponytail: checks explicit widget typography rules; use browser tests for computed layout and clipping.
-const canvas = readFileSync(new URL('./DisplayCanvas.svelte', import.meta.url), 'utf8');
-for (const selector of ['clock-zone', 'widget-eyebrow', 'room-eyebrow', 'status-pill', 'status-remaining', 'status-note', 'kicker', 'upcoming-count', 'upcoming-sep', 'upcoming-relative', 'upcoming-duration', 'upcoming-empty', 'footer-row', 'footer-badge', 'footer-zone']) {
-  assert.match(canvas, new RegExp(`\\.${selector}\\s*\\{[^}]*font-size:\\s*calc\\([^;]*var\\(--w-font-scale, 1\\)`), `${selector} must scale`);
+// ponytail: checks explicit widget typography rules across widget components; use browser tests for computed layout and clipping.
+const widgetFiles = {
+  clock: readFileSync(new URL('./widgets/ClockWidget.svelte', import.meta.url), 'utf8'),
+  branding: readFileSync(new URL('./widgets/BrandingWidget.svelte', import.meta.url), 'utf8'),
+  room: readFileSync(new URL('./widgets/RoomWidget.svelte', import.meta.url), 'utf8'),
+  status: readFileSync(new URL('./widgets/StatusWidget.svelte', import.meta.url), 'utf8'),
+  upcoming: readFileSync(new URL('./widgets/UpcomingWidget.svelte', import.meta.url), 'utf8'),
+  footer: readFileSync(new URL('./widgets/FooterWidget.svelte', import.meta.url), 'utf8'),
+};
+const widgetCss = Object.values(widgetFiles).join('\n');
+for (const selector of ['clock', 'clock-zone', 'clock-date', 'widget-eyebrow', 'branding-name', 'room-eyebrow', 'room-name', 'status-pill', 'state', 'status-booking-kicker', 'status-booking-title', 'status-booking-organizer', 'status-until', 'status-remaining', 'status-note', 'kicker', 'upcoming-count', 'upcoming-range', 'upcoming-title', 'upcoming-sep', 'upcoming-organizer', 'upcoming-relative', 'upcoming-duration', 'upcoming-empty', 'footer-row', 'footer-badge', 'footer-zone']) {
+  assert.match(widgetCss, new RegExp(`\\.${selector}\\s*\\{[^}]*font-size:\\s*calc\\([^;]*var\\(--w-font-scale, 1\\)`), `${selector} must scale`);
 }
+
+// ponytail: verifies SSR inline CSS variable emission and inheritance for DisplayCanvas and all 6 widget components; browser check verifies computed styles.
+function compileComponent(relPath, extraArgs = {}) {
+  const raw = readFileSync(new URL(relPath, import.meta.url), 'utf8');
+  let code = compile(raw, { generate: 'server' }).js.code
+    .replace("import * as $ from 'svelte/internal/server';", '')
+    .replace('export default function', 'return function');
+  const names = ['$'];
+  const values = [server];
+  for (const [pattern, name, value] of [
+    [/import Icon from ['"][^'"]*Icon\.svelte['"];/, 'Icon', extraArgs.Icon],
+    [/import ClockWidget from ['"]\.\/widgets\/ClockWidget\.svelte['"];/, 'ClockWidget', extraArgs.ClockWidget],
+    [/import BrandingWidget from ['"]\.\/widgets\/BrandingWidget\.svelte['"];/, 'BrandingWidget', extraArgs.BrandingWidget],
+    [/import RoomWidget from ['"]\.\/widgets\/RoomWidget\.svelte['"];/, 'RoomWidget', extraArgs.RoomWidget],
+    [/import StatusWidget from ['"]\.\/widgets\/StatusWidget\.svelte['"];/, 'StatusWidget', extraArgs.StatusWidget],
+    [/import UpcomingWidget from ['"]\.\/widgets\/UpcomingWidget\.svelte['"];/, 'UpcomingWidget', extraArgs.UpcomingWidget],
+    [/import FooterWidget from ['"]\.\/widgets\/FooterWidget\.svelte['"];/, 'FooterWidget', extraArgs.FooterWidget],
+    [/import \{([^}]+)\} from ['"][^'"]*display-schedule\.js['"];/, 'scheduleHelpers', scheduleHelpers],
+    [/import \{([^}]+)\} from ['"][^'"]*display-layout\.js['"];/, 'layoutHelpers', layoutHelpers],
+    [/import \{([^}]+)\} from ['"][^'"]*widgets\/registry\.js['"];/, 'widgetRegistry', widgetRegistry],
+    [/import \{([^}]+)\} from ['"][^'"]*i18n\.js['"];/, 'i18nHelpers', i18nHelpers],
+  ]) {
+    if (pattern.test(code)) {
+      code = code.replace(pattern, typeof value === 'function' ? '' : `const {$1} = ${name};`);
+      names.push(name);
+      values.push(value);
+    }
+  }
+  return new Function(...names, code)(...values);
+}
+const IconComp = compileComponent('./Icon.svelte');
+const widgetComps = {
+  Icon: IconComp,
+  ClockWidget: compileComponent('./widgets/ClockWidget.svelte', { Icon: IconComp }),
+  BrandingWidget: compileComponent('./widgets/BrandingWidget.svelte', { Icon: IconComp }),
+  RoomWidget: compileComponent('./widgets/RoomWidget.svelte', { Icon: IconComp }),
+  StatusWidget: compileComponent('./widgets/StatusWidget.svelte', { Icon: IconComp }),
+  UpcomingWidget: compileComponent('./widgets/UpcomingWidget.svelte', { Icon: IconComp }),
+  FooterWidget: compileComponent('./widgets/FooterWidget.svelte', { Icon: IconComp }),
+};
+const DisplayCanvasComp = compileComponent('./DisplayCanvas.svelte', widgetComps);
+const nowSec = 1_700_000_000;
+const rendered = render(DisplayCanvasComp, {
+  props: {
+    config: {
+      organization: 'Acme Corp',
+      blocks: [
+        { type: 'clock', x: 0, y: 0, w: 3, h: 1, partStyles: { time: { textColor: '#1d4ed8', fontScale: 130 } } },
+        { type: 'branding', x: 3, y: 0, w: 9, h: 1, partStyles: { name: { textColor: '#0f172a', fontScale: 125 } } },
+        { id: 'room', type: 'room', roomId: 1, x: 0, y: 1, w: 12, h: 1, partStyles: { name: { textColor: '#0369a1', fontScale: 115 } } },
+        {
+          id: 'status', type: 'status', roomId: 1, x: 0, y: 2, w: 7, h: 4,
+          textColor: '#0f172a', fontScale: 120,
+          partStyles: { state: { textColor: '#b91c1c', fontScale: 110 }, title: { textColor: '#dc2626', fontScale: 140 }, organizer: { textColor: '#2563eb', fontScale: 85 } }
+        },
+        {
+          id: 'upcoming', type: 'upcoming', roomId: 1, x: 7, y: 2, w: 5, h: 4,
+          partStyles: { heading: { textColor: '#475569', fontScale: 105 }, time: { textColor: '#0f172a', fontScale: 110 }, title: { textColor: '#059669', fontScale: 115 } }
+        },
+        { type: 'footer', x: 0, y: 6, w: 12, h: 1, partStyles: { status: { textColor: '#e2e8f0', fontScale: 110 } } }
+      ]
+    },
+    data: {
+      rooms: {
+        1: {
+          room: 'Room A',
+          entries: [
+            { starts: nowSec - 600, ends: nowSec + 600, title: 'Active Sync', organizer: 'Alice' },
+            { starts: nowSec + 1200, ends: nowSec + 2400, title: 'Next 1', organizer: 'Bob' },
+            { starts: nowSec + 3600, ends: nowSec + 4800, title: 'Next 2', organizer: 'Carol' }
+          ]
+        }
+      }
+    },
+    statuses: { 1: 'Đang họp' },
+    scheduleNow: nowSec,
+    language: 'en'
+  }
+});
+assert.match(rendered.body, /--p-time-fg:#1d4ed8;--p-time-scale:1\.3/);
+assert.match(rendered.body, /--p-name-fg:#0f172a;--p-name-scale:1\.25/);
+assert.match(rendered.body, /--p-name-fg:#0369a1;--p-name-scale:1\.15/);
+assert.match(rendered.body, /--w-fg:#0f172a;--w-font-scale:1\.2;--p-state-fg:#b91c1c;--p-state-scale:1\.1;--p-title-fg:#dc2626;--p-title-scale:1\.4;--p-organizer-fg:#2563eb;--p-organizer-scale:0\.85/);
+assert.match(rendered.body, /--p-heading-fg:#475569;--p-heading-scale:1\.05;--p-time-fg:#0f172a;--p-time-scale:1\.1;--p-title-fg:#059669;--p-title-scale:1\.15/);
+assert.match(rendered.body, /--p-status-fg:#e2e8f0;--p-status-scale:1\.1/);
+assert.equal((rendered.body.match(/class="upcoming-title\b/g) || []).length, 2);
+assert.match(rendered.body, /Room A/);
+assert.match(rendered.body, /Acme Corp/);
+assert.match(rendered.body, /System online/);
