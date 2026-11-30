@@ -111,6 +111,78 @@ assert.equal(tomorrowLabel.label, 'Tomorrow');
 const counts = countScheduleStatus(bookings, series, now);
 assert.deepEqual(counts, { live: 2, upcoming: 2 });
 
+// Canceled or skipped items overlapping nowSec surface in canceledLive without inflating live KPI
+const withCanceledNow = normalizeBookings(
+  [
+    ...bookings,
+    { id: 5, room_id: 10, title: 'Canceled Now Single', organizer: 'Eva', private: false, starts: now - 300, ends: now + 1500, canceled: true, version: 1 },
+  ],
+  [
+    ...series,
+    {
+      id: 102,
+      room_id: 10,
+      title: 'Skipped Now Series',
+      organizer: 'Team',
+      private: false,
+      canceled: false,
+      occurrences: [
+        { original_starts: now - 100, starts: now - 100, ends: now + 600, room_id: 10, title: 'Skipped Now Series', organizer: 'Team', private: false, canceled: true, skipped: true, version: 1 },
+      ],
+    },
+  ]
+);
+const withCanceledNowPart = filterAndPartitionBookings(withCanceledNow, { nowSec: now });
+assert.deepEqual(withCanceledNowPart.canceledLive.map(i => i.key), [`series:102:${now - 100}`, 'booking:5']);
+assert.equal(withCanceledNowPart.live.length, 2);
+assert.equal(withCanceledNowPart.inactive.length, 5);
+assert.deepEqual(countScheduleStatus(
+  [...bookings, { id: 5, room_id: 10, title: 'Canceled Now Single', organizer: 'Eva', private: false, starts: now - 300, ends: now + 1500, canceled: true, version: 1 }],
+  series,
+  now
+), { live: 2, upcoming: 2 });
+
+// Canceled and skipped entries appear only during their half-open time interval.
+for (const flags of [{ canceled: true }, { skipped: true }, { canceled: true, skipped: true }]) {
+  const item = { key: 'boundary', kind: 'single', room_id: 10, title: 'Boundary', starts: now, ends: now + 10, ...flags };
+  for (const [time, visible] of [[now - 1, false], [now, true], [now + 9, true], [now + 10, false], [now + 11, false]]) {
+    const result = filterAndPartitionBookings([item], { nowSec: time });
+    assert.equal(result.canceledLive.length, Number(visible), `${JSON.stringify(flags)} at ${time - now}s`);
+    assert.equal(result.inactive.length, 1);
+    assert.equal(result.live.length + result.upcoming.length + result.past.length, 0);
+  }
+}
+
+// Parent cancellation, occurrence cancellation, and skipping all retain inactive status.
+const inactiveSeries = [
+  { id: 200, canceled: true, occurrences: [{ original_starts: now - 30, starts: now - 20, ends: now + 20, room_id: 20, title: 'Parent canceled', organizer: 'Team' }] },
+  { id: 201, canceled: false, occurrences: [{ original_starts: now - 30, starts: now - 20, ends: now + 20, room_id: 20, title: 'Occurrence canceled', organizer: 'Team', canceled: true }] },
+  { id: 202, canceled: false, occurrences: [{ original_starts: now - 30, starts: now - 20, ends: now + 20, room_id: 20, title: 'Skipped', organizer: 'Team', skipped: true }] },
+];
+const inactiveItems = normalizeBookings([], inactiveSeries);
+const inactiveResult = filterAndPartitionBookings(inactiveItems, { nowSec: now, activeAlertKeys: new Set(inactiveItems.map(i => `${i.seriesId}:${i.originalStarts}`)) });
+assert.deepEqual(inactiveResult.canceledLive.map(i => i.key), inactiveItems.map(i => i.key));
+assert.ok(inactiveResult.canceledLive.every(i => i.status === 'inactive'));
+assert.deepEqual(countScheduleStatus([], inactiveSeries, now), { live: 0, upcoming: 0 });
+
+// Filtering applies equally to canceled entries, including room-name search.
+assert.equal(filterAndPartitionBookings(inactiveItems, { nowSec: now, roomId: '10' }).canceledLive.length, 0);
+assert.equal(filterAndPartitionBookings(inactiveItems, { nowSec: now, roomId: '20', query: '  PARENT  ' }).canceledLive.length, 1);
+assert.equal(filterAndPartitionBookings(inactiveItems, { nowSec: now, query: 'team' }).canceledLive.length, 3);
+assert.equal(filterAndPartitionBookings(inactiveItems, { nowSec: now, query: 'huddle', roomNamesById: new Map([[20, 'Huddle Beta']]) }).canceledLive.length, 3);
+assert.equal(filterAndPartitionBookings(inactiveItems, { nowSec: now, query: 'missing' }).inactive.length, 0);
+
+// Canceled entries sort by end, then start, then key, without mutating input order.
+const ordered = [
+  { key: 'z', starts: now - 5, ends: now + 20 },
+  { key: 'b', starts: now - 5, ends: now + 10 },
+  { key: 'a', starts: now - 5, ends: now + 10 },
+  { key: 'early', starts: now - 10, ends: now + 10 },
+].map(item => ({ ...item, kind: 'single', canceled: true }));
+assert.deepEqual(filterAndPartitionBookings(ordered, { nowSec: now }).canceledLive.map(i => i.key), ['early', 'a', 'b', 'z']);
+assert.deepEqual(ordered.map(i => i.key), ['z', 'b', 'a', 'early']);
+assert.deepEqual(filterAndPartitionBookings([], { nowSec: now }), { live: [], canceledLive: [], upcoming: [], past: [], inactive: [] });
+
 // Next occurrence skips past & canceled occurrences
 const nextOcc = nextSeriesOccurrence(series[0], now);
 assert.equal(nextOcc.original_starts, now - 300); // ends > now so includes ongoing or upcoming

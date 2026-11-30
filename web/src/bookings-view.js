@@ -64,6 +64,7 @@ export function filterAndPartitionBookings(
   const roomFilter = roomId ? String(roomId) : '';
   const needle = query.trim().toLowerCase();
   const live = [];
+  const canceledLive = [];
   const upcoming = [];
   const past = [];
   const inactive = [];
@@ -84,15 +85,19 @@ export function filterAndPartitionBookings(
     if (status === 'live') live.push(enriched);
     else if (status === 'upcoming') upcoming.push(enriched);
     else if (status === 'past') past.push(enriched);
-    else inactive.push(enriched);
+    else {
+      inactive.push(enriched);
+      if (item.starts <= nowSec && nowSec < item.ends) canceledLive.push(enriched);
+    }
   }
 
   live.sort((a, b) => a.ends - b.ends || a.starts - b.starts || a.key.localeCompare(b.key));
+  canceledLive.sort((a, b) => a.ends - b.ends || a.starts - b.starts || a.key.localeCompare(b.key));
   upcoming.sort((a, b) => a.starts - b.starts || a.ends - b.ends || a.key.localeCompare(b.key));
   past.sort((a, b) => b.ends - a.ends || b.starts - a.starts || a.key.localeCompare(b.key));
   inactive.sort((a, b) => b.starts - a.starts || a.key.localeCompare(b.key));
 
-  return { live, upcoming, past, inactive };
+  return { live, canceledLive, upcoming, past, inactive };
 }
 
 export function groupByLocalDate(items, zone, localTimeFn = localTime) {

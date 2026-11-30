@@ -76,6 +76,7 @@ const zhCN = {
   'Recurring': '重复日程',
   'Single': '单次',
   'Canceled': '已取消',
+  'canceled': '已取消',
   'Room schedule views': '房间日程视图',
   'Schedule': '日程',
   'Filter by time status': '按时间状态筛选',

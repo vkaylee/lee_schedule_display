@@ -37,6 +37,7 @@
   const allScheduleItems = $derived(normalizeBookings(bookings, series));
   const allPartitioned = $derived(filterAndPartitionBookings(allScheduleItems, { nowSec, activeAlertKeys }));
   const partitioned = $derived(filterAndPartitionBookings(allScheduleItems, { nowSec, roomId: filterRoomId, query: searchQuery, roomNamesById, activeAlertKeys }));
+  const liveBlockItems = $derived([...partitioned.live, ...partitioned.canceledLive]);
   const anchors = $derived(relativeDateAnchors(nowSec, zone));
   const upcomingGroups = $derived(groupByLocalDate(partitioned.upcoming, zone));
   const pastGroups = $derived(groupByLocalDate(partitioned.past, zone));
@@ -1056,7 +1057,7 @@
           <span>{t('Đang tải lịch phòng…', 'Loading bookings…')}</span>
         </p>
       {:else if timeScope === 'current'}
-        {#if partitioned.live.length === 0 && partitioned.upcoming.length === 0}
+        {#if liveBlockItems.length === 0 && partitioned.upcoming.length === 0}
           <div class="ui-empty">
             {#if hasFilters}
               <strong>{t('Không có lịch phù hợp.', 'No matching bookings.')}</strong>
@@ -1074,15 +1075,22 @@
           </div>
         {:else}
           <div class="schedule-sections">
-            {#if partitioned.live.length > 0}
-              <div class="timeline-block timeline-block--live" role="region" aria-labelledby="live-heading">
+            {#if liveBlockItems.length > 0}
+              <div class="timeline-block timeline-block--live" class:is-only-canceled={partitioned.live.length === 0} role="region" aria-labelledby="live-heading">
                 <div class="block-header">
-                  <span class="live-dot" aria-hidden="true"></span>
+                  {#if partitioned.live.length > 0}
+                    <span class="live-dot" aria-hidden="true"></span>
+                  {/if}
                   <h3 id="live-heading">{t('Đang diễn ra', 'Happening now')}</h3>
-                  <span class="ui-pill ui-pill--live">{partitioned.live.length}</span>
+                  {#if partitioned.live.length > 0}
+                    <span class="ui-pill ui-pill--live">{partitioned.live.length}</span>
+                  {/if}
+                  {#if partitioned.canceledLive.length > 0}
+                    <span class="ui-pill ui-pill--danger">{partitioned.canceledLive.length} {t('đã hủy', 'canceled')}</span>
+                  {/if}
                 </div>
                 <ul class="ui-card-list">
-                  {#each partitioned.live as item (item.key)}
+                  {#each liveBlockItems as item (item.key)}
                     {@render scheduleCard(item)}
                   {/each}
                 </ul>
@@ -1836,6 +1844,15 @@
     border: 1px solid var(--accent-border);
     border-radius: var(--radius-md);
     background: var(--accent-soft);
+  }
+
+  .timeline-block--live.is-only-canceled {
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+  }
+
+  .timeline-block--live .booking-card.is-canceled {
+    border-style: dashed;
   }
 
   .date-groups {
