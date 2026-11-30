@@ -1,8 +1,10 @@
 # Chuyển SQLite migration sang Goose
 
-Status: Approved (2026-11-30)
+Status: Hoàn thành giai đoạn chuyển sang Goose. Hỗ trợ nâng trực tiếp DB legacy 19–23 đã được gỡ theo yêu cầu; xem `README.md` để biết đường nâng cấp hiện tại.
 
-## Mục tiêu và ràng buộc
+Tài liệu lịch sử cho lần chuyển đổi ban đầu; các yêu cầu và kiểm thử legacy bên dưới không còn mô tả hành vi hiện tại.
+
+## Mục tiêu và ràng buộc ban đầu
 
 Dùng Goose quản lý migration mới; bảo toàn dữ liệu DB SQLite hiện có, hỗ trợ `user_version` 19–23 và DB mới. Một instance; không giả định zero-downtime. Không sửa hoặc xóa DB thật khi phát triển, kiểm thử hay triển khai thử; mọi thử nghiệm dùng bản sao. Không tự đánh dấu DB lạ là đã migrate.
 
@@ -15,7 +17,7 @@ Dùng Goose quản lý migration mới; bảo toàn dữ liệu DB SQLite hiện
 - [x] **Tích hợp startup:** chạy migration trước phục vụ request; log version và lỗi không chứa dữ liệu nhạy cảm; từ chối schema lạ, version tương lai và trạng thái chuyển đổi không xác định. Giữ khả năng khởi động lại an toàn.
 - [x] **Kiểm tra tương đương và hỏng hóc:** so sánh schema có ý nghĩa giữa DB mới và từng fixture nâng cấp (cột, default, constraint, khóa, index); kiểm tra dữ liệu, chạy lại, lỗi khôi phục foreign key, ngắt/khởi động lại và rollback trên file SQLite tạm.
 - [x] **Tài liệu vận hành:** mô tả DB được hỗ trợ, backup SQLite nhất quán, restore thử, điều kiện dừng, kiểm tra sau nâng cấp và đường khôi phục trong `README.md`.
-- [ ] **Xác minh cuối:** chạy kiểm thử migration tập trung và `go vet ./...`; `leedevkit test all --json` còn phụ thuộc hoàn thiện thay đổi frontend ngoài phạm vi (`web/src/App.svelte` thiếu `api.js`).
+- [x] **Xác minh cuối:** `leedevkit test all --json` pass sau khi frontend được hoàn thiện.
 
 ## Tiêu chí hoàn thành
 

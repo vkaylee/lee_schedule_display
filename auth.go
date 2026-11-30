@@ -8,7 +8,6 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"database/sql"
-	"database/sql/driver"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -16,7 +15,6 @@ import (
 	"fmt"
 	"github.com/go-ldap/ldap/v3"
 	"github.com/pressly/goose/v3"
-	"github.com/pressly/goose/v3/database"
 	"io"
 	"io/fs"
 	"log"
@@ -200,7 +198,6 @@ func sqliteDSN(path string) string {
 var embeddedMigrations embed.FS
 
 const gooseVersionTable = "goose_db_version"
-const gooseBaselineVersion int64 = 1
 
 func migrate(db *sql.DB) error {
 	return migrateContext(context.Background(), db)
@@ -233,19 +230,13 @@ func migrateContextWithFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 			return errors.New("incomplete or conflicting database migration state")
 		}
 	} else {
-		switch {
-		case state.userVersion == 0:
-			if state.objects != 0 {
-				return errors.New("database is not empty: create a new empty database")
-			}
-			log.Printf("database migration: initializing fresh database with goose")
-		case state.userVersion >= 19 && state.userVersion <= 23:
-			if err := migrateLegacyToGoose(ctx, db); err != nil {
-				return err
-			}
-		default:
-			return errors.New("unsupported database version")
+		if state.userVersion != 0 {
+			return fmt.Errorf("unsupported database user_version %d: upgrade with a previous release first", state.userVersion)
 		}
+		if state.objects != 0 {
+			return errors.New("database is not empty: create a new empty database")
+		}
+		log.Printf("database migration: initializing fresh database with goose")
 	}
 
 	provider, err := goose.NewProvider(
@@ -320,127 +311,6 @@ func inspectDatabaseState(ctx context.Context, db *sql.DB) (dbMigrationState, er
 		}
 	}
 	return state, nil
-}
-
-func migrateLegacyToGoose(ctx context.Context, db *sql.DB) (resultErr error) {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	var foreignKeys int
-	if err := conn.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
-		return err
-	}
-	if foreignKeys != 0 {
-		defer func() {
-			if _, err := conn.ExecContext(context.Background(), "PRAGMA foreign_keys=ON"); err != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("restore foreign keys: %w", err))
-				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
-			}
-		}()
-	}
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	var version, gooseTables int
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?", gooseVersionTable).Scan(&gooseTables); err != nil {
-		return err
-	}
-	if gooseTables > 0 {
-		return errors.New("conflicting database version state")
-	}
-	if version < 19 || version > 23 {
-		return errors.New("unsupported database version")
-	}
-	startVersion := version
-	if version == 19 {
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE users_migration (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, password_hash BLOB NOT NULL, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), language TEXT NOT NULL DEFAULT 'vi' CHECK(language IN ('vi','en','zh-CN')));
-INSERT INTO users_migration SELECT id,username,salt,password_hash,active,language FROM users;
-DROP TABLE users;
-ALTER TABLE users_migration RENAME TO users;`); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE devices_migration (id INTEGER PRIMARY KEY, name TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)), language TEXT NOT NULL DEFAULT 'vi' CHECK(language IN ('vi','en','zh-CN')), display_config TEXT NOT NULL DEFAULT '', public_id TEXT NOT NULL DEFAULT '');
-INSERT INTO devices_migration SELECT id,name,revoked,language,display_config,public_id FROM devices;
-DROP TABLE devices;
-ALTER TABLE devices_migration RENAME TO devices;
-CREATE UNIQUE INDEX devices_public_id ON devices(public_id) WHERE public_id<>'';`); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "PRAGMA user_version=20"); err != nil {
-			return err
-		}
-		version = 20
-	}
-	if version == 20 {
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE series_occurrences ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0 CHECK(skipped IN (0,1));
-CREATE TABLE series_creation_keys (actor_id INTEGER NOT NULL REFERENCES users(id), idempotency_key TEXT NOT NULL, payload_hash BLOB NOT NULL, series_id INTEGER NOT NULL REFERENCES booking_series(id), created_at INTEGER NOT NULL, PRIMARY KEY(actor_id, idempotency_key));
-PRAGMA user_version=21`); err != nil {
-			return err
-		}
-		version = 21
-	}
-	if version == 21 {
-		var hasLDAPSchema int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='is_admin'").Scan(&hasLDAPSchema); err != nil {
-			return err
-		}
-		if hasLDAPSchema == 0 {
-			if _, err := tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 1 CHECK(is_admin IN (0,1));
-ALTER TABLE users ADD COLUMN ldap_subject TEXT NOT NULL DEFAULT '';
-CREATE UNIQUE INDEX users_ldap_subject ON users(ldap_subject) WHERE ldap_subject<>''`); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, "PRAGMA user_version=22"); err != nil {
-			return err
-		}
-		version = 22
-	}
-	if version == 22 {
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE ldap_config (id INTEGER PRIMARY KEY CHECK(id=1), url TEXT NOT NULL, bind_dn TEXT NOT NULL, bind_password TEXT NOT NULL, base_dn TEXT NOT NULL);
-PRAGMA user_version=23`); err != nil {
-			return err
-		}
-		version = 23
-	}
-	if err := verifyCompatibleSchema(ctx, tx); err != nil {
-		return err
-	}
-	if err := verifyForeignKeys(ctx, tx); err != nil {
-		return err
-	}
-	store, err := database.NewStore(database.DialectSQLite3, gooseVersionTable)
-	if err != nil {
-		return err
-	}
-	if err := store.CreateVersionTable(ctx, tx); err != nil {
-		return err
-	}
-	if err := store.Insert(ctx, tx, database.InsertRequest{Version: 0}); err != nil {
-		return err
-	}
-	if err := store.Insert(ctx, tx, database.InsertRequest{Version: gooseBaselineVersion}); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "PRAGMA user_version=0"); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	log.Printf("database migration: transitioned legacy user_version=%d -> goose version=%d", startVersion, gooseBaselineVersion)
-	return nil
 }
 
 func verifyPostMigration(ctx context.Context, db *sql.DB, version int64) error {
