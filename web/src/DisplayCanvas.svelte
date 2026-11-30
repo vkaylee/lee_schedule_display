@@ -680,7 +680,7 @@
     font-size: clamp(0.95rem, 3.2cqi, 1.45rem);
     font-weight: 750;
     letter-spacing: -0.02em;
-    line-height: 1.2;
+    line-height: 1.25;
     color: var(--ink-primary, #182c23);
     white-space: nowrap;
     overflow: hidden;
@@ -751,7 +751,7 @@
     font-size: clamp(1.25rem, 4.4cqi, 3rem);
     font-weight: 800;
     letter-spacing: -0.03em;
-    line-height: 1.08;
+    line-height: 1.25;
     margin: 0;
     color: var(--ink-primary, #182c23);
     display: -webkit-box;
@@ -851,7 +851,7 @@
     margin: 0;
     font-size: calc(clamp(0.98rem, 4.4cqi, 1.75rem) * var(--w-font-scale, 1));
     font-weight: 750;
-    line-height: 1.22;
+    line-height: 1.25;
     letter-spacing: calc(-0.02em + var(--w-ls, 0) * 0.01em);
     color: var(--ink-primary, #182c23);
     display: -webkit-box;
