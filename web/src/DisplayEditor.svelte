@@ -369,7 +369,7 @@
         {#if displayBlocks.includes(block.type)}
           {#if roomBlocks.includes(block.type)}
             <label>{t('Phòng của widget', 'Widget room')}
-              <select value={block.roomId || ''} onchange={(e) => replace(selected, { roomId: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })}>
+              <select value={String(block.roomId || '')} onchange={(e) => replace(selected, { roomId: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })}>
                 <option value="">{t('Chọn phòng', 'Select room')}</option>
                 {#if block.roomId && !rooms.some(room => room.id === block.roomId && room.active)}
                   <option value={String(block.roomId)} disabled>{rooms.find(room => room.id === block.roomId)?.name || `#${block.roomId}`} — {t('Không khả dụng', 'Unavailable')}</option>

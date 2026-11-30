@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { compile } from 'svelte/compiler';
+import { render } from 'svelte/server';
 import { blockKey, canvasScale, contrastRatio, defaultDisplayLayout, gridCell, hasInvalidRoomAssignment, moveBlock, resizeEdges, validDisplayLayout } from './display-layout.js';
 
 assert.equal(canvasScale(1080, 1920, 810, 700, 'width'), 0.75);
@@ -67,6 +69,20 @@ assert.equal(validDisplayLayout([{ ...roomA, id: '' }]), false);
 assert.equal(contrastRatio('#000000', '#ffffff') > 20, true);
 assert.equal(contrastRatio('#777777', '#888888') < 2, true);
 assert.equal(contrastRatio('bad', '#ffffff'), null);
+
+// ponytail: renders the editor's select in isolation; use browser tests for interactive flows.
+const editor = readFileSync(new URL('./DisplayEditor.svelte', import.meta.url), 'utf8');
+const roomSelect = editor.match(/<select\b[^]*?onchange=\{\(e\) => replace\(selected, \{ roomId:[^]*?<\/select>/)?.[0];
+assert.ok(roomSelect, 'widget room select exists');
+const source = `<script>let { block, rooms } = $props(); const t = (vi, en) => en; const replace = () => {}; let selected = '';</script>${roomSelect}`;
+const compiled = compile(source, { generate: 'server' }).js.code;
+const server = await import('svelte/internal/server');
+const RoomSelect = new Function('$', compiled.replace("import * as $ from 'svelte/internal/server';", '').replace('export default function', 'return function'))(server);
+const roomOptions = [{ id: 1, name: 'Alpha', active: true }, { id: 2, name: 'Beta', active: false }];
+for (const [roomId, expected] of [[1, 'Alpha'], [2, 'Beta — Unavailable'], [3, '#3 — Unavailable'], [undefined, 'Select room']]) {
+  const { body } = render(RoomSelect, { props: { block: { roomId }, rooms: roomOptions } });
+  assert.match(body, new RegExp(`<option[^>]*selected=""[^>]*>${expected}</option>`));
+}
 
 // ponytail: checks explicit widget typography rules; use browser tests for computed layout and clipping.
 const canvas = readFileSync(new URL('./DisplayCanvas.svelte', import.meta.url), 'utf8');
