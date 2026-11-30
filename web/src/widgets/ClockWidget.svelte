@@ -85,6 +85,7 @@
     gap: 0.35rem 0.75rem;
   }
   @container (max-width: 240px) {
-    .clock-zone { display: none; }
+    .clock-head { flex-wrap: wrap; }
+    .clock-zone { max-width: 100%; }
   }
 </style>

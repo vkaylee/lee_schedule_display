@@ -99,6 +99,8 @@
     padding-block: 0.45rem;
   }
   @container (max-width: 300px) {
-    .footer-meta { display: none; }
+    .footer-bar, .footer-meta { flex-wrap: wrap; }
+    .footer-meta { min-width: 0; flex-shrink: 1; }
+    .footer-zone { overflow-wrap: anywhere; }
   }
 </style>

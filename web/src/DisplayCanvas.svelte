@@ -19,6 +19,26 @@
   let dragging = $state(null);
   let dragOffset = { x: 0, y: 0 };
   let dragPreview = $state(null);
+  let clipped = $state({});
+
+  function warnClipping(node, blockKey) {
+    if (!editing) return;
+    let frame;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const overflow = node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1 || [...node.querySelectorAll('.clock-zone, .clock-date, .branding-name, .room-name, .status-booking-title, .status-booking-organizer span, .upcoming-title, .upcoming-organizer span')].some(part => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1);
+        if (Boolean(clipped[blockKey]) !== overflow) clipped = { ...clipped, [blockKey]: overflow };
+      });
+    };
+    const resize = new ResizeObserver(measure);
+    const mutation = new MutationObserver(measure);
+    resize.observe(node);
+    mutation.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
+    document.fonts?.addEventListener('loadingdone', measure);
+    measure();
+    return { destroy() { resize.disconnect(); mutation.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); cancelAnimationFrame(frame); } };
+  }
 
   let rowCount = $derived(config.rows || Math.max(7, ...config.blocks.map(block => block.y + block.h)));
   let scale = $derived(canvasScale(config.width, config.height, viewportWidth, editing ? Math.max(280, windowHeight * 0.7) : windowHeight, editing ? zoomMode : 'fit', editing ? zoom : 1));
@@ -188,6 +208,7 @@
       class:drag-preview={dragPreview?.key === key(block)}
       style={blockStyle(block)}
       draggable={editing}
+      use:warnClipping={key(block)}
       ondragstart={(event) => startDrag(event, block)}
       ondragend={cancelDrag}
       onpointerdown={() => { if (editing) onselect(key(block)); }}
@@ -197,6 +218,7 @@
       {#if editing}
         <div class="block-actions">
           <button type="button" class="block-label" onkeydown={(event) => handleKeyNudge(event, block)} onclick={() => onselect(key(block))}>{labels[block.type]}</button>
+          {#if clipped[key(block)]}<span class="clip-warning" role="status" aria-label={t('Nội dung có thể bị cắt; hãy tăng kích thước widget.', 'Content may be clipped; increase widget size.')} title={t('Nội dung có thể bị cắt; hãy tăng kích thước widget.', 'Content may be clipped; increase widget size.')}>!</span>{/if}
           <button type="button" class="block-inspect-btn" aria-label={`${t('Thuộc tính', 'Properties')}: ${labels[block.type]}`} title={t('Nhấp phải hoặc bấm để chỉnh thuộc tính', 'Right-click or click to edit properties')} onclick={(event) => openInspect(event, block)}>⚙</button>
         </div>
       {/if}
@@ -370,6 +392,17 @@
     display: inline-flex;
     align-items: center;
     gap: 0.22rem;
+  }
+  .clip-warning {
+    display: inline-grid;
+    place-items: center;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 50%;
+    background: #92400e;
+    color: #fff;
+    font-weight: 800;
+    font-size: 0.75rem;
   }
   .block-label,
   .block-inspect-btn {

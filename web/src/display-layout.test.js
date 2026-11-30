@@ -208,3 +208,37 @@ assert.equal((rendered.body.match(/class="upcoming-title\b/g) || []).length, 2);
 assert.match(rendered.body, /Room A/);
 assert.match(rendered.body, /Acme Corp/);
 assert.match(rendered.body, /System online/);
+
+const nextMeeting = { starts: nowSec + 600, ends: nowSec + 1200, title: 'Secret title', organizer: 'Secret organizer', private: true };
+const statusProps = { block: { hideParts: ['title', 'organizer'] }, status: 'Trống', statusText: 'Available', schedule: { upcoming: [nextMeeting] }, scheduleNow: nowSec, language: 'en' };
+const nextOnly = render(widgetComps.StatusWidget, { props: statusProps }).body;
+assert.match(nextOnly, /Up next/);
+assert.doesNotMatch(nextOnly, /Secret title|Secret organizer/);
+const privateNext = render(widgetComps.StatusWidget, { props: { ...statusProps, block: {} } }).body;
+assert.match(privateNext, /Private meeting/);
+assert.doesNotMatch(privateNext, /Secret title|Secret organizer/);
+assert.doesNotMatch(render(widgetComps.StatusWidget, { props: { ...statusProps, block: { hideParts: ['kicker', 'title', 'organizer'] } } }).body, /Up next/);
+assert.doesNotMatch(render(widgetComps.StatusWidget, { props: { ...statusProps, schedule: { upcoming: [] } } }).body, /Up next/);
+assert.doesNotMatch(render(widgetComps.StatusWidget, { props: { ...statusProps, status: 'Không xác định' } }).body, /Up next/);
+assert.match(render(widgetComps.ClockWidget, { props: { block: {}, clock: new Date('2024-01-01T18:00:00Z'), zone: 'Asia/Ho_Chi_Minh', locale: 'en-GB' } }).body, /Asia\/Ho_Chi_Minh/);
+assert.doesNotMatch(render(widgetComps.ClockWidget, { props: { block: { hideParts: ['zone'] }, clock: new Date(), zone: 'Asia/Ho_Chi_Minh' } }).body, /Asia\/Ho_Chi_Minh/);
+assert.match(editor, /<DisplayCanvas \{config\} \{zone\}/);
+assert.match(editor, /Could not load timezone; preview is unavailable/);
+// ponytail: SSR checks markup and controls; browser checks computed layout and clipping.
+const visibleParts = {
+  clock: { component: widgetComps.ClockWidget, props: { clock: new Date('2024-01-01T00:00:00Z'), zone: 'UTC' }, parts: { zone: 'clock-zone', date: 'clock-date' } },
+  branding: { component: widgetComps.BrandingWidget, props: { config: { organization: 'Acme' } }, parts: { eyebrow: 'widget-eyebrow', logo: 'branding-mark' } },
+  room: { component: widgetComps.RoomWidget, props: { roomData: { room: 'Room A' } }, parts: { eyebrow: 'room-eyebrow' } },
+  status: { component: widgetComps.StatusWidget, props: { status: 'Đang họp', statusText: 'Busy', schedule: { current: { starts: nowSec - 300, ends: nowSec + 600, title: 'Meeting', organizer: 'Alex' } }, scheduleNow: nowSec, language: 'en' }, parts: { pill: 'status-pill', title: 'status-booking-title', organizer: 'status-booking-organizer', until: 'status-until', remaining: 'status-remaining', progress: 'status-progress' } },
+  upcoming: { component: widgetComps.UpcomingWidget, props: { status: 'Trống', schedule: { upcoming: [{ starts: nowSec + 600, ends: nowSec + 1200, title: 'Meeting', organizer: 'Alex' }] }, scheduleNow: nowSec, language: 'en' }, parts: { count: 'upcoming-count', title: 'upcoming-title', organizer: 'upcoming-organizer', relative: 'upcoming-relative', duration: 'upcoming-duration' } },
+  footer: { component: widgetComps.FooterWidget, props: { data: {}, zone: 'UTC' }, parts: { badge: 'footer-badge', zone: 'footer-zone' } },
+};
+for (const [type, { component, props, parts }] of Object.entries(visibleParts)) {
+  for (const [part, selector] of Object.entries(parts)) {
+    assert.match(render(component, { props: { ...props, block: {} } }).body, new RegExp(`class="${selector}\\b`), `${type}.${part} is shown`);
+    assert.doesNotMatch(render(component, { props: { ...props, block: { hideParts: [part] } } }).body, new RegExp(`class="${selector}\\b`), `${type}.${part} is hidden`);
+  }
+}
+for (const [type, selector] of [['clock', 'clock-zone'], ['footer', 'footer-meta'], ['upcoming', 'upcoming-organizer'], ['upcoming', 'upcoming-duration']]) {
+  assert.doesNotMatch(widgetFiles[type], new RegExp(`\\.${selector}\\s*\\{[^}]*display:\\s*none`), `${type}.${selector} must not be hidden by CSS`);
+}

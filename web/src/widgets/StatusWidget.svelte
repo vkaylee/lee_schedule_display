@@ -64,7 +64,7 @@
     {@const nextTitle = entryTitle(nextEntry)}
     {@const nextOrganizer = entryOrganizer(nextEntry)}
     {@const rem = formatDuration(nextEntry.starts - scheduleNow, language)}
-    {#if nextTitle || nextOrganizer}
+    {#if hasPart('kicker') || nextTitle || nextOrganizer}
       <div class="status-booking status-next">
         {#if hasPart('kicker')}
           <span class="status-booking-kicker">{t('Sắp tới', 'Up next')}</span>

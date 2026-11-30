@@ -27,6 +27,7 @@
   const t = (vi, en) => translate(vi, en, language);
   let config = $state(null), selected = $state('room'), message = $state(null), busy = $state(false), saved = $state('');
   let width = $state(''), height = $state('');
+  let zone = $state(''), zoneFailed = $state(false);
   let zoomMode = $state('width'), zoom = $state(1);
   let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
   let expandedPart = $state('');
@@ -193,9 +194,18 @@
     } catch { setMessage('Không thể lưu. Kiểm tra thông tin và thử lại.', 'Could not save. Check the details and try again.'); } finally { busy = false; }
   }
   async function close() { if (!config || (!resolutionPending && JSON.stringify(config) === saved) || await confirmDialog.ask(t('Bỏ các thay đổi chưa lưu?', 'Discard unsaved changes?'))) onclose(); }
-  onMount(async () => {
-    try { const r = await apiFetch(`/api/devices/${device.id}/display`, { cache:'no-store' }); if (!r.ok) throw new Error(); config = await r.json(); width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config); }
-    catch { setMessage('Không thể tải bố cục.', 'Could not load layout.'); }
+  onMount(() => {
+    fetch('/api/timezone').then(async r => {
+      if (!r.ok) throw new Error();
+      const value = await r.json();
+      if (typeof value.timezone !== 'string' || !value.timezone) throw new Error();
+      new Intl.DateTimeFormat('en', { timeZone: value.timezone });
+      zone = value.timezone;
+    }).catch(() => { zoneFailed = true; });
+    apiFetch(`/api/devices/${device.id}/display`, { cache:'no-store' }).then(async r => {
+      if (!r.ok) throw new Error();
+      config = await r.json(); width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
+    }).catch(() => { setMessage('Không thể tải bố cục.', 'Could not load layout.'); });
   });
 </script>
 
@@ -247,7 +257,13 @@
         {#if config.width}
           <p class="stage-hint">{t('Thu phóng không thay đổi bố cục đã lưu. Khi phóng lớn, cuộn ngang để xem toàn bộ chiều rộng.', 'Zoom does not affect the saved layout. When zoomed in, scroll horizontally to view full width.')}</p>
         {/if}
-        <DisplayCanvas {config} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={(type) => selected = type} oninspect={(type, point) => openPopover(type, point)} />
+        {#if zone}
+          <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={(type) => selected = type} oninspect={(type, point) => openPopover(type, point)} />
+        {:else if zoneFailed}
+          <p role="alert">{t('Không thể tải múi giờ; không thể hiển thị bản xem trước.', 'Could not load timezone; preview is unavailable.')}</p>
+        {:else}
+          <p role="status">{t('Đang tải múi giờ…', 'Loading timezone…')}</p>
+        {/if}
       </div>
 
       <aside class="inspector">

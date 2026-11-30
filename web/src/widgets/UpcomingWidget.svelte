@@ -297,9 +297,10 @@
     font-weight: 500;
   }
   @container (max-width: 220px) {
-    .upcoming-duration,
-    .upcoming-sep,
-    .upcoming-organizer { display: none; }
+    .upcoming-item { grid-template-columns: minmax(0, 1fr); }
+    .upcoming-booking { flex-wrap: wrap; }
+    .upcoming-duration { grid-column: 1; grid-row: 3; justify-self: start; }
+    .upcoming-organizer { overflow-wrap: anywhere; }
   }
   :global(.block.has-custom-fg) .upcoming-title { color: var(--p-title-fg, var(--w-fg)); }
   :global(.block.has-custom-fg) .kicker { color: var(--p-heading-fg, color-mix(in srgb, var(--w-fg) 76%, transparent)); }
