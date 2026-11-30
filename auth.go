@@ -331,7 +331,7 @@ PRAGMA user_version=23`); err != nil {
 	if !compatible {
 		return errors.New("unsupported or incomplete database schema")
 	}
-	if version == 19 || version == 20 || version == 21 {
+	{
 		rows, err := tx.Query("PRAGMA foreign_key_check")
 		if err != nil {
 			return err

@@ -138,6 +138,31 @@ PRAGMA user_version=20`); err != nil {
 	}
 }
 
+func TestMigrationRejectsForeignKeyViolations(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema19Fixture); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(X'03',999,'csrf',1234); PRAGMA user_version=19`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(db); err == nil {
+		t.Fatal("migration accepted a foreign key violation")
+	}
+	var version, count int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 19 {
+		t.Fatalf("version=%d err=%v", version, err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM sessions WHERE user_id=999`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("session count=%d err=%v", count, err)
+	}
+}
+
 func TestVersion19MigrationFailureRollsBack(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
