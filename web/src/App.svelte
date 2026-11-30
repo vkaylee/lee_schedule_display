@@ -37,7 +37,13 @@
   let showResetPassword = false;
   let resetPasswordError = '';
   const views = ['overview', 'rooms', 'bookings', 'devices', 'users'];
-  let activeView = views.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'overview';
+  const parseViewFromHash = (hash = window.location.hash) => {
+    const view = hash.slice(1).split('/')[0];
+    return views.includes(view) ? view : 'overview';
+  };
+  let activeView = parseViewFromHash();
+  let bookingComposerOpen = false;
+  $: isBookingComposerPage = activeView === 'bookings' && bookingComposerOpen;
   let overview = null;
   let overviewError = false;
   let overviewLoading = false;
@@ -63,7 +69,11 @@
   $: scheduleCounts = overview ? countScheduleStatus(overview.bookings, overview.series, Math.floor(Date.now() / 1000)) : { live: 0, upcoming: 0 };
 
   onMount(() => {
-    const syncView = () => { const view = window.location.hash.slice(1); if (views.includes(view)) activeView = view; };
+    const syncView = () => {
+      const view = parseViewFromHash();
+      activeView = view;
+      if (view !== 'bookings') bookingComposerOpen = false;
+    };
     window.addEventListener('hashchange', syncView);
     return () => window.removeEventListener('hashchange', syncView);
   });
@@ -354,7 +364,7 @@
       </div>
     </div>
 
-    <header class="workspace-header">
+    <header class="workspace-header" hidden={isBookingComposerPage}>
       <div>
         <p class="section-kicker">{t('QUẢN LÝ KHÔNG GIAN', 'SPACE MANAGEMENT')}</p>
         <h1>{t('Lịch phòng họp', 'Meeting rooms')}</h1>
@@ -363,7 +373,7 @@
       {#if error}<Banner kind="error" class="header-alert" text={t(...error)} />{/if}
     </header>
 
-    <nav class="workspace-nav" aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
+    <nav class="workspace-nav" hidden={isBookingComposerPage} aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
       <a href="#overview" aria-current={activeView === 'overview' ? 'page' : undefined}><Icon name="overview" /><span>{t('Tổng quan', 'Overview')}</span></a>
       <a href="#rooms" aria-current={activeView === 'rooms' ? 'page' : undefined}><Icon name="rooms" /><span>{t('Phòng', 'Rooms')}</span></a>
       <a href="#bookings" aria-current={activeView === 'bookings' ? 'page' : undefined}><Icon name="calendar" /><span>{t('Lịch phòng', 'Bookings')}</span></a>
@@ -371,7 +381,7 @@
       <a href="#users" aria-current={activeView === 'users' ? 'page' : undefined}><Icon name="users" /><span>{t('Tài khoản', 'Accounts')}</span></a>
     </nav>
 
-    <div class="workspace-content">
+    <div class="workspace-content" class:is-composer={isBookingComposerPage}>
       {#if activeView === 'overview'}
         <section class="overview" aria-labelledby="overview-heading">
           <div class="section-head">
@@ -448,7 +458,7 @@
                 <h3>{t('Bắt đầu từ đâu?', 'Where to start?')}</h3>
                 <p>{overview.rooms.some(room => room.active) ? t('Tạo lịch cho phòng hoặc thiết lập màn hình hiển thị.', 'Create a booking or set up a room display.') : t('Tạo phòng đầu tiên, sau đó thêm lịch và thiết bị hiển thị.', 'Create your first room, then add bookings and displays.')}</p>
               </div>
-              <a class="overview-action" href={overview.rooms.some(room => room.active) ? '#bookings' : '#rooms'}>
+              <a class="overview-action" href={overview.rooms.some(room => room.active) ? '#bookings/new' : '#rooms'}>
                 <span>{overview.rooms.some(room => room.active) ? t('Tạo lịch', 'Create booking') : t('Tạo phòng', 'Create room')}</span>
                 <span aria-hidden="true">→</span>
               </a>
@@ -458,7 +468,7 @@
       {/if}
 
       <div class="view" hidden={activeView !== 'rooms'}><Rooms csrf={session.csrf_token} language={session.language} /></div>
-      <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} /></div>
+      <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} onComposerChange={(open) => bookingComposerOpen = open} /></div>
       <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} /></div>
 
       <section hidden={activeView !== 'users'} aria-labelledby="users-heading">
@@ -753,9 +763,15 @@
     padding-block: 1.5rem 4rem;
   }
 
+  .workspace-header[hidden],
+  .workspace-nav[hidden],
   .view[hidden],
   .workspace-content > section[hidden] {
     display: none;
+  }
+
+  .workspace-content.is-composer {
+    padding-top: 1.75rem;
   }
 
   .overview-status {

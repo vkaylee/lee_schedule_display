@@ -3,25 +3,16 @@
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import Modal from './Modal.svelte';
+  import BookingComposer from './BookingComposer.svelte';
   let confirmDialog = $state();
-  import { localTime, localTimeSeconds, instant, addMinutesLocal, diffMinutesLocal, defaultBookingRange, formatDuration } from './timezone.js';
+  import { localTime, localTimeSeconds, formatDuration } from './timezone.js';
   import { normalizeBookings, filterAndPartitionBookings, groupByLocalDate, relativeDateAnchors, formatDateHeading, nextSeriesOccurrence, classifyBookingStatus } from './bookings-view.js';
   import { translate } from './i18n.js';
-  let { csrf, language = 'vi' } = $props();
+  let { csrf, language = 'vi', onComposerChange = null } = $props();
   const t = (vi, en) => translate(vi, en, language);
-  const DURATION_PRESETS = [
-    { minutes: 15, vi: '15p', en: '15m' },
-    { minutes: 30, vi: '30p', en: '30m' },
-    { minutes: 45, vi: '45p', en: '45m' },
-    { minutes: 60, vi: '1g', en: '1h' },
-    { minutes: 90, vi: '1g30', en: '1h30' },
-    { minutes: 120, vi: '2g', en: '2h' },
-  ];
   let rooms = $state([]), bookings = $state([]), series = $state([]), loading = $state(true), error = $state(''), notice = $state(''), busy = $state(false), zone = $state('');
-  let bookingModalOpen = $state(false), bookingError = $state(''), seriesModalOpen = $state(false), seriesError = $state('');
-  let seriesStep = $state('form'), previewData = $state(null), conflictChoices = $state({}), createIdempotencyKey = $state('');
-  let conflictHeadingEl = $state(null);
+  let composerState = $state(null);
+  let composerSeq = 0;
   let alerts = $state([]), scanStatus = $state(null);
   const seriesEnabled = true;
   const activeAlertKeys = $derived(new Set(alerts.flatMap(a => [`${a.series_a}:${a.original_a}`, `${a.series_b}:${a.original_b}`])));
@@ -48,18 +39,11 @@
   const scanHealthy = $derived(Boolean(scanStatus && !scanStatus.failed && !scanStatus.stale));
   const healthNeedsAttention = $derived(!scanHealthy || unresolvedAlerts.length > 0);
   const hasFilters = $derived(Boolean(filterRoomId || searchQuery.trim()));
-  let repeatFrequency = $state(1), repeatInterval = $state(1), repeatCount = $state(2), repeatUntil = $state(''), repeatEnd = $state('count');
-  let repeatWeekdays = $state([]), repeatMonthMode = $state('day'), repeatMonthDay = $state(1), repeatNth = $state(1), repeatNthWeekday = $state(1);
-  let originalStart = 0, originalEnd = 0, originalStartText = '', originalEndText = '';
-  let occurrenceTarget = $state(null);
-  let seriesEdit = $state(null);
-  let seriesDuration = 0, seriesStartText = '', seriesEndText = '';
-  let id = $state(null), version = $state(0), roomId = $state(''), title = $state(''), organizer = $state(''), isPrivate = $state(false);
-  let startDate = $state(''), startTime = $state(''), endDate = $state(''), endTime = $state(''), multiDay = $state(false), rememberedDuration = $state(30);
-  const effectiveEndDate = $derived(multiDay ? endDate : startDate);
-  const starts = $derived(startDate && startTime ? `${startDate}T${startTime}` : '');
-  const ends = $derived(effectiveEndDate && endTime ? `${effectiveEndDate}T${endTime}` : '');
-  const durationMinutes = $derived(diffMinutesLocal(startDate, startTime, effectiveEndDate, endTime));
+
+  $effect(() => {
+    onComposerChange?.(Boolean(composerState));
+  });
+
   async function load() {
     try {
       const [r, b, z, s, a, status] = await Promise.all([fetch('/api/rooms'), fetch('/api/bookings'), fetch('/api/timezone'), seriesEnabled ? fetch('/api/series') : Promise.resolve(null), fetch('/api/alerts'), fetch('/api/alerts/status')]);
@@ -75,149 +59,43 @@
     catch { error = ['Không thể xác nhận cảnh báo.', 'Could not acknowledge alert.']; }
     finally { busy = false; }
   }
-  function clear() {
-    occurrenceTarget = null; seriesEdit = null; id = null; roomId = ''; title = ''; organizer = ''; isPrivate = false;
-    startDate = ''; startTime = ''; endDate = ''; endTime = ''; multiDay = false; rememberedDuration = 30;
-    repeatFrequency = 1; repeatInterval = 1; repeatCount = 2; repeatUntil = ''; repeatEnd = 'count';
-    repeatWeekdays = []; repeatMonthMode = 'day'; repeatMonthDay = 1; repeatNth = 1; repeatNthWeekday = 1;
-    seriesDuration = 0; seriesStartText = ''; seriesEndText = '';
-    seriesStep = 'form'; previewData = null; conflictChoices = {}; createIdempotencyKey = '';
-  }
-  function applyDefaultRange() {
-    const def = defaultBookingRange(zone);
-    startDate = def.startDate;
-    startTime = def.startTime;
-    endDate = def.endDate;
-    endTime = def.endTime;
-    multiDay = def.multiDay;
-    rememberedDuration = 30;
-  }
-  function setRangeFromLocalStrings(startLocal, endLocal) {
-    startDate = startLocal.slice(0, 10);
-    startTime = startLocal.slice(11, 16);
-    endDate = endLocal.slice(0, 10);
-    endTime = endLocal.slice(11, 16);
-    multiDay = endDate !== startDate;
-    const diff = diffMinutesLocal(startDate, startTime, endDate, endTime);
-    rememberedDuration = diff && diff > 0 ? diff : 30;
-  }
-  function onStartChanged() {
-    if (!startDate || !startTime) return;
-    const shifted = addMinutesLocal(startDate, startTime, rememberedDuration > 0 ? rememberedDuration : 30);
-    if (!shifted) return;
-    endDate = shifted.date;
-    endTime = shifted.time;
-    multiDay = shifted.date !== startDate;
-  }
-  function onEndChanged() {
-    const targetEndDate = multiDay ? endDate : startDate;
-    if (!startDate || !startTime || !targetEndDate || !endTime) return;
-    const diff = diffMinutesLocal(startDate, startTime, targetEndDate, endTime);
-    if (diff !== null && diff > 0) rememberedDuration = diff;
-  }
-  function applyDurationPreset(mins) {
-    rememberedDuration = mins;
-    if (!startDate || !startTime) return;
-    const next = addMinutesLocal(startDate, startTime, mins);
-    if (!next) return;
-    endDate = next.date;
-    endTime = next.time;
-    multiDay = next.date !== startDate;
-  }
-  function toggleMultiDay() {
-    if (!multiDay) {
-      multiDay = true;
-      if (!endDate || endDate === startDate) {
-        if (startDate && startTime && endTime && endTime <= startTime) {
-          const nextDay = addMinutesLocal(startDate, '00:00', 1440);
-          if (nextDay) endDate = nextDay.date;
-        } else {
-          endDate = startDate;
-        }
-      }
-    } else {
-      multiDay = false;
-      endDate = startDate;
+  function openCreateBooking(updateHash = true) {
+    notice = '';
+    error = '';
+    composerState = { key: ++composerSeq, kind: 'create' };
+    if (updateHash && window.location.hash !== '#bookings/new') {
+      window.location.hash = '#bookings/new';
     }
-    onEndChanged();
   }
-  function moveEndToNextDay() {
-    if (!startDate) return;
-    const nextDay = addMinutesLocal(startDate, '00:00', 1440);
-    if (!nextDay) return;
-    multiDay = true;
-    endDate = nextDay.date;
-    onEndChanged();
+  function closeComposer(updateHash = true) {
+    composerState = null;
+    if (updateHash && window.location.hash.startsWith('#bookings/')) {
+      window.location.hash = '#bookings';
+    }
   }
-  function openCreateBooking() {
-    clear();
-    applyDefaultRange();
-    bookingError = '';
-    notice = '';
-    bookingModalOpen = true;
-  }
-  function closeBookingModal() {
-    if (busy) return;
-    bookingModalOpen = false;
-    bookingError = '';
-    clear();
-  }
-  function openCreateSeries() {
-    clear();
-    applyDefaultRange();
-    seriesError = '';
-    notice = '';
-    seriesModalOpen = true;
-  }
-  function closeSeriesModal() {
-    if (busy) return;
-    seriesModalOpen = false;
-    seriesError = '';
-    clear();
+  async function handleComposerSaved(savedNotice) {
+    composerState = null;
+    if (window.location.hash.startsWith('#bookings/')) {
+      window.location.hash = '#bookings';
+    }
+    await load();
+    notice = savedNotice;
   }
   function edit(b) {
-    bookingError = ''; notice = '';
-    occurrenceTarget = null; seriesEdit = null; id = b.id; version = b.version; roomId = String(b.room_id); title = b.title; organizer = b.organizer; isPrivate = b.private;
-    const startText = localTimeSeconds(b.starts, zone);
-    const endText = localTimeSeconds(b.ends, zone);
-    setRangeFromLocalStrings(startText, endText);
-    originalStart = b.starts; originalEnd = b.ends; originalStartText = startText; originalEndText = endText;
-    bookingModalOpen = true;
+    notice = '';
+    error = '';
+    composerState = { key: ++composerSeq, kind: 'booking', booking: b };
+    if (window.location.hash !== '#bookings/edit') {
+      window.location.hash = '#bookings/edit';
+    }
   }
   function editSeries(s, scope, occurrence = null) {
-    seriesError = ''; notice = ''; occurrenceTarget = null; id = null;
-    const rule = s.rule.rule;
-    const durSec = Math.max(1, Math.round(rule.Duration / 1e9));
-    const baseStart = scope === 'from' && occurrence ? occurrence.original_starts : Math.round(Date.parse(rule.Start) / 1000);
-    roomId = String(s.room_id); title = s.title; organizer = s.organizer; isPrivate = s.private;
-    const sStart = localTimeSeconds(baseStart, zone);
-    const sEnd = localTimeSeconds(baseStart + durSec, zone);
-    setRangeFromLocalStrings(sStart, sEnd);
-    seriesDuration = durSec; seriesStartText = sStart; seriesEndText = sEnd;
-    repeatFrequency = rule.Frequency; repeatInterval = rule.Interval;
-    repeatWeekdays = rule.Weekdays ?? [];
-    if (rule.Frequency === 3) {
-      repeatMonthMode = rule.MonthDay ? 'day' : 'nth';
-      repeatMonthDay = rule.MonthDay || 1;
-      repeatNth = rule.Nth || 1;
-      repeatNthWeekday = rule.NthWeekday ?? 1;
+    notice = '';
+    error = '';
+    composerState = { key: ++composerSeq, kind: 'series', series: s, scope, occurrence };
+    if (window.location.hash !== '#bookings/edit') {
+      window.location.hash = '#bookings/edit';
     }
-    if (rule.Count > 0) {
-      repeatEnd = 'count';
-      if (scope === 'from' && occurrence) {
-        const remaining = s.occurrences.filter(o => o.original_starts >= occurrence.original_starts).length;
-        repeatCount = Math.max(1, remaining);
-      } else {
-        repeatCount = rule.Count;
-      }
-      repeatUntil = '';
-    } else if (!rule.Until.startsWith('0001-01-01')) {
-      repeatEnd = 'until'; repeatUntil = rule.Until.slice(0, 10);
-    } else {
-      repeatEnd = 'infinite'; repeatUntil = '';
-    }
-    seriesEdit = { id: s.id, version: s.version, scope, originalStarts: occurrence ? occurrence.original_starts : null };
-    seriesModalOpen = true;
   }
   async function cancelSeries(s, scope, originalStarts = null) {
     const prompt = scope === 'all'
@@ -234,15 +112,19 @@
       });
       if (response.status === 409) { error = ['Chuỗi đã thay đổi hoặc đã bị hủy. Tải lại và thử lại.', 'Series changed or was already canceled. Reload and try again.']; return; }
       if (!response.ok) throw new Error();
-      if (seriesEdit?.id === s.id) { seriesModalOpen = false; seriesError = ''; clear(); }
+      if (composerState?.kind === 'series' && composerState.series?.id === s.id) closeComposer();
       await load();
       notice = scope === 'all' ? ['Đã hủy toàn chuỗi.', 'Entire series canceled.'] : ['Đã hủy từ buổi đã chọn.', 'Series canceled from selected occurrence.'];
     } catch { error = ['Không thể hủy chuỗi; hãy tải lại.', 'Could not cancel series; reload and retry.']; }
     finally { busy = false; }
   }
   function editOccurrence(s, o) {
-    edit({...o, id: s.id});
-    occurrenceTarget = { series: s.id, original: o.original_starts };
+    notice = '';
+    error = '';
+    composerState = { key: ++composerSeq, kind: 'occurrence', series: s, occurrence: o };
+    if (window.location.hash !== '#bookings/edit') {
+      window.location.hash = '#bookings/edit';
+    }
   }
   async function cancelOccurrence(s, o) {
     if (!await confirmDialog.ask(t('Hủy buổi này?', 'Cancel this occurrence?'))) return;
@@ -252,254 +134,6 @@
       if (!response.ok) throw new Error();
       await load(); notice = ['Đã hủy buổi.', 'Occurrence canceled.'];
     } catch { error = ['Không thể hủy buổi; hãy tải lại.', 'Could not cancel occurrence; reload and retry.']; }
-    finally { busy = false; }
-  }
-  async function save(event) {
-    event.preventDefault(); bookingError = ''; notice = ''; busy = true;
-    try {
-      if (!zone) { bookingError = ['Chưa tải được múi giờ hệ thống. Vui lòng tải lại trang.', 'System time zone has not loaded. Please reload the page.']; return; }
-      const start = id && starts === originalStartText.slice(0, 16) ? originalStart : instant(starts, zone);
-      const end = id && ends === originalEndText.slice(0, 16) ? originalEnd : instant(ends, zone);
-      if (start === null || end === null) { bookingError = ['Giờ không tồn tại hoặc mơ hồ do chuyển giờ. Hãy chọn giờ khác.', 'Time is invalid or ambiguous due to a clock change. Choose another time.']; return; }
-      if (end <= start) { bookingError = ['Giờ kết thúc phải sau giờ bắt đầu.', 'End time must be after start time.']; return; }
-      const response = await fetch(occurrenceTarget ? `/api/series/${occurrenceTarget.series}/occurrences/${occurrenceTarget.original}` : id ? `/api/bookings/${id}` : '/api/bookings', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({room_id: Number(roomId), title: title.trim(), organizer: organizer.trim(), private: isPrivate, starts: start, ends: end, version: id ? version : 0}),
-      });
-      if (response.status === 409) { bookingError = ['Lịch đã thay đổi hoặc phòng có lịch trùng. Tải lại và thử lại.', 'Booking changed or overlaps another booking. Reload and try again.']; return; }
-      if (!response.ok) throw new Error();
-      bookingModalOpen = false; clear(); await load(); notice = ['Đã lưu lịch.', 'Booking saved.'];
-    } catch { bookingError = ['Không thể lưu lịch. Kiểm tra thông tin và thử lại.', 'Could not save booking. Check the details and try again.']; }
-    finally { busy = false; }
-  }
-  function newIdempotencyKey() {
-    if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
-    return `series-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-  }
-  function buildSeriesBasePayload(editingSeries = null) {
-    if (!zone) return { error: ['Chưa tải được múi giờ hệ thống. Vui lòng tải lại trang.', 'System time zone has not loaded. Please reload the page.'] };
-    const start = editingSeries && starts === seriesStartText.slice(0, 16) ? instant(seriesStartText, zone) : instant(starts, zone);
-    const end = editingSeries && starts === seriesStartText.slice(0, 16) && ends === seriesEndText.slice(0, 16) && start !== null ? start + seriesDuration : instant(ends, zone);
-    if (start === null || end === null || end <= start) return { error: ['Giờ không hợp lệ hoặc mơ hồ.', 'Invalid or ambiguous time.'] };
-    const frequency = Number(repeatFrequency);
-    const rule = { frequency, interval: Number(repeatInterval), count: repeatEnd === 'count' ? Number(repeatCount) : 0, until: repeatEnd === 'until' ? repeatUntil : '' };
-    if (frequency === 2) rule.weekdays = repeatWeekdays.map(Number);
-    if (frequency === 3 && repeatMonthMode === 'day') rule.month_day = Number(repeatMonthDay);
-    if (frequency === 3 && repeatMonthMode === 'nth') { rule.nth = Number(repeatNth); rule.nth_weekday = Number(repeatNthWeekday); }
-    return { payload: { room_id: Number(roomId), title: title.trim(), organizer: organizer.trim(), private: isPrivate, starts: start, duration_seconds: end - start, ...rule } };
-  }
-  function makeDefaultChoice(occ) {
-    const sText = localTimeSeconds(occ.starts, zone);
-    const eText = localTimeSeconds(occ.ends, zone);
-    return {
-      mode: '',
-      roomId: String(occ.room_id || roomId),
-      startDate: sText.slice(0, 10),
-      startTime: sText.slice(11, 16),
-      endDate: eText.slice(0, 10),
-      endTime: eText.slice(11, 16),
-    };
-  }
-  function initConflictChoices(occurrences, preserveExisting = false) {
-    const next = {};
-    if (preserveExisting) {
-      for (const [key, val] of Object.entries(conflictChoices)) {
-        if (val && (val.mode === 'skip' || val.mode === 'override')) next[key] = { ...val };
-      }
-    }
-    for (const occ of occurrences) {
-      const k = String(occ.original_starts);
-      if (!next[k]) next[k] = makeDefaultChoice(occ);
-    }
-    conflictChoices = next;
-  }
-  function buildExceptionsPayload(requireAllResolved = false) {
-    const list = [];
-    const unresolved = [];
-    for (const occ of previewData?.occurrences ?? []) {
-      const choice = conflictChoices[String(occ.original_starts)];
-      if (!choice || !choice.mode) {
-        unresolved.push(occ.original_starts);
-      }
-    }
-    if (requireAllResolved && unresolved.length > 0) {
-      return { error: ['Vui lòng chọn bỏ qua hoặc đổi phòng/giờ cho tất cả buổi bị trùng trước khi tiếp tục.', 'Choose skip or reschedule for every conflicting occurrence before continuing.'] };
-    }
-    const keys = Object.keys(conflictChoices).map(Number).sort((a, b) => a - b);
-    for (const orig of keys) {
-      const choice = conflictChoices[String(orig)];
-      if (!choice || !choice.mode) continue;
-      if (choice.mode === 'skip') {
-        list.push({ original_starts: orig, action: 'skip' });
-      } else if (choice.mode === 'override') {
-        const s = instant(`${choice.startDate}T${choice.startTime}`, zone);
-        const e = instant(`${choice.endDate}T${choice.endTime}`, zone);
-        if (s === null || e === null) {
-          return { error: ['Giờ thay thế không hợp lệ hoặc mơ hồ do DST. Hãy chọn giờ khác.', 'Replacement time is invalid or ambiguous due to a clock change. Choose another time.'] };
-        }
-        if (e <= s) {
-          return { error: ['Giờ kết thúc thay thế phải sau giờ bắt đầu.', 'Replacement end time must be after start time.'] };
-        }
-        if (!choice.roomId) {
-          return { error: ['Hãy chọn phòng thay thế hợp lệ.', 'Select a valid replacement room.'] };
-        }
-        list.push({ original_starts: orig, action: 'override', room_id: Number(choice.roomId), starts: s, ends: e });
-      }
-    }
-    return { exceptions: list };
-  }
-  function setChoiceMode(orig, mode) {
-    const k = String(orig);
-    const cur = conflictChoices[k] || { mode: '', roomId: String(roomId), startDate: '', startTime: '', endDate: '', endTime: '' };
-    conflictChoices = { ...conflictChoices, [k]: { ...cur, mode } };
-    createIdempotencyKey = '';
-  }
-  function updateChoiceField(orig, field, value) {
-    const k = String(orig);
-    const cur = conflictChoices[k];
-    if (!cur) return;
-    conflictChoices = { ...conflictChoices, [k]: { ...cur, [field]: value } };
-    createIdempotencyKey = '';
-  }
-  async function skipAllConflicts() {
-    if (!previewData?.occurrences?.length) return;
-    if (!await confirmDialog.ask(t('Đặt tất cả các buổi trùng thành bỏ qua? Những buổi này sẽ không được đặt phòng.', 'Mark all conflicting occurrences as skipped? These occurrences will not be booked.'))) return;
-    const next = { ...conflictChoices };
-    for (const occ of previewData.occurrences) {
-      const k = String(occ.original_starts);
-      next[k] = { ...(next[k] || makeDefaultChoice(occ)), mode: 'skip' };
-    }
-    conflictChoices = next;
-    createIdempotencyKey = '';
-    seriesError = '';
-  }
-  async function reviewConflictsAndProceed() {
-    seriesError = '';
-    const builtBase = buildSeriesBasePayload(null);
-    if (builtBase.error) { seriesError = builtBase.error; return; }
-    const builtExc = buildExceptionsPayload(true);
-    if (builtExc.error) { seriesError = builtExc.error; return; }
-    busy = true;
-    try {
-      const response = await fetch('/api/series/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify({ ...builtBase.payload, exceptions: builtExc.exceptions }),
-      });
-      if (response.status === 409) { seriesError = ['Chuỗi có các buổi tự chồng lấn nhau.', 'Series occurrences overlap each other.']; return; }
-      if (!response.ok) { seriesError = ['Lựa chọn ngoại lệ không hợp lệ hoặc toàn bộ buổi đều bị bỏ qua.', 'Invalid exception choices or all occurrences were skipped.']; return; }
-      const nextPreview = await response.json();
-      previewData = nextPreview;
-      if (nextPreview.occurrences.length > 0) {
-        initConflictChoices(nextPreview.occurrences, true);
-        seriesError = ['Vẫn còn buổi bị trùng sau khi kiểm tra lại. Hãy đổi giờ/phòng khác hoặc bỏ qua.', 'Some occurrences still conflict after re-checking. Choose another time/room or skip them.'];
-        return;
-      }
-      createIdempotencyKey = newIdempotencyKey();
-      seriesStep = 'summary';
-    } catch {
-      seriesError = ['Không thể kiểm tra lại xung đột. Hãy thử lại.', 'Could not re-check conflicts. Try again.'];
-    } finally {
-      busy = false;
-    }
-  }
-  async function confirmCreateSeries(exceptions = [], key = '') {
-    seriesError = ''; notice = '';
-    const builtBase = buildSeriesBasePayload(null);
-    if (builtBase.error) { seriesError = builtBase.error; return; }
-    busy = true;
-    try {
-      const payload = { ...builtBase.payload };
-      if (exceptions.length > 0) payload.exceptions = exceptions;
-      if (key) payload.idempotency_key = key;
-      const response = await fetch('/api/series', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify(payload),
-      });
-      if (response.status === 409) {
-        const text = await response.text();
-        let parsed = null;
-        try { parsed = JSON.parse(text); } catch {}
-        if (parsed?.preview) {
-          previewData = parsed.preview;
-          initConflictChoices(parsed.preview.occurrences || [], true);
-          createIdempotencyKey = '';
-          seriesStep = 'conflicts';
-          seriesError = ['Lịch phòng vừa thay đổi sau bước xem trước; vui lòng xử lý các buổi trùng mới.', 'Room schedule changed after preview; please resolve the updated conflicts.'];
-          queueMicrotask(() => conflictHeadingEl?.focus());
-          return;
-        }
-        seriesError = ['Chuỗi đã thay đổi hoặc có lịch trùng.', 'Series changed or booking conflict.'];
-        return;
-      }
-      if (!response.ok) {
-        seriesError = ['Quy tắc, ngoại lệ hoặc giờ không hợp lệ, hoặc giờ bị mơ hồ do DST.', 'Invalid rule, exceptions, or time, or ambiguous DST time.'];
-        return;
-      }
-      const skipCount = exceptions.filter(e => e.action === 'skip').length;
-      const ovCount = exceptions.filter(e => e.action === 'override').length;
-      seriesModalOpen = false; clear(); await load();
-      if (skipCount > 0 || ovCount > 0) {
-        notice = ['Đã tạo chuỗi kèm ngoại lệ đã chọn.', 'Series created with selected exceptions.'];
-      } else {
-        notice = ['Đã tạo chuỗi.', 'Series created.'];
-      }
-    } catch {
-      seriesError = ['Không thể tạo chuỗi (mạng lỗi hoặc máy chủ không phản hồi). Bạn có thể thử lại an toàn.', 'Could not create series (network or server error). You can safely retry.'];
-    } finally {
-      busy = false;
-    }
-  }
-  async function saveSeries(event) {
-    event.preventDefault(); seriesError = ''; notice = '';
-    const editingSeries = seriesEdit;
-    const builtBase = buildSeriesBasePayload(editingSeries);
-    if (builtBase.error) { seriesError = builtBase.error; return; }
-    busy = true;
-    try {
-      if (editingSeries) {
-        const payload = { ...builtBase.payload, scope: editingSeries.scope, version: editingSeries.version };
-        if (editingSeries.scope === 'from') payload.original_starts = editingSeries.originalStarts;
-        const response = await fetch(`/api/series/${editingSeries.id}`, { method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify(payload) });
-        if (response.status === 409) {
-          const message = await response.text();
-          seriesError = message.includes('exception_conflict')
-            ? ['Không thể sửa hoặc tách chuỗi vì một ngoại lệ sẽ mất giờ gốc. Hãy sửa hoặc hủy ngoại lệ đó trước.', 'Cannot modify or split series because an exception would lose its original start. Resolve that exception first.']
-            : ['Chuỗi đã thay đổi hoặc có lịch trùng.', 'Series changed or booking conflict.'];
-          return;
-        }
-        if (!response.ok) { seriesError = ['Quy tắc hoặc giờ không hợp lệ, hoặc giờ bị mơ hồ do DST.', 'Invalid rule or time, or ambiguous DST time.']; return; }
-        seriesModalOpen = false; clear(); await load();
-        notice = ['Đã cập nhật chuỗi.', 'Series updated.'];
-        return;
-      }
-
-      const prevRes = await fetch('/api/series/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify(builtBase.payload),
-      });
-      if (prevRes.status === 409) {
-        seriesError = ['Các buổi trong chuỗi tự chồng lấn thời gian với nhau. Hãy giảm thời lượng hoặc đổi tần suất.', 'Series occurrences overlap each other. Reduce duration or change recurrence.'];
-        return;
-      }
-      if (!prevRes.ok) {
-        seriesError = ['Quy tắc hoặc giờ không hợp lệ, hoặc giờ bị mơ hồ do DST.', 'Invalid rule or time, or ambiguous DST time.'];
-        return;
-      }
-      const preview = await prevRes.json();
-      previewData = preview;
-      if (preview.occurrences.length > 0) {
-        initConflictChoices(preview.occurrences, false);
-        seriesStep = 'conflicts';
-        busy = false;
-        queueMicrotask(() => conflictHeadingEl?.focus());
-        return;
-      }
-      busy = false;
-      await confirmCreateSeries([], newIdempotencyKey());
-    } catch { seriesError = editingSeries ? ['Không thể cập nhật chuỗi.', 'Could not update series.'] : ['Không thể tạo chuỗi.', 'Could not create series.']; }
     finally { busy = false; }
   }
   function findAlertTarget(seriesId, originalStarts) {
@@ -560,101 +194,45 @@
     filterRoomId = '';
     searchQuery = '';
   }
+  function syncFromHash() {
+    const h = window.location.hash;
+    if (h === '#bookings/new') {
+      if (composerState?.kind !== 'create') openCreateBooking(false);
+    } else if (h === '#bookings/edit') {
+      if (!composerState) window.location.replace('#bookings');
+    } else if (composerState) {
+      composerState = null;
+    }
+  }
   onMount(() => {
     load();
+    syncFromHash();
     window.addEventListener('rooms-changed', load);
+    window.addEventListener('hashchange', syncFromHash);
     const loadTimer = setInterval(load, 60000);
     const clockTimer = setInterval(() => { nowSec = Math.floor(Date.now() / 1000); }, 15000);
-    return () => { clearInterval(loadTimer); clearInterval(clockTimer); window.removeEventListener('rooms-changed', load); };
+    return () => {
+      clearInterval(loadTimer);
+      clearInterval(clockTimer);
+      window.removeEventListener('rooms-changed', load);
+      window.removeEventListener('hashchange', syncFromHash);
+    };
   });
 </script>
 
-{#snippet bookingCoreFields(prefix)}
-  <label for={`${prefix}-room`}>{t('Phòng', 'Room')}</label>
-  <select id={`${prefix}-room`} bind:value={roomId} required>
-    <option value="">{t('Chọn phòng', 'Select room')}</option>
-    {#each rooms.filter(r => r.active) as room}
-      <option value={String(room.id)}>{room.name}</option>
-    {/each}
-  </select>
-
-  <label for={`${prefix}-title`}>{t('Tiêu đề', 'Title')}</label>
-  <input id={`${prefix}-title`} bind:value={title} maxlength="256" required placeholder={t('Ví dụ: Họp giao ban tuần', 'e.g. Weekly sync')} />
-
-  <label for={`${prefix}-organizer`}>{t('Người tổ chức', 'Organizer')}</label>
-  <input id={`${prefix}-organizer`} bind:value={organizer} maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} />
-
-  <label class="checkbox-card">
-    <input type="checkbox" bind:checked={isPrivate} />
-    <span>{t('Riêng tư', 'Private')}</span>
-  </label>
-
-  <fieldset class="time-section">
-    <legend class="sr-only">{t('Thời gian họp', 'Meeting time')}</legend>
-
-    <div class="time-date-row" class:has-end-date={multiDay}>
-      <div class="time-field">
-        <label for={`${prefix}-date`}>{multiDay ? t('Ngày bắt đầu', 'Start date') : t('Ngày họp', 'Date')}</label>
-        <input id={`${prefix}-date`} type="date" bind:value={startDate} oninput={() => queueMicrotask(onStartChanged)} required />
-      </div>
-      {#if multiDay}
-        <div class="time-field">
-          <label for={`${prefix}-end-date`}>{t('Ngày kết thúc', 'End date')}</label>
-          <input id={`${prefix}-end-date`} type="date" bind:value={endDate} min={startDate || undefined} oninput={() => queueMicrotask(onEndChanged)} required />
-        </div>
-      {/if}
-    </div>
-
-    <div class="form-grid-2">
-      <div class="time-field">
-        <label for={`${prefix}-start`}>{t('Bắt đầu', 'Start')}</label>
-        <input id={`${prefix}-start`} type="time" step="60" bind:value={startTime} oninput={() => queueMicrotask(onStartChanged)} required />
-      </div>
-      <div class="time-field">
-        <label for={`${prefix}-end`}>{t('Kết thúc', 'End')}</label>
-        <input id={`${prefix}-end`} type="time" step="60" bind:value={endTime} oninput={() => queueMicrotask(onEndChanged)} required />
-      </div>
-    </div>
-
-    <div class="time-meta-bar">
-      <div class="duration-presets" role="group" aria-label={t('Thời lượng nhanh', 'Quick duration')}>
-        {#each DURATION_PRESETS as preset (preset.minutes)}
-          <button
-            type="button"
-            class="preset-chip"
-            class:is-active={durationMinutes === preset.minutes}
-            aria-pressed={durationMinutes === preset.minutes}
-            onclick={() => applyDurationPreset(preset.minutes)}
-          >
-            {language === 'zh-CN' ? formatDuration(preset.minutes, language) : language === 'en' ? preset.en : preset.vi}
-          </button>
-        {/each}
-      </div>
-      <button type="button" class="link-toggle" aria-pressed={multiDay} onclick={toggleMultiDay}>
-        {multiDay ? t('Gộp về 1 ngày', 'Same-day only') : t('+ Kết thúc ngày khác', '+ Different end date')}
-      </button>
-    </div>
-
-    {#if durationMinutes !== null && durationMinutes > 0}
-      <p class="field-hint duration-summary">
-        {t('Thời lượng:', 'Duration:')} <strong>{formatDuration(durationMinutes, language)}</strong>
-        {#if multiDay && startDate && endDate && endDate !== startDate}
-          <span class="mono">({startDate} → {endDate})</span>
-        {/if}
-      </p>
-    {:else if durationMinutes !== null && durationMinutes <= 0 && startTime && endTime}
-      <div class="time-error" role="alert">
-        <span>{t('Giờ kết thúc phải sau giờ bắt đầu.', 'End time must be after start time.')}</span>
-        {#if !multiDay}
-          <button type="button" class="link-toggle" onclick={moveEndToNextDay}>
-            {t('Đẩy sang ngày hôm sau (+1 ngày)', 'Move end to next day (+1 day)')}
-          </button>
-        {/if}
-      </div>
-    {/if}
-  </fieldset>
-{/snippet}
-
+{#if composerState}
+  {#key composerState.key}
+    <BookingComposer
+      {rooms}
+      {zone}
+      {csrf}
+      {language}
+      request={composerState}
+      onClose={() => closeComposer(true)}
+      onSaved={handleComposerSaved}
+    />
+  {/key}
+{:else}
 <section aria-labelledby="bookings-heading">
   <div class="section-head">
     <div>
@@ -666,16 +244,10 @@
         <Icon name="clock" />
         <span>{t('Múi giờ hệ thống:', 'System time zone:')} {zone || t('đang tải', 'loading')}</span>
       </span>
-      <button type="button" disabled={busy} onclick={openCreateBooking}>
+      <button type="button" disabled={busy} onclick={() => openCreateBooking(true)}>
         <Icon name="plus" />
         <span>{t('Tạo lịch', 'Create booking')}</span>
       </button>
-      {#if seriesEnabled}
-        <button class="secondary" type="button" disabled={busy} onclick={openCreateSeries}>
-          <Icon name="plus" />
-          <span>{t('Tạo chuỗi', 'Create series')}</span>
-        </button>
-      {/if}
     </div>
   </div>
 
@@ -865,8 +437,8 @@
   {#snippet scheduleCard(item)}
     {@const timeInfo = formatItemTime(item)}
     {@const isItemEditing = item.kind === 'single'
-      ? (bookingModalOpen && id === item.id && !occurrenceTarget)
-      : (bookingModalOpen && occurrenceTarget?.series === item.seriesId && occurrenceTarget?.original === item.originalStarts)}
+      ? (composerState?.kind === 'booking' && composerState.booking?.id === item.id)
+      : (composerState?.kind === 'occurrence' && composerState.series?.id === item.seriesId && composerState.occurrence?.original_starts === item.originalStarts)}
     <li
       class="ui-card booking-card"
       class:is-live={item.status === 'live'}
@@ -1208,7 +780,7 @@
         {:else if sortedSeries.length === 0}
           <div class="ui-empty">
             <strong>{t('Chưa có chuỗi lịch lặp nào.', 'No recurring series yet.')}</strong>
-            <p>{t('Bấm "Tạo chuỗi" để thiết lập lịch họp định kỳ.', 'Click "Create series" to set up a recurring meeting.')}</p>
+            <p>{t('Bấm "Tạo lịch" và bật tùy chọn lặp lại để thiết lập lịch họp định kỳ.', 'Click "Create booking" and choose a repeat pattern to set up a recurring meeting.')}</p>
           </div>
         {:else}
           <ul class="ui-card-list">
@@ -1217,7 +789,7 @@
               <li
                 class="ui-card"
                 class:is-canceled={s.canceled}
-                class:is-editing={(seriesModalOpen && seriesEdit?.id === s.id) || focusedSeriesId === s.id}
+                class:is-editing={(composerState?.kind === 'series' && composerState.series?.id === s.id) || focusedSeriesId === s.id}
               >
                 <div class="series-card-head">
                   <div>
@@ -1316,309 +888,8 @@
       </div>
     {/if}
   </div>
-
-  <Modal
-    open={bookingModalOpen}
-    title={id ? t('Sửa lịch', 'Edit booking') : t('Tạo lịch', 'Create booking')}
-    badge={occurrenceTarget ? t('Chỉnh 1 buổi', 'Single occurrence') : ''}
-    {busy}
-    closeLabel={t('Đóng', 'Close')}
-    onclose={closeBookingModal}
-  >
-    {#if bookingError}<Banner kind="error" text={t(...bookingError)} />{/if}
-    <form onsubmit={save}>
-      {@render bookingCoreFields('booking')}
-      <div class="ui-form-actions">
-        <button type="submit" disabled={busy}>{t('Lưu lịch', 'Save booking')}</button>
-        <button class="secondary" type="button" onclick={closeBookingModal} disabled={busy}>{t('Hủy', 'Cancel')}</button>
-      </div>
-    </form>
-  </Modal>
-
-  {#if seriesEnabled}
-    <Modal
-      open={seriesModalOpen}
-      title={seriesEdit ? (seriesEdit.scope === 'all' ? t('Sửa toàn chuỗi', 'Edit entire series') : t('Sửa từ buổi đã chọn', 'Edit from selected occurrence')) : seriesStep === 'conflicts' ? t('Xử lý buổi trùng lịch', 'Resolve conflicting occurrences') : seriesStep === 'summary' ? t('Xác nhận tạo chuỗi', 'Confirm series creation') : t('Tạo chuỗi', 'Create series')}
-      badge={seriesEdit ? (seriesEdit.scope === 'all' ? t('Toàn chuỗi', 'Entire series') : t('Từ buổi này', 'From occurrence')) : seriesStep === 'conflicts' ? t('Xem trước xung đột', 'Conflict preview') : seriesStep === 'summary' ? t('Tóm tắt', 'Summary') : ''}
-      size="lg"
-      {busy}
-      closeLabel={t('Đóng', 'Close')}
-      onclose={closeSeriesModal}
-    >
-      {#if seriesError}<Banner kind="error" text={t(...seriesError)} />{/if}
-      {#if seriesStep === 'form' || seriesEdit}
-      <form onsubmit={saveSeries}>
-        {@render bookingCoreFields('series')}
-
-        <div class="form-grid-2">
-          <div>
-            <label for="repeat-frequency">{t('Tần suất', 'Frequency')}</label>
-            <select id="repeat-frequency" bind:value={repeatFrequency}>
-              <option value={1}>{t('Ngày', 'Daily')}</option>
-              <option value={2}>{t('Tuần', 'Weekly')}</option>
-              <option value={3}>{t('Tháng', 'Monthly')}</option>
-            </select>
-          </div>
-          <div>
-            <label for="repeat-interval">{t('Khoảng lặp', 'Interval')}</label>
-            <input id="repeat-interval" type="number" min="1" max="366" bind:value={repeatInterval} required />
-          </div>
-        </div>
-
-        {#if Number(repeatFrequency) === 2}
-          <fieldset class="weekdays-fieldset">
-            <legend>{t('Thứ trong tuần', 'Weekdays')}</legend>
-            <div class="weekdays-grid">
-              {#each [t('Chủ nhật','Sunday'),t('Thứ hai','Monday'),t('Thứ ba','Tuesday'),t('Thứ tư','Wednesday'),t('Thứ năm','Thursday'),t('Thứ sáu','Friday'),t('Thứ bảy','Saturday')] as day, i}
-                <label class="weekday-chip">
-                  <input type="checkbox" value={i} bind:group={repeatWeekdays} />
-                  <span>{day}</span>
-                </label>
-              {/each}
-            </div>
-          </fieldset>
-        {/if}
-
-        {#if Number(repeatFrequency) === 3}
-          <label for="repeat-month-mode">{t('Quy tắc tháng', 'Monthly rule')}</label>
-          <select id="repeat-month-mode" bind:value={repeatMonthMode}>
-            <option value="day">{t('Ngày trong tháng', 'Day of month')}</option>
-            <option value="nth">{t('Thứ tự thứ trong tháng', 'Nth weekday')}</option>
-          </select>
-          {#if repeatMonthMode === 'day'}
-            <label for="repeat-month-day">{t('Ngày trong tháng', 'Day of month')}</label>
-            <input id="repeat-month-day" type="number" min="1" max="31" bind:value={repeatMonthDay} required />
-            <p class="field-hint">{t('Tháng không có ngày này sẽ được bỏ qua.', 'Months without this day are skipped.')}</p>
-          {:else}
-            <div class="form-grid-2">
-              <div>
-                <label for="repeat-nth">{t('Thứ tự', 'Position')}</label>
-                <select id="repeat-nth" bind:value={repeatNth}>
-                  <option value={1}>1</option><option value={2}>2</option><option value={3}>3</option><option value={4}>4</option><option value={5}>5</option><option value={-1}>{t('Cuối', 'Last')}</option>
-                </select>
-              </div>
-              <div>
-                <label for="repeat-weekday">{t('Thứ', 'Weekday')}</label>
-                <select id="repeat-weekday" bind:value={repeatNthWeekday}>
-                  {#each [t('Chủ nhật','Sunday'),t('Thứ hai','Monday'),t('Thứ ba','Tuesday'),t('Thứ tư','Wednesday'),t('Thứ năm','Thursday'),t('Thứ sáu','Friday'),t('Thứ bảy','Saturday')] as day, i}
-                    <option value={i}>{day}</option>
-                  {/each}
-                </select>
-              </div>
-            </div>
-          {/if}
-        {/if}
-
-        <label for="repeat-end">{t('Kết thúc theo', 'End by')}</label>
-        <select id="repeat-end" bind:value={repeatEnd}>
-          <option value="count">{t('Số buổi', 'Occurrence count')}</option>
-          <option value="until">{t('Ngày', 'Date')}</option>
-          <option value="infinite">{t('Không có ngày kết thúc', 'No end date')}</option>
-        </select>
-
-        {#if repeatEnd === 'count'}
-          <label for="repeat-count">{t('Số buổi', 'Number of occurrences')}</label>
-          <input id="repeat-count" type="number" min="1" max="10000" bind:value={repeatCount} required />
-        {:else if repeatEnd === 'until'}
-          <label for="repeat-until">{t('Ngày cuối (bao gồm)', 'Last date (inclusive)')}</label>
-          <input id="repeat-until" type="date" bind:value={repeatUntil} required />
-        {:else}
-          <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được quét từng cửa sổ 12 tháng và chỉ hỗ trợ đến năm 2400. Giờ không tồn tại hoặc mơ hồ do DST có thể làm worker ngừng quét; khi worker lỗi hoặc quá hạn, cảnh báo có thể thiếu và màn hình có thể chuyển Không xác định.', 'A series without an end date is scanned in 12-month windows and supported only through year 2400. A nonexistent or ambiguous DST time can stop the worker scan; when the worker fails or is overdue, alerts may be incomplete and displays may become Unknown.')} />
-        {/if}
-
-        <div class="ui-form-actions">
-          <button type="submit" disabled={busy || !roomId || !title || !organizer || !starts || !ends || (durationMinutes !== null && durationMinutes <= 0)}>{seriesEdit ? t('Lưu thay đổi chuỗi', 'Save series changes') : t('Tạo chuỗi', 'Create series')}</button>
-          <button class="secondary" type="button" onclick={closeSeriesModal} disabled={busy}>{t('Hủy', 'Cancel')}</button>
-        </div>
-      </form>
-      {:else if seriesStep === 'conflicts' && previewData}
-        {@const unresolvedCount = (previewData.occurrences ?? []).filter(occ => !conflictChoices[String(occ.original_starts)]?.mode).length}
-        <div class="conflict-review" tabindex="-1" bind:this={conflictHeadingEl}>
-          <p class="ui-banner ui-banner--info">
-            <Icon name="shield" />
-            <span>
-              <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
-              <span class="mono">{localTimeSeconds(previewData.checked_from, zone)} – {localTimeSeconds(previewData.checked_through, zone)}</span> ·
-              {previewData.total_occurrences} {t('buổi dự kiến', 'planned occurrences')}, <strong>{(previewData.occurrences ?? []).length}</strong> {t('buổi trùng', 'conflicting')}.
-            </span>
-          </p>
-
-          {#if previewData.unbounded}
-            <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được kiểm tra trước 12 tháng. Các buổi sau mốc trên có thể phát sinh trùng về sau và sẽ được cảnh báo để bạn xử lý riêng.', 'Series without an end date are only checked 12 months ahead. Later occurrences may conflict later and will trigger alerts for individual resolution.')} />
-          {/if}
-          {#if previewData.truncated}
-            <Banner kind="warning" text={t('Có quá nhiều xung đột nên danh sách chỉ hiển thị tối đa 100 buổi đầu. Bạn nên quay lại chỉnh quy tắc chung.', 'Too many conflicts; only the first 100 conflicting occurrences are shown. Consider adjusting the series rule.')} />
-          {/if}
-          {#if previewData.scan_unhealthy}
-            <Banner kind="warning" text={t('Trạng thái quét nền đang lỗi hoặc quá hạn; nên kiểm tra kỹ lịch phòng.', 'Background conflict scan is failing or overdue; verify room schedules carefully.')} />
-          {/if}
-
-          <div class="conflict-toolbar">
-            <button type="button" class="secondary" disabled={busy} onclick={() => { seriesError = ''; seriesStep = 'form'; }}>
-              {t('Quay lại sửa chuỗi', 'Back to edit series')}
-            </button>
-            <button type="button" class="secondary" disabled={busy || !(previewData.occurrences?.length)} onclick={skipAllConflicts}>
-              {t('Bỏ qua tất cả buổi trùng', 'Skip all conflicting')}
-            </button>
-          </div>
-
-          <ul class="conflict-occ-list">
-            {#each previewData.occurrences ?? [] as occ (occ.original_starts)}
-              {@const choice = conflictChoices[String(occ.original_starts)] || makeDefaultChoice(occ)}
-              <li class="conflict-occ-card">
-                <div class="conflict-occ-head">
-                  <div>
-                    <strong class="mono">{localTimeSeconds(occ.original_starts, zone)} – {localTimeSeconds(occ.ends, zone)}</strong>
-                    <span class="room-badge">{rooms.find(r => r.id === occ.room_id)?.name ?? occ.room_id}</span>
-                  </div>
-                  <span class="ui-pill" class:ui-pill--warning={!choice.mode} class:ui-pill--neutral={choice.mode === 'skip'} class:ui-pill--success={choice.mode === 'override'}>
-                    {choice.mode === 'skip' ? t('Sẽ bỏ qua', 'Will skip') : choice.mode === 'override' ? t('Đổi phòng/giờ', 'Reschedule') : t('Chưa chọn xử lý', 'Action required')}
-                  </span>
-                </div>
-
-                <ul class="conflict-items">
-                  {#each occ.conflicts as c}
-                    {@const overlapStart = Math.max(occ.starts, c.starts)}
-                    {@const overlapEnd = Math.min(occ.ends, c.ends)}
-                    <li class="conflict-item">
-                      {#if c.kind === 'self'}
-                        <strong>{t('Trùng với buổi khác trong chính chuỗi này', 'Overlaps another occurrence in this series')}</strong>
-                      {:else if c.private}
-                        <strong>{t('Lịch bận (Riêng tư)', 'Busy (Private)')}</strong>
-                      {:else}
-                        <strong>{c.title}</strong>
-                        <span>({c.organizer} · {c.kind === 'booking' ? t('Lịch đơn', 'Single booking') : t('Chuỗi lịch', 'Series')})</span>
-                      {/if}
-                      <div class="mono conflict-overlap">
-                        {t('Giao nhau:', 'Overlap:')} {localTimeSeconds(overlapStart, zone)} – {localTimeSeconds(overlapEnd, zone)}
-                      </div>
-                    </li>
-                  {/each}
-                </ul>
-
-                <fieldset class="conflict-choice-group">
-                  <legend class="sr-only">{t('Chọn cách xử lý buổi trùng', 'Choose how to resolve conflict')}</legend>
-                  <label class="choice-radio">
-                    <input
-                      type="radio"
-                      name={`choice-${occ.original_starts}`}
-                      checked={choice.mode === 'skip'}
-                      onchange={() => setChoiceMode(occ.original_starts, 'skip')}
-                    />
-                    <span>{t('Bỏ qua buổi này', 'Skip this occurrence')}</span>
-                  </label>
-                  <label class="choice-radio">
-                    <input
-                      type="radio"
-                      name={`choice-${occ.original_starts}`}
-                      checked={choice.mode === 'override'}
-                      onchange={() => setChoiceMode(occ.original_starts, 'override')}
-                    />
-                    <span>{t('Đổi phòng / giờ cho riêng buổi này', 'Change room / time for this occurrence')}</span>
-                  </label>
-                </fieldset>
-
-                {#if choice.mode === 'override'}
-                  <div class="override-fields">
-                    <div>
-                      <label for={`ov-room-${occ.original_starts}`}>{t('Phòng thay thế', 'Replacement room')}</label>
-                      <select
-                        id={`ov-room-${occ.original_starts}`}
-                        value={choice.roomId}
-                        onchange={(e) => updateChoiceField(occ.original_starts, 'roomId', e.currentTarget.value)}
-                      >
-                        {#each rooms.filter(r => r.active) as room}
-                          <option value={String(room.id)}>{room.name}</option>
-                        {/each}
-                      </select>
-                    </div>
-                    <div class="form-grid-2">
-                      <div>
-                        <label for={`ov-sdate-${occ.original_starts}`}>{t('Ngày bắt đầu', 'Start date')}</label>
-                        <input id={`ov-sdate-${occ.original_starts}`} type="date" value={choice.startDate} oninput={(e) => updateChoiceField(occ.original_starts, 'startDate', e.currentTarget.value)} required />
-                      </div>
-                      <div>
-                        <label for={`ov-edate-${occ.original_starts}`}>{t('Ngày kết thúc', 'End date')}</label>
-                        <input id={`ov-edate-${occ.original_starts}`} type="date" value={choice.endDate} oninput={(e) => updateChoiceField(occ.original_starts, 'endDate', e.currentTarget.value)} required />
-                      </div>
-                    </div>
-                    <div class="form-grid-2">
-                      <div>
-                        <label for={`ov-stime-${occ.original_starts}`}>{t('Bắt đầu', 'Start')}</label>
-                        <input id={`ov-stime-${occ.original_starts}`} type="time" step="60" value={choice.startTime} oninput={(e) => updateChoiceField(occ.original_starts, 'startTime', e.currentTarget.value)} required />
-                      </div>
-                      <div>
-                        <label for={`ov-etime-${occ.original_starts}`}>{t('Kết thúc', 'End')}</label>
-                        <input id={`ov-etime-${occ.original_starts}`} type="time" step="60" value={choice.endTime} oninput={(e) => updateChoiceField(occ.original_starts, 'endTime', e.currentTarget.value)} required />
-                      </div>
-                    </div>
-                  </div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-
-          <div class="ui-form-actions">
-            <button type="button" disabled={busy || unresolvedCount > 0} onclick={reviewConflictsAndProceed}>
-              {t('Kiểm tra & xem tóm tắt', 'Verify & review summary')}
-            </button>
-            <button type="button" class="secondary" disabled={busy} onclick={closeSeriesModal}>{t('Hủy', 'Cancel')}</button>
-          </div>
-        </div>
-      {:else if seriesStep === 'summary' && previewData}
-        {@const builtExc = buildExceptionsPayload(false)}
-        {@const exList = builtExc.exceptions ?? []}
-        {@const skipCount = exList.filter(e => e.action === 'skip').length}
-        {@const overrideCount = exList.filter(e => e.action === 'override').length}
-        {@const bookedCount = Math.max(0, previewData.total_occurrences - skipCount)}
-        <div class="conflict-summary">
-          <div class="series-meta-grid">
-            <div><span>{t('Chuỗi lịch', 'Recurring series')}</span><strong>{title}</strong></div>
-            <div><span>{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong>{bookedCount}</strong></div>
-            <div><span>{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong>{skipCount}</strong></div>
-            <div><span>{t('Buổi đổi phòng/giờ', 'Rescheduled occurrences')}</span><strong>{overrideCount}</strong></div>
-          </div>
-          <p class="ui-banner ui-banner--info">
-            <Icon name="shield" />
-            <span>
-              <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
-              <span class="mono">{localTimeSeconds(previewData.checked_from, zone)} – {localTimeSeconds(previewData.checked_through, zone)}</span>
-            </span>
-          </p>
-          {#if previewData.unbounded}
-            <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được kiểm tra trước 12 tháng. Các buổi sau mốc trên có thể phát sinh trùng về sau và sẽ được cảnh báo để bạn xử lý riêng.', 'Series without an end date are only checked 12 months ahead. Later occurrences may conflict later and will trigger alerts for individual resolution.')} />
-          {/if}
-          {#if exList.length > 0}
-            <ul class="summary-exc-list">
-              {#each exList as ex (ex.original_starts)}
-                <li>
-                  <span class="mono">{localTimeSeconds(ex.original_starts, zone)}</span>:
-                  {#if ex.action === 'skip'}
-                    <strong>{t('Bỏ qua buổi này', 'Skip this occurrence')}</strong>
-                  {:else}
-                    <strong>{t('Đổi sang', 'Move to')} {rooms.find(r => r.id === ex.room_id)?.name ?? ex.room_id}</strong>
-                    <span class="mono">({localTimeSeconds(ex.starts, zone)} – {localTimeSeconds(ex.ends, zone)})</span>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <div class="ui-form-actions">
-            <button type="button" disabled={busy} onclick={() => confirmCreateSeries(exList, createIdempotencyKey)}>
-              {t('Xác nhận tạo chuỗi', 'Confirm series creation')}
-            </button>
-            <button type="button" class="secondary" disabled={busy} onclick={() => { seriesError = ''; seriesStep = 'conflicts'; }}>
-              {t('Quay lại chỉnh ngoại lệ', 'Back to exceptions')}
-            </button>
-            <button type="button" class="secondary" disabled={busy} onclick={() => { seriesError = ''; seriesStep = 'form'; }}>
-              {t('Quay lại sửa chuỗi', 'Back to edit series')}
-            </button>
-          </div>
-        </div>
-      {/if}
-    </Modal>
-  {/if}
 </section>
+{/if}
 
 <ConfirmDialog bind:this={confirmDialog} {language} />
 
@@ -2212,303 +1483,11 @@
     font-size: 0.86rem;
   }
 
-  .checkbox-card {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.55rem 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    cursor: pointer;
-  }
-
-  .form-grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.6rem;
-  }
-
-  .form-grid-2 > div {
-    display: grid;
-    gap: 0.3rem;
-    min-width: 0;
-  }
-
-  .weekdays-fieldset {
-    margin: 0;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-  }
-
-  .weekdays-fieldset legend {
-    padding-inline: 0.25rem;
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
-  .weekdays-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-
-  .weekday-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.35rem 0.6rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-pill);
-    background: var(--bg-surface);
-    font-size: 0.82rem !important;
-    cursor: pointer;
-    transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
-  }
-
-  .weekday-chip:has(input:checked) {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: #134e31;
-  }
-
-  .field-hint {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--ink-muted);
-  }
-
-  .time-section {
-    display: grid;
-    gap: 0.6rem;
-    margin: 0;
-    padding: 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-  }
-
-  .time-date-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.6rem;
-  }
-
-  .time-date-row.has-end-date {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .time-field {
-    display: grid;
-    gap: 0.3rem;
-    min-width: 0;
-  }
-
-  .time-meta-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .duration-presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .preset-chip {
-    min-height: 2rem !important;
-    padding: 0.25rem 0.65rem !important;
-    border: 1px solid var(--border-strong) !important;
-    border-radius: var(--radius-pill) !important;
-    background: var(--bg-surface) !important;
-    color: var(--ink-secondary) !important;
-    font-size: 0.8rem !important;
-    font-weight: 600 !important;
-  }
-
-  .preset-chip:hover:not(:disabled) {
-    border-color: var(--accent) !important;
-    color: var(--accent) !important;
-    background: var(--bg-surface) !important;
-  }
-
-  .preset-chip.is-active {
-    background: var(--accent-soft) !important;
-    border-color: var(--accent) !important;
-    color: #134e31 !important;
-  }
-
-  .link-toggle {
-    min-height: auto !important;
-    padding: 0.2rem 0.4rem !important;
-    border: 0 !important;
-    border-radius: var(--radius-sm) !important;
-    background: transparent !important;
-    color: var(--accent) !important;
-    font-size: 0.8rem !important;
-    font-weight: 600 !important;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-
-  .link-toggle:hover:not(:disabled) {
-    background: var(--accent-soft) !important;
-  }
-
-  .duration-summary strong {
-    color: var(--ink-primary);
-  }
-
-  .time-error {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem;
-    padding: 0.45rem 0.6rem;
-    border-radius: var(--radius-sm);
-    background: var(--danger-soft);
-    border: 1px solid var(--danger-border);
-    color: #7d201a;
-    font-size: 0.82rem;
-    font-weight: 550;
-  }
-
   .alert-head-pills,
   .alert-pair {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem;
-  }
-
-  .conflict-review,
-  .conflict-summary {
-    display: grid;
-    gap: 0.75rem;
-  }
-
-  .conflict-review:focus {
-    outline: none;
-  }
-
-  .conflict-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .conflict-occ-list,
-  .conflict-items,
-  .summary-exc-list {
-    display: grid;
-    gap: 0.65rem;
-    margin: 0 !important;
-    padding: 0 !important;
-    list-style: none;
-  }
-
-  .conflict-occ-card {
-    display: grid;
-    gap: 0.6rem;
-    padding: 0.85rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-  }
-
-  .conflict-occ-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .conflict-occ-head > div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-  }
-
-  .conflict-item {
-    padding: 0.5rem 0.65rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--warning-border);
-    background: var(--bg-surface);
-    font-size: 0.85rem;
-  }
-
-  .conflict-overlap {
-    font-size: 0.78rem;
-    color: var(--ink-muted);
-    margin-top: 0.15rem;
-  }
-
-  .conflict-choice-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .choice-radio {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.4rem 0.65rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    font-size: 0.85rem;
-    cursor: pointer;
-  }
-
-  .choice-radio:has(input:checked) {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: #134e31;
-    font-weight: 600;
-  }
-
-  .override-fields {
-    display: grid;
-    gap: 0.5rem;
-    padding: 0.7rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-surface);
-  }
-
-  .override-fields > div {
-    display: grid;
-    gap: 0.25rem;
-  }
-
-  .summary-exc-list li {
-    padding: 0.45rem 0.65rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-    font-size: 0.86rem;
-  }
-
-  @media (max-width: 560px) {
-    .form-grid-2,
-    .time-date-row.has-end-date {
-      grid-template-columns: 1fr;
-    }
-    .conflict-choice-group {
-      flex-direction: column;
-    }
   }
 </style>

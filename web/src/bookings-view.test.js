@@ -8,6 +8,7 @@ import {
   formatDateHeading,
   countScheduleStatus,
   nextSeriesOccurrence,
+  formatRecurrenceSummary,
 } from './bookings-view.js';
 
 const now = 1796000000; // fixed epoch seconds
@@ -187,3 +188,17 @@ assert.deepEqual(filterAndPartitionBookings([], { nowSec: now }), { live: [], ca
 const nextOcc = nextSeriesOccurrence(series[0], now);
 assert.equal(nextOcc.original_starts, now - 300); // ends > now so includes ongoing or upcoming
 assert.equal(nextSeriesOccurrence(series[1], now), null);
+
+// Recurrence natural-language summary
+assert.equal(
+  formatRecurrenceSummary({ frequency: 2, interval: 1, weekdays: [3, 1], endMode: 'count', count: 5 }, 'vi'),
+  'Hàng tuần (T2, T4) · 5 buổi'
+);
+assert.equal(
+  formatRecurrenceSummary({ frequency: 1, interval: 2, endMode: 'until', until: '2026-12-31' }, 'en'),
+  'Every 2 days · through 2026-12-31'
+);
+assert.equal(
+  formatRecurrenceSummary({ frequency: 3, interval: 1, monthMode: 'nth', nth: -1, nthWeekday: 5, endMode: 'infinite' }, 'zh-CN'),
+  '每月 (最后一个 周五) · 无结束日期'
+);

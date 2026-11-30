@@ -180,3 +180,72 @@ export function nextSeriesOccurrence(s, nowSec) {
   }
   return best;
 }
+
+const WEEKDAY_SHORT = {
+  vi: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  'zh-CN': ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+};
+
+export function formatRecurrenceSummary(
+  {
+    frequency = 1,
+    interval = 1,
+    weekdays = [],
+    monthMode = 'day',
+    monthDay = 1,
+    nth = 1,
+    nthWeekday = 1,
+    endMode = 'count',
+    count = 1,
+    until = '',
+  },
+  language = 'vi'
+) {
+  const lang = language === 'en' ? 'en' : language === 'zh-CN' ? 'zh-CN' : 'vi';
+  const freq = Number(frequency);
+  const iv = Math.max(1, Number(interval) || 1);
+  const days = WEEKDAY_SHORT[lang];
+
+  let base = '';
+  if (freq === 1) {
+    base = iv === 1
+      ? (lang === 'en' ? 'Daily' : lang === 'zh-CN' ? '每天' : 'Hàng ngày')
+      : (lang === 'en' ? `Every ${iv} days` : lang === 'zh-CN' ? `每 ${iv} 天` : `Mỗi ${iv} ngày`);
+  } else if (freq === 2) {
+    const sorted = [...new Set((weekdays ?? []).map(Number).filter(n => n >= 0 && n <= 6))].sort((a, b) => a - b);
+    const dayText = sorted.length ? sorted.map(d => days[d]).join(', ') : (lang === 'en' ? 'no weekday selected' : lang === 'zh-CN' ? '未选星期' : 'chưa chọn thứ');
+    const prefix = iv === 1
+      ? (lang === 'en' ? 'Weekly' : lang === 'zh-CN' ? '每周' : 'Hàng tuần')
+      : (lang === 'en' ? `Every ${iv} weeks` : lang === 'zh-CN' ? `每 ${iv} 周` : `Mỗi ${iv} tuần`);
+    base = `${prefix} (${dayText})`;
+  } else {
+    const prefix = iv === 1
+      ? (lang === 'en' ? 'Monthly' : lang === 'zh-CN' ? '每月' : 'Hàng tháng')
+      : (lang === 'en' ? `Every ${iv} months` : lang === 'zh-CN' ? `每 ${iv} 月` : `Mỗi ${iv} tháng`);
+    if (monthMode === 'nth') {
+      const nthLabel = Number(nth) === -1
+        ? (lang === 'en' ? 'last' : lang === 'zh-CN' ? '最后一个' : 'cuối')
+        : (lang === 'en' ? `#${nth}` : lang === 'zh-CN' ? `第 ${nth} 个` : `thứ tự ${nth}`);
+      const wd = days[Number(nthWeekday)] ?? days[1];
+      base = `${prefix} (${nthLabel} ${wd})`;
+    } else {
+      const d = Math.max(1, Math.min(31, Number(monthDay) || 1));
+      base = lang === 'en' ? `${prefix} (day ${d})` : lang === 'zh-CN' ? `${prefix}（${d} 日）` : `${prefix} (ngày ${d})`;
+    }
+  }
+
+  let tail = '';
+  if (endMode === 'count') {
+    const c = Math.max(1, Number(count) || 1);
+    tail = lang === 'en' ? `${c} occurrences` : lang === 'zh-CN' ? `共 ${c} 场` : `${c} buổi`;
+  } else if (endMode === 'until') {
+    tail = until
+      ? (lang === 'en' ? `through ${until}` : lang === 'zh-CN' ? `至 ${until}` : `đến ${until}`)
+      : (lang === 'en' ? 'until date' : lang === 'zh-CN' ? '按结束日期' : 'chọn ngày cuối');
+  } else {
+    tail = lang === 'en' ? 'no end date' : lang === 'zh-CN' ? '无结束日期' : 'không giới hạn';
+  }
+
+  return `${base} · ${tail}`;
+}
