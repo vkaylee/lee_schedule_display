@@ -20,6 +20,7 @@ import (
 var errSeriesConflict = errors.New("series conflict")
 var errSeriesInvalid = errors.New("invalid series")
 var errSeriesUnauthorized = errors.New("unauthorized")
+var errSeriesForbidden = errors.New("forbidden")
 
 type seriesExceptionInput struct {
 	OriginalStarts int64  `json:"original_starts"`
@@ -97,10 +98,14 @@ func storeSeriesWithOptions(db *sql.DB, token, csrf string, b booking, rule recu
 		return seriesPreviewResult{}, false, err
 	}
 	var actor int64
-	if err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor); errors.Is(err, sql.ErrNoRows) {
+	var allowed bool
+	if err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed); errors.Is(err, sql.ErrNoRows) {
 		return seriesPreviewResult{}, false, errSeriesUnauthorized
 	} else if err != nil {
 		return seriesPreviewResult{}, false, err
+	}
+	if !allowed {
+		return seriesPreviewResult{}, false, errSeriesForbidden
 	}
 	if opts.IdempotencyKey != "" {
 		var storedHash []byte
@@ -268,10 +273,14 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 		if !ok {
 			return
 		}
-		var canReadPrivate bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canReadPrivate)
+		var canRead, canReadPrivate bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
 		if err != nil {
 			http.Error(w, "internal error", 500)
+			return
+		}
+		if !canRead {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.title IS NULL,o.organizer IS NULL FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
@@ -384,6 +393,8 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 				http.Error(w, "conflict", 409)
 			case errors.Is(err, errSeriesUnauthorized):
 				http.Error(w, "unauthorized", 401)
+			case errors.Is(err, errSeriesForbidden):
+				http.Error(w, "forbidden", 403)
 			case errors.Is(err, errSeriesInvalid):
 				http.Error(w, "invalid request", 400)
 			default:
@@ -429,6 +440,8 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			w.WriteHeader(201)
 		case errors.Is(err, errSeriesUnauthorized):
 			http.Error(w, "unauthorized", 401)
+		case errors.Is(err, errSeriesForbidden):
+			http.Error(w, "forbidden", 403)
 		case errors.Is(err, errSeriesConflict):
 			if hasPreview {
 				w.Header().Set("Cache-Control", "no-store")

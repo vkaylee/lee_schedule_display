@@ -40,7 +40,7 @@ func loadPublicRoom(tx *sql.Tx, roomID, now int64) publicRoom {
 	if err := tx.QueryRow("SELECT name,active,show_title,show_organizer FROM rooms WHERE id=?", roomID).Scan(&result.Room, &active, &showTitle, &showOrganizer); err != nil || !active {
 		return unavailable
 	}
-	rows, err := tx.Query("SELECT starts,ends,title,organizer,private FROM (SELECT starts,ends,title,organizer,private FROM bookings WHERE room_id=? AND canceled=0 AND ends>? UNION ALL SELECT o.starts,o.ends,COALESCE(o.title,s.title) AS title,COALESCE(o.organizer,s.organizer) AS organizer,COALESCE(o.private,s.private) AS private FROM series_occurrences o JOIN booking_series s ON s.id=o.series_id WHERE s.canceled=0 AND COALESCE(o.room_id,s.room_id)=? AND o.canceled=0 AND o.ends>?) ORDER BY starts,ends LIMIT 101", roomID, now, roomID, now)
+	rows, err := tx.Query("SELECT starts,ends,title,organizer,private FROM (SELECT starts,ends,title,organizer,private FROM bookings WHERE room_id=? AND canceled=0 AND ends>? UNION ALL SELECT o.starts,o.ends,CASE WHEN s.private=1 AND o.title IS NULL THEN '' ELSE COALESCE(o.title,s.title) END AS title,CASE WHEN s.private=1 AND o.organizer IS NULL THEN '' ELSE COALESCE(o.organizer,s.organizer) END AS organizer,COALESCE(o.private,s.private) AS private FROM series_occurrences o JOIN booking_series s ON s.id=o.series_id WHERE s.canceled=0 AND COALESCE(o.room_id,s.room_id)=? AND o.canceled=0 AND o.ends>?) ORDER BY starts,ends LIMIT 101", roomID, now, roomID, now)
 	if err != nil {
 		return unavailable
 	}

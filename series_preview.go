@@ -346,7 +346,7 @@ func buildPreviewResultTx(tx *sql.Tx, b booking, w seriesWindow, resolved []reso
 				item.Conflicts = append(item.Conflicts, c)
 			}
 		}
-		rows, queryErr := tx.Query(`SELECT 'booking',b.id,b.room_id,b.starts,b.ends,b.title,b.organizer,b.private FROM bookings b WHERE b.room_id=? AND b.canceled=0 AND b.starts<? AND b.ends>? UNION ALL SELECT 'series',s.id,COALESCE(o.room_id,s.room_id),o.starts,o.ends,COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private) FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id WHERE s.canceled=0 AND o.canceled=0 AND COALESCE(o.room_id,s.room_id)=? AND o.starts<? AND o.ends>? ORDER BY 4 LIMIT ?`, r.roomID, r.ends, r.starts, r.roomID, r.ends, r.starts, seriesPreviewLimit+1)
+		rows, queryErr := tx.Query(`SELECT 'booking',b.id,b.room_id,b.starts,b.ends,b.title,b.organizer,b.private FROM bookings b WHERE b.room_id=? AND b.canceled=0 AND b.starts<? AND b.ends>? UNION ALL SELECT 'series',s.id,COALESCE(o.room_id,s.room_id),o.starts,o.ends,CASE WHEN s.private=1 AND o.title IS NULL THEN '' ELSE COALESCE(o.title,s.title) END,CASE WHEN s.private=1 AND o.organizer IS NULL THEN '' ELSE COALESCE(o.organizer,s.organizer) END,COALESCE(o.private,s.private) FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id WHERE s.canceled=0 AND o.canceled=0 AND COALESCE(o.room_id,s.room_id)=? AND o.starts<? AND o.ends>? ORDER BY 4 LIMIT ?`, r.roomID, r.ends, r.starts, r.roomID, r.ends, r.starts, seriesPreviewLimit+1)
 		if queryErr != nil {
 			return seriesPreviewResult{}, queryErr
 		}
@@ -431,11 +431,21 @@ func previewSeriesWithExceptions(db *sql.DB, token, csrf string, b booking, rule
 
 func registerSeriesPreview(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
 	mux.HandleFunc("POST /api/series/preview", post(func(w http.ResponseWriter, r *http.Request) {
-		token, _, csrf, ok := session(w, r)
+		token, username, csrf, ok := session(w, r)
 		if !ok {
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var allowed bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}

@@ -195,9 +195,26 @@ func conflictWorker(ctx context.Context, db *sql.DB, clock func() time.Time, tic
 }
 
 func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+	readSession := func(w http.ResponseWriter, r *http.Request) bool {
+		_, username, _, ok := session(w, r)
+		if !ok {
+			return false
+		}
+		var allowed bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('alerts.read','alerts.acknowledge')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return false
+		}
+		if !allowed {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return false
+		}
+		return true
+	}
 	mux.HandleFunc("GET /api/alerts/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if _, _, _, ok := session(w, r); !ok {
+		if !readSession(w, r) {
 			return
 		}
 		var last, from, through sql.NullInt64
@@ -269,13 +286,13 @@ func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 	})
 	mux.HandleFunc("GET /api/alerts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if _, _, _, ok := session(w, r); !ok {
+		if !readSession(w, r) {
 			return
 		}
 		rows, err := db.Query(`SELECT ca.id,ca.series_a,ca.original_a,ca.series_b,ca.original_b,ca.acknowledged,
 			COALESCE(oa.room_id,sa.room_id),r.name,
-			oa.starts,oa.ends,COALESCE(oa.title,sa.title),COALESCE(oa.organizer,sa.organizer),COALESCE(oa.private,sa.private),oa.version,
-			ob.starts,ob.ends,COALESCE(ob.title,sb.title),COALESCE(ob.organizer,sb.organizer),COALESCE(ob.private,sb.private),ob.version
+			oa.starts,oa.ends,CASE WHEN sa.private=1 AND oa.title IS NULL THEN '' ELSE COALESCE(oa.title,sa.title) END,CASE WHEN sa.private=1 AND oa.organizer IS NULL THEN '' ELSE COALESCE(oa.organizer,sa.organizer) END,COALESCE(oa.private,sa.private),oa.version,
+			ob.starts,ob.ends,CASE WHEN sb.private=1 AND ob.title IS NULL THEN '' ELSE COALESCE(ob.title,sb.title) END,CASE WHEN sb.private=1 AND ob.organizer IS NULL THEN '' ELSE COALESCE(ob.organizer,sb.organizer) END,COALESCE(ob.private,sb.private),ob.version
 			FROM conflict_alerts ca
 			JOIN booking_series sa ON sa.id=ca.series_a
 			JOIN series_occurrences oa ON oa.series_id=ca.series_a AND oa.original_starts=ca.original_a
@@ -363,13 +380,18 @@ func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 			return
 		}
 		var actor int64
-		err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor)
+		var allowed bool
+		err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='alerts.acknowledge') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
 		if err != nil {
 			http.Error(w, "internal error", 500)
+			return
+		}
+		if !allowed {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		result, err := tx.Exec("UPDATE conflict_alerts SET acknowledged=1 WHERE id=? AND active=1", id)

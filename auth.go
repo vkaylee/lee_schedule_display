@@ -751,13 +751,13 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				return "", "", "", false
 			}
 		}
-		// ponytail: Only device mutations are delegated until all routes have explicit policies.
-		deviceMutation := false
+		// ponytail: Only explicitly delegated mutations bypass the legacy gate until all routes have policies.
+		delegatedMutation := false
 		switch r.Pattern {
-		case "POST /api/devices", "POST /api/devices/{id}/clone", "PUT /api/devices/{id}/name", "POST /api/devices/{id}/revoke", "POST /api/devices/{id}/reactivate", "PUT /api/devices/{id}/language":
-			deviceMutation = true
+		case "POST /api/devices", "POST /api/devices/{id}/clone", "PUT /api/devices/{id}/name", "POST /api/devices/{id}/revoke", "POST /api/devices/{id}/reactivate", "PUT /api/devices/{id}/language", "POST /api/devices/{id}/display", "POST /api/alerts/{id}/acknowledge", "POST /api/rooms", "POST /api/rooms/{id}", "POST /api/bookings", "POST /api/bookings/{id}", "POST /api/bookings/{id}/cancel", "POST /api/series", "POST /api/series/{id}", "POST /api/series/{id}/cancel", "POST /api/series/{id}/occurrences/{original}", "POST /api/series/{id}/occurrences/{original}/cancel":
+			delegatedMutation = true
 		}
-		if !isAdmin && !deviceMutation && (r.Method != http.MethodGet || r.URL.Path == "/api/users") && r.URL.Path != "/api/logout" && r.URL.Path != "/api/session/language" && r.URL.Path != "/api/series/preview" {
+		if !isAdmin && !delegatedMutation && (r.Method != http.MethodGet || r.URL.Path == "/api/users") && r.URL.Path != "/api/logout" && r.URL.Path != "/api/session/language" && r.URL.Path != "/api/series/preview" {
 			http.Error(w, "forbidden", 403)
 			return "", "", "", false
 		}

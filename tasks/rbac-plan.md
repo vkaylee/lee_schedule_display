@@ -80,7 +80,7 @@ Các nhóm route đã đối chiếu registration tại `auth.go`, `users.go`, `
 ## Kết quả rà soát response hiện tại
 
 - `bookings.go` trả nguyên `title`/`organizer`; `series.go` trả cả trường cha và occurrence sau kế thừa/ghi đè. Phải lọc riêng từng đối tượng theo `private` hiệu lực.
-- `series_preview.go` hiện ẩn tên và ID xung đột riêng tư; builder còn được dùng trong response 409 khi tạo series. Cần test cả hai route, occurrence ghi đè và tự xung đột.
+- `series_preview.go` ẩn tên và ID xung đột riêng tư; builder còn được dùng trong response 409 khi tạo series. Đã sửa rò trường kế thừa từ chuỗi riêng tư trong preview, cảnh báo và màn hình công khai; cần test thêm response 409 và tự xung đột.
 - `alerts.go` hiện ẩn title/organizer riêng tư, vẫn trả ID, thời gian, version và cờ private; giữ hợp đồng này.
 - `devices.go` hiện trả `public_id` trong list và response clone; clone sao chép cấu hình. `GET /api/devices/{id}/display` trả cấu hình thay vì `public_id`, nhưng cấu hình chứa tham chiếu phòng và dữ liệu tùy chỉnh; cần kiểm tra dữ liệu do người dùng nhập trước khi chốt projection.
 - `display_rooms.go` chỉ trả title/organizer lịch không riêng tư khi phòng bật cờ tương ứng. Các lỗi đã khảo sát dùng thông điệp cố định; chưa chứng minh toàn bộ đường gián tiếp không rò dữ liệu.
@@ -103,7 +103,7 @@ Các nhóm route đã đối chiếu registration tại `auth.go`, `users.go`, `
 
 ### 3. Backend
 
-- [ ] Thay điều kiện theo HTTP method trong `auth.go` bằng kiểm tra quyền tường minh cho từng hành động; bảo đảm mọi handler được bảo vệ và không chỉ dựa vào UI. Các thao tác quản lý thiết bị kiểm tra `devices.manage` trong transaction; danh sách và cấu hình thiết bị kiểm tra `devices.read` (bao gồm quyền dẫn xuất). Các nhóm route khác chưa chuyển.
+- [ ] Thay điều kiện theo HTTP method trong `auth.go` bằng kiểm tra quyền tường minh cho từng hành động; bảo đảm mọi handler được bảo vệ và không chỉ dựa vào UI. Các thao tác quản lý thiết bị kiểm tra `devices.manage`, ghi cấu hình màn hình kiểm tra `displays.manage` trong transaction; danh sách và cấu hình thiết bị kiểm tra `devices.read` (bao gồm quyền dẫn xuất); hai route đọc cảnh báo kiểm tra `alerts.read` hoặc `alerts.acknowledge`; xác nhận cảnh báo kiểm tra `alerts.acknowledge` trong transaction. Route phòng kiểm tra `rooms.read` hoặc `rooms.manage`, với quyền ghi được kiểm tra lại trong transaction. Hai route đọc lịch và preview kiểm tra `bookings.read` hoặc quyền dẫn xuất; tạo, sửa và hủy lịch đơn, chuỗi lịch lặp và occurrence kiểm tra `bookings.manage` trong transaction; cần hoàn tất test các scope và review bảo mật độc lập.
 - [ ] Đọc quyền hiệu lực từ DB khi xử lý request; không tin quyền cũ trong token. Thay đổi hoặc thu hồi quyền có hiệu lực từ request tiếp theo; thất bại kiểm tra quyền phải đóng mặc định.
 - [ ] Áp dụng redaction nhất quán cho lịch riêng tư và `public_id` ở mọi đường dữ liệu; giữ xác thực, Origin/CSRF và hợp đồng màn hình công khai. Đã thêm redaction cho list booking/series và device, gồm trường riêng tư kế thừa; review độc lập list booking/series không phát hiện lỗi high/medium. Còn kiểm tra preview, config và các đường khác.
 - [ ] Cung cấp API admin quản lý vai trò, gán vai trò và xem audit RBAC; kiểm tra đầu vào, giao dịch, quyền admin cuối cùng và lỗi đồng thời.

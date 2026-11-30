@@ -120,6 +120,8 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *sql.DB, post func(http.
 			http.Error(w, "not found", 404)
 		case errors.Is(err, errSeriesUnauthorized):
 			http.Error(w, "unauthorized", 401)
+		case errors.Is(err, errSeriesForbidden):
+			http.Error(w, "forbidden", 403)
 		case errors.Is(err, errSeriesConflict):
 			http.Error(w, "conflict", 409)
 		case errors.Is(err, errSeriesInvalid):
@@ -181,6 +183,8 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *sql.DB, post func(http.
 			http.Error(w, "not found", 404)
 		case errors.Is(err, errSeriesUnauthorized):
 			http.Error(w, "unauthorized", 401)
+		case errors.Is(err, errSeriesForbidden):
+			http.Error(w, "forbidden", 403)
 		case errors.Is(err, errSeriesException):
 			http.Error(w, "exception_conflict: existing occurrence exceptions would lose their original start", 409)
 		case errors.Is(err, errSeriesConflict):
@@ -203,10 +207,14 @@ func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in ser
 		return err
 	}
 	var actor int64
-	if err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor); errors.Is(err, sql.ErrNoRows) {
+	var allowed bool
+	if err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed); errors.Is(err, sql.ErrNoRows) {
 		return errSeriesUnauthorized
 	} else if err != nil {
 		return err
+	}
+	if !allowed {
+		return errSeriesForbidden
 	}
 	var rawRule string
 	var sVersion int64
@@ -355,10 +363,14 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 		return err
 	}
 	var actor int64
-	if err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor); errors.Is(err, sql.ErrNoRows) {
+	var allowed bool
+	if err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed); errors.Is(err, sql.ErrNoRows) {
 		return errSeriesUnauthorized
 	} else if err != nil {
 		return err
+	}
+	if !allowed {
+		return errSeriesForbidden
 	}
 	var active bool
 	if err = tx.QueryRow("SELECT active FROM rooms WHERE id=?", in.RoomID).Scan(&active); errors.Is(err, sql.ErrNoRows) || err == nil && !active {
