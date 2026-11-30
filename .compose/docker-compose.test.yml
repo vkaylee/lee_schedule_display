@@ -7,15 +7,20 @@ services:
       dockerfile: .compose/Dockerfile
     working_dir: /workspace
     command: ["sleep", "infinity"]
+    environment:
+      BUN_INSTALL_CACHE_DIR: /root/.bun/install/cache
     volumes:
       - ..:/workspace
       - go_modules:/go/pkg/mod
       - go_build:/root/.cache/go-build
+      - bun_cache:/root/.bun/install/cache
     tmpfs:
       - /workspace/web/node_modules:exec
       - /workspace/web/dist
 
 volumes:
+  bun_cache:
+    name: lee-schedule-display-test-bun-cache
   go_modules:
     external: true
     name: lee-schedule-display-test-go-modules

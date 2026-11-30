@@ -66,7 +66,7 @@ Air build lại Svelte, sau đó build và khởi động lại Go khi mã ngu�
 leedevkit test all --json
 ```
 
-Test chạy trên stack riêng, build frontend trong volume test trước mỗi gate. Lần đầu cần mạng để tải image và dependencies. Kiểm thử hoặc build trực tiếp:
+Test chạy trên stack riêng, build frontend trước mỗi gate. Lần đầu cần mạng để tải image và dependencies. Bun package cache nằm trong volume test `lee-schedule-display-test-bun-cache`, giữ lại giữa các lần chạy; `node_modules` và `dist` vẫn tách riêng. Chỉ dùng volume cache với các run LeeDevKit tin cậy cùng máy, cùng thư mục khóa tạm và provider hỗ trợ `config`; run trùng cache bị từ chối. Không chia sẻ volume giữa CI runner hoặc Docker client không cùng hệ thống khóa, hoặc giữa các mức độ tin cậy khác nhau. Cache có thể bị hỏng hoặc bị sửa; Bun không bảo đảm phát hiện mọi sửa đổi. Nếu nghi ngờ cache không còn tin cậy, ngừng mọi run và quản trị viên phải kiểm tra, thay cache theo quy trình riêng; không dùng dữ liệu dev. Kiểm thử hoặc build trực tiếp:
 
 ```sh
 bun run --cwd web build
