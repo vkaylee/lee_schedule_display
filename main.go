@@ -53,6 +53,8 @@ func handlerWithTimezone(db *sql.DB, origin string, trustedProxy netip.Addr, tim
 		mux.Handle("/api/session/language", auth)
 		mux.Handle("/api/users", auth)
 		mux.Handle("/api/users/*", auth)
+		mux.Handle("/api/admin/ldap", auth)
+		mux.Handle("/api/admin/ldap/test", auth)
 		mux.Handle("/api/rooms", auth)
 		mux.Handle("/api/rooms/*", auth)
 		mux.Handle("/api/bookings", auth)
@@ -158,6 +160,9 @@ func main() {
 		log.Fatal("APP_ORIGIN must be HTTPS or HTTP on localhost; private-network HTTP requires ENV_DEV=true")
 	}
 	if err := resetDevAccount(db, dev, os.Getenv("DEV_USERNAME"), os.Getenv("DEV_PASSWORD")); err != nil {
+		log.Fatal(err)
+	}
+	if err := loadLDAPSettings(db); err != nil {
 		log.Fatal(err)
 	}
 	var trustedProxy netip.Addr

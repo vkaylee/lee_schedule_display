@@ -44,17 +44,42 @@ func TestUserManagement(t *testing.T) {
 	if w := request("GET", "/api/users", "", nil, ""); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
+	if w := request("GET", "/api/admin/ldap", "", nil, ""); w.Code != 401 {
+		t.Fatalf("unauthenticated LDAP settings status = %d", w.Code)
+	}
 	login := request("POST", "/api/login", `{"username":"admin","password":"long-password-123"}`, nil, "")
 	if login.Code != 200 {
 		t.Fatal(login.Code, login.Body.String())
 	}
 	var session struct {
 		CSRF string `json:"csrf_token"`
+		Admin bool `json:"is_admin"`
 	}
 	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil {
 		t.Fatal(err)
 	}
+	if !session.Admin {
+		t.Fatal("bootstrap account is not admin")
+	}
 	cookie := login.Result().Cookies()[0]
+	if w := request("GET", "/api/admin/ldap", "", cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), "bind_password") {
+		t.Fatalf("LDAP settings response status=%d body=%q", w.Code, w.Body.String())
+	}
+	if w := request("PUT", "/api/admin/ldap", `{"url":"ldap://directory.example:389","bind_dn":"cn=service","bind_password":"secret","base_dn":"dc=example"}`, cookie, session.CSRF); w.Code != 204 {
+		t.Fatalf("LDAP settings status=%d", w.Code)
+	}
+	if w := request("POST", "/api/admin/ldap/test", `{"url":"ldap://directory.invalid:389","bind_dn":"cn=service","bind_password":"secret","base_dn":"dc=example"}`, cookie, session.CSRF); w.Code != 502 || !strings.Contains(w.Body.String(), "dns_failed") {
+		t.Fatalf("DNS test status=%d body=%q", w.Code, w.Body.String())
+	}
+	if w := request("PUT", "/api/admin/ldap", `{"url":"ldaps://directory.example:636","bind_dn":"cn=service","bind_password":"service-secret","base_dn":"dc=example"}`, cookie, session.CSRF); w.Code != 204 {
+		t.Fatalf("save LDAP settings status=%d body=%q", w.Code, w.Body.String())
+	}
+	if w := request("GET", "/api/admin/ldap", "", cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), "service-secret") || !strings.Contains(w.Body.String(), `"configured":true`) {
+		t.Fatalf("LDAP settings leaked or missing status=%d body=%q", w.Code, w.Body.String())
+	}
+	if err := loadLDAPSettings(db); err != nil || currentLDAPSettings().bindPassword != "service-secret" {
+		t.Fatalf("LDAP settings reload failed: %v", err)
+	}
 	crossOrigin := httptest.NewRequest("PUT", "https://example.test/api/session/language", strings.NewReader(`{"language":"en"}`))
 	crossOrigin.Header.Set("Origin", "https://evil.test")
 	crossOrigin.Header.Set("X-CSRF-Token", session.CSRF)

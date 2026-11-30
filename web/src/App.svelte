@@ -27,6 +27,12 @@
   let users = [];
   let usersLoading = false;
   let usersError = '';
+  let ldap = { url: '', bind_dn: '', base_dn: '', bind_password: '' };
+  let ldapConfigured = false;
+  let ldapLoading = false;
+  let ldapError = '';
+  let ldapNotice = '';
+  let ldapModalOpen = false;
   let notice = '';
   let createUserModalOpen = false;
   let createUserError = '';
@@ -78,6 +84,79 @@
     window.addEventListener('hashchange', syncView);
     return () => window.removeEventListener('hashchange', syncView);
   });
+
+  function openLDAPModal() {
+    ldapNotice = '';
+    ldapModalOpen = true;
+    loadLDAP();
+  }
+
+  function closeLDAPModal() {
+    if (busy) return;
+    ldapModalOpen = false;
+    ldap.bind_password = '';
+  }
+
+  async function loadLDAP() {
+    ldapLoading = true;
+    ldapError = '';
+    try {
+      const response = await fetch('/api/admin/ldap', { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      ldap = { url: result.url, bind_dn: result.bind_dn, base_dn: result.base_dn, bind_password: '' };
+      ldapConfigured = result.configured;
+    } catch {
+      ldapError = ['Không thể tải cấu hình LDAP.', 'Could not load LDAP settings.'];
+    } finally {
+      ldapLoading = false;
+    }
+  }
+
+  async function testLDAP() {
+    busy = true;
+    ldapError = '';
+    ldapNotice = '';
+    try {
+      const response = await fetch('/api/admin/ldap/test', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token }, body: JSON.stringify(ldap) });
+      if (!response.ok) {
+        const code = (await response.text()).trim();
+        const messages = {
+          dns_failed: ['Không phân giải được tên máy chủ LDAP. Kiểm tra DNS.', 'LDAP hostname could not be resolved. Check DNS.'],
+          connection_failed: ['Không kết nối được máy chủ LDAP. Kiểm tra mạng và cổng.', 'Could not connect to LDAP. Check network and port.'],
+          tls_failed: ['Kết nối TLS thất bại. Kiểm tra chứng chỉ và tên máy chủ.', 'TLS failed. Check the certificate and hostname.'],
+          bind_failed: ['Xác thực tài khoản dịch vụ thất bại. Kiểm tra Bind DN và mật khẩu.', 'Service bind failed. Check Bind DN and password.'],
+          search_failed: ['Không tìm kiếm được Base DN. Kiểm tra Base DN và quyền tài khoản.', 'Base DN search failed. Check the Base DN and service account permissions.'],
+          invalid_settings: ['Cấu hình LDAP không hợp lệ hoặc thiếu thông tin.', 'LDAP settings are invalid or incomplete.'],
+        };
+        ldapError = messages[code] || ['Không thể kiểm tra kết nối LDAP.', 'Could not test LDAP connection.'];
+      } else ldapNotice = ['Kết nối LDAP thành công.', 'LDAP connection successful.'];
+    } catch {
+      ldapError = ['Không thể liên hệ máy chủ ứng dụng.', 'Could not reach the application server.'];
+    } finally { busy = false; }
+  }
+
+  async function saveLDAP(event) {
+    event.preventDefault();
+    busy = true;
+    ldapError = '';
+    ldapNotice = '';
+    try {
+      const response = await fetch('/api/admin/ldap', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
+        body: JSON.stringify(ldap),
+      });
+      if (!response.ok) throw new Error();
+      ldap.bind_password = '';
+      ldapConfigured = Boolean(ldap.url);
+      ldapNotice = ['Đã lưu cấu hình LDAP.', 'LDAP settings saved.'];
+    } catch {
+      ldapError = ['Không thể lưu cấu hình LDAP. Kiểm tra URL LDAPS và các trường bắt buộc.', 'Could not save LDAP settings. Check the LDAPS URL and required fields.'];
+    } finally {
+      busy = false;
+    }
+  }
 
   async function loadUsers() {
     const currentSession = session;
@@ -166,6 +245,13 @@
     if (await updateUser('/api/users', { username: newUsername.trim(), password: newPassword }, (msg) => createUserError = msg)) {
       clearCreateUser();
       notice = ['Đã tạo tài khoản.', 'Account created.'];
+      await loadUsers();
+    }
+  }
+
+  async function toggleLDAPAdmin(user) {
+    if (await updateUser(`/api/users/${encodeURIComponent(user.id)}/admin`, { is_admin: !user.is_admin })) {
+      notice = [user.is_admin ? 'Đã thu hồi quyền quản trị.' : 'Đã cấp quyền quản trị.', user.is_admin ? 'Administrator access revoked.' : 'Administrator access granted.'];
       await loadUsers();
     }
   }
@@ -471,6 +557,26 @@
       <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} onComposerChange={(open) => bookingComposerOpen = open} /></div>
       <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} /></div>
 
+      {#if session.is_admin}
+        <Modal open={ldapModalOpen} title={t('Cấu hình LDAP', 'LDAP settings')} {busy} closeLabel={t('Đóng', 'Close')} onclose={closeLDAPModal}>
+          <p>{t('Cấu hình đăng nhập Active Directory qua LDAP hoặc LDAPS.', 'Configure Active Directory sign-in over LDAP or LDAPS.')}</p>
+          {#if ldapError}<Banner kind="error" text={t(...ldapError)} />{/if}
+          {#if ldapNotice}<Banner kind="success" text={t(...ldapNotice)} />{/if}
+          {#if ldapLoading}<p role="status">{t('Đang tải cấu hình LDAP…', 'Loading LDAP settings…')}</p>{:else}
+            <form class="ui-form" onsubmit={saveLDAP}>
+              <label>{t('URL LDAPS', 'LDAPS URL')}<input type="url" bind:value={ldap.url} placeholder="ldaps://directory.example:636" required /></label>
+              <label>{t('Bind DN', 'Bind DN')}<input bind:value={ldap.bind_dn} required /></label>
+              <label>{t('Base DN', 'Base DN')}<input bind:value={ldap.base_dn} required /></label>
+              <label>{t('Mật khẩu tài khoản dịch vụ', 'Directory service password')}<input type="password" bind:value={ldap.bind_password} autocomplete="new-password" placeholder={ldapConfigured ? t('Để trống để giữ mật khẩu hiện tại', 'Leave blank to keep current password') : ''} required={!ldapConfigured} /></label>
+              <p>{ldapConfigured ? t('Đã cấu hình. Mật khẩu không được hiển thị.', 'Configured. Password is never displayed.') : t('Chưa cấu hình LDAP.', 'LDAP is not configured.')}</p>
+              {#if ldap.url.toLowerCase().startsWith('ldap://')}<p role="alert">{t('Cảnh báo: LDAP không mã hóa. Mật khẩu dịch vụ và người dùng có thể bị lộ trên mạng.', 'Warning: LDAP is unencrypted. Service and user passwords may be exposed on the network.')}</p>{/if}
+              <button type="button" disabled={busy} onclick={testLDAP}>{t('Kiểm tra kết nối', 'Test connection')}</button>
+              <button type="submit" disabled={busy}>{t('Lưu cấu hình', 'Save settings')}</button>
+            </form>
+          {/if}
+        </Modal>
+      {/if}
+
       <section hidden={activeView !== 'users'} aria-labelledby="users-heading">
         <div class="section-head">
           <div>
@@ -479,6 +585,7 @@
             <p>{t('Quản lý quyền truy cập và mật khẩu đăng nhập.', 'Manage access and login passwords.')}</p>
           </div>
           <div class="section-actions">
+            {#if session.is_admin}<button class="secondary" type="button" disabled={busy} onclick={openLDAPModal}>{t('Cấu hình LDAP', 'LDAP settings')}</button>{/if}
             <button type="button" disabled={busy} onclick={openCreateUser}>
               <Icon name="plus" />
               <span>{t('Tạo tài khoản', 'Create account')}</span>
@@ -518,7 +625,11 @@
                       </span>
                     </div>
                   </div>
-                  {#if user.active}
+                  {#if user.ldap}
+                    <span class="ui-pill ui-pill--neutral">LDAP</span>
+                    <button class="secondary" type="button" disabled={busy} onclick={() => toggleLDAPAdmin(user)}>{user.is_admin ? t('Thu hồi quyền quản trị', 'Revoke admin') : t('Cấp quyền quản trị', 'Grant admin')}</button>
+                  {/if}
+                  {#if user.active && !user.ldap}
                     <div class="actions">
                       <button class="secondary" type="button" disabled={busy} aria-label={`${t('Đặt lại mật khẩu cho', 'Reset password for')} ${user.username}`} onclick={() => openResetPassword(user)}>{t('Đặt lại mật khẩu', 'Reset password')}</button>
                       <button class="danger" type="button" disabled={busy} aria-label={`${t('Vô hiệu hóa', 'Disable')} ${user.username}`} onclick={() => disableUser(user)}>{t('Vô hiệu hóa', 'Disable')}</button>

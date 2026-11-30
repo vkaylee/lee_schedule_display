@@ -54,7 +54,7 @@ PRAGMA user_version=19`); err != nil {
 	if _, err := db.Exec(`UPDATE devices SET language='zh-CN' WHERE id=10`); err != nil {
 		t.Fatalf("zh-CN rejected for device: %v", err)
 	}
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 21 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 23 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	var violations int
@@ -95,7 +95,7 @@ PRAGMA user_version=20`); err != nil {
 		t.Fatal(err)
 	}
 	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 21 {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 23 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	var skipped int
@@ -212,7 +212,7 @@ func TestFreshSchemaAndRejectExistingDatabases(t *testing.T) {
 	if err = db.QueryRow(`SELECT count(*) FROM devices`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("device count %d: %v", count, err)
 	}
-	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 21 {
+	if err = db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 23 {
 		t.Fatalf("version %d: %v", version, err)
 	}
 	if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('devices') WHERE name IN ('room_id','token_hash','last_seen')`).Scan(&legacy); err != nil || legacy != 0 {
