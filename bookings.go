@@ -46,6 +46,10 @@ type bookingItem struct {
 	booking
 	CreatedByUsername    string `json:"created_by_username"`
 	CreatedByDisplayName string `json:"created_by_display_name"`
+	LastAction           string `json:"last_action,omitempty"`
+	LastActionAt         int64  `json:"last_action_at,omitempty"`
+	LastActorUsername    string `json:"last_actor_username,omitempty"`
+	LastActorDisplayName string `json:"last_actor_display_name,omitempty"`
 }
 
 type auditFieldChange struct {
@@ -254,7 +258,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query(`SELECT b.id,b.room_id,b.title,b.organizer,b.private,b.starts,b.ends,b.canceled,b.version,COALESCE(u.username,''),COALESCE(u.display_name,'') FROM bookings b LEFT JOIN booking_audit a ON a.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action='create' ORDER BY id LIMIT 1) LEFT JOIN users u ON u.id=a.actor_id ORDER BY b.starts,b.id`)
+		rows, err := db.Query(`SELECT b.id,b.room_id,b.title,b.organizer,b.private,b.starts,b.ends,b.canceled,b.version,COALESCE(u.username,''),COALESCE(u.display_name,''),COALESCE(la.action,''),COALESCE(la.created_at,0),COALESCE(lu.username,''),COALESCE(lu.display_name,'') FROM bookings b LEFT JOIN booking_audit a ON a.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action='create' ORDER BY id LIMIT 1) LEFT JOIN users u ON u.id=a.actor_id LEFT JOIN booking_audit la ON la.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action!='create' ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users lu ON lu.id=la.actor_id ORDER BY b.starts,b.id`)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -263,13 +267,14 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 		items := []bookingItem{}
 		for rows.Next() {
 			var b bookingItem
-			if rows.Scan(&b.ID, &b.RoomID, &b.Title, &b.Organizer, &b.Private, &b.Starts, &b.Ends, &b.Canceled, &b.Version, &b.CreatedByUsername, &b.CreatedByDisplayName) != nil {
+			if rows.Scan(&b.ID, &b.RoomID, &b.Title, &b.Organizer, &b.Private, &b.Starts, &b.Ends, &b.Canceled, &b.Version, &b.CreatedByUsername, &b.CreatedByDisplayName, &b.LastAction, &b.LastActionAt, &b.LastActorUsername, &b.LastActorDisplayName) != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}
 			if b.Private && !canReadPrivate {
 				b.Title, b.Organizer = "", ""
 				b.CreatedByUsername, b.CreatedByDisplayName = "", ""
+				b.LastAction, b.LastActionAt, b.LastActorUsername, b.LastActorDisplayName = "", 0, "", ""
 			}
 			items = append(items, b)
 		}

@@ -286,11 +286,12 @@
     }
     return t('Trống hôm nay', 'Free today');
   }
-  function formatActor(entry) {
-    const display = entry?.actor_display_name || '';
-    const username = entry?.actor_username || '';
+  function formatUserLabel(display, username) {
     if (display && username) return `${display} (${username})`;
     return display || username;
+  }
+  function formatActor(entry) {
+    return formatUserLabel(entry?.actor_display_name || '', entry?.actor_username || '');
   }
   function auditActionLabel(action) {
     switch (action) {
@@ -408,15 +409,33 @@
     }
   }
   function formatCreatedBy(record) {
-    const display = record?.created_by_display_name || '';
-    const username = record?.created_by_username || '';
-    if (display && username) return `${display} (${username})`;
-    return display || username;
+    return formatUserLabel(record?.created_by_display_name || '', record?.created_by_username || '');
+  }
+  function formatLastActivity(record) {
+    const action = record?.last_action || '';
+    if (!action || action === 'create') return null;
+    const actor = formatUserLabel(record?.last_actor_display_name || '', record?.last_actor_username || '');
+    const timeText = record?.last_action_at && zone ? localTime(record.last_action_at, zone) : '';
+    if (!actor && !timeText) return null;
+    let label;
+    if (action === 'cancel' || action === 'cancel_all' || action === 'cancel_from') {
+      label = t('Hủy bởi', 'Canceled by');
+    } else if (action === 'skip') {
+      label = t('Bỏ qua bởi', 'Skipped by');
+    } else {
+      label = t('Sửa cuối', 'Last updated');
+    }
+    return {
+      label,
+      actor,
+      timeText,
+      isCancel: action.startsWith('cancel') || action === 'skip',
+    };
   }
   function itemMatchesSearch(item, roomName) {
     const needle = searchQuery.trim().toLowerCase();
     if (!needle) return true;
-    return `${item.title ?? ''}\n${item.organizer ?? ''}\n${item.created_by_display_name ?? ''}\n${item.created_by_username ?? ''}\n${roomName}`.toLowerCase().includes(needle);
+    return `${item.title ?? ''}\n${item.organizer ?? ''}\n${item.created_by_display_name ?? ''}\n${item.created_by_username ?? ''}\n${item.last_actor_display_name ?? ''}\n${item.last_actor_username ?? ''}\n${roomName}`.toLowerCase().includes(needle);
   }
   function shiftDate(days) {
     if (!effectiveDate) return;
@@ -725,8 +744,24 @@
     </div>
   {/if}
 
+  {#snippet activityMeta(activity)}
+    <div class="card-meta-activity" class:is-cancel={activity.isCancel}>
+      <span>{activity.label}:</span>
+      {#if activity.actor}
+        <strong>{activity.actor}</strong>
+      {/if}
+      {#if activity.actor && activity.timeText}
+        <span aria-hidden="true">·</span>
+      {/if}
+      {#if activity.timeText}
+        <span class="mono">{activity.timeText}</span>
+      {/if}
+    </div>
+  {/snippet}
+
   {#snippet scheduleCard(item)}
     {@const timeInfo = formatItemTime(item)}
+    {@const lastActivity = formatLastActivity(item)}
     {@const isItemEditing = item.kind === 'single'
       ? (composerState?.kind === 'booking' && composerState.booking?.id === item.id)
       : (composerState?.kind === 'occurrence' && composerState.series?.id === item.seriesId && composerState.occurrence?.original_starts === item.originalStarts)}
@@ -794,9 +829,12 @@
         <div class="card-meta">
           <span>{t('Người tổ chức', 'Organizer')}: <strong>{item.organizer}</strong></span>
           {#if formatCreatedBy(item)}
-            <span> · {t('Người đặt', 'Booked by')}: <strong>{formatCreatedBy(item)}</strong></span>
+            <span>{t('Người đặt', 'Booked by')}: <strong>{formatCreatedBy(item)}</strong></span>
           {/if}
         </div>
+        {#if lastActivity}
+          {@render activityMeta(lastActivity)}
+        {/if}
       </div>
 
       <div class="card-actions">
@@ -1268,6 +1306,7 @@
           <ul class="ui-card-list">
             {#each sortedSeries as s (s.id)}
               {@const nextOcc = nextSeriesOccurrence(s, nowSec)}
+              {@const lastSeriesActivity = formatLastActivity(s)}
               <li
                 id={`series-card-${s.id}`}
                 tabindex="-1"
@@ -1287,14 +1326,17 @@
                     </div>
                     <strong class="card-title">{s.title}</strong>
                     <p class="series-organizer">
-                      {t('Người tổ chức', 'Organizer')}: {s.organizer}
+                      <span>{t('Người tổ chức', 'Organizer')}: <strong>{s.organizer}</strong></span>
                       {#if formatCreatedBy(s)}
-                        · {t('Người đặt', 'Booked by')}: {formatCreatedBy(s)}
+                        <span>{t('Người đặt', 'Booked by')}: <strong>{formatCreatedBy(s)}</strong></span>
                       {/if}
                       {#if nextOcc}
-                        · <span class="series-next-occ">{t('Buổi tiếp theo:', 'Next occurrence:')} <span class="mono">{localTime(nextOcc.starts, zone)}</span></span>
+                        <span class="series-next-occ">{t('Buổi tiếp theo:', 'Next occurrence:')} <span class="mono">{localTime(nextOcc.starts, zone)}</span></span>
                       {/if}
                     </p>
+                    {#if lastSeriesActivity}
+                      {@render activityMeta(lastSeriesActivity)}
+                    {/if}
                   </div>
                   <div class="card-actions">
                     {#if canManage && !s.canceled}
@@ -1326,6 +1368,7 @@
                   <ul class="occurrences-list">
                     {#each s.occurrences as occurrence (occurrence.original_starts)}
                       {@const occStatus = classifyBookingStatus({ ...occurrence, canceled: s.canceled || occurrence.canceled }, nowSec)}
+                      {@const occActivity = formatLastActivity(occurrence)}
                       {@const isOverridden = !occurrence.canceled && (occurrence.room_id !== s.room_id || occurrence.starts !== occurrence.original_starts)}
                       {@const isConflicting = !occurrence.canceled && activeAlertKeys.has(`${s.id}:${occurrence.original_starts}`)}
                       <li class="occurrence-row" class:is-canceled={occurrence.canceled} class:is-past={occStatus === 'past'}>
@@ -1356,6 +1399,9 @@
                               </span>
                             {/if}
                           </div>
+                          {#if occActivity}
+                            {@render activityMeta(occActivity)}
+                          {/if}
                         </div>
                         {#if canManage && !s.canceled && !occurrence.canceled}
                           <div class="card-actions">
@@ -2174,13 +2220,39 @@
   }
 
   .card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.75rem;
     font-size: 0.85rem;
     color: var(--ink-muted);
   }
 
-  .card-meta strong {
+  .card-meta strong,
+  .series-organizer strong {
     color: var(--ink-secondary);
     font-weight: 600;
+  }
+
+  .card-meta-activity {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.35rem;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+
+  .card-meta-activity strong {
+    color: var(--ink-secondary);
+    font-weight: 600;
+  }
+
+  .card-meta-activity.is-cancel {
+    color: var(--danger-ink);
+  }
+
+  .card-meta-activity.is-cancel strong {
+    color: inherit;
   }
 
   .booking-card.is-live {
@@ -2384,7 +2456,10 @@
   }
 
   .series-organizer {
-    margin: 0.25rem 0 0.65rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.75rem;
+    margin: 0.25rem 0 0.35rem;
     font-size: 0.88rem;
     color: var(--ink-muted);
   }

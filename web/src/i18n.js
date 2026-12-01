@@ -259,7 +259,10 @@ const zhCN = {
   'View devices and configs (public URL hidden)': '查看设备与配置（隐藏公共链接）',
   'View public display URLs': '查看公共显示屏链接',
   'Register, rename, clone, and revoke devices': '注册、重命名、复制及撤销设备',
-  'Design and save display layouts': '设计并保存显示屏布局'
+  'Design and save display layouts': '设计并保存显示屏布局',
+  'Last updated': '最后更新',
+  'Canceled by': '取消人',
+  'Skipped by': '跳过人'
 };
 
 export function translate(vi, en, language) {

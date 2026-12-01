@@ -155,19 +155,37 @@ func TestBookingAndSeriesCreatedBy(t *testing.T) {
 	if w := req("POST", "/api/bookings/1", `{"room_id":1,"title":"Town Hall Updated","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, editorToken); w.Code != 204 {
 		t.Fatalf("update booking=%d %s", w.Code, w.Body.String())
 	}
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Fresh Booking","organizer":"Speaker C","private":false,"starts":1700005000,"ends":1700006000}`, jdoeToken); w.Code != 201 {
+		t.Fatalf("create fresh booking=%d %s", w.Code, w.Body.String())
+	}
 	list := req("GET", "/api/bookings", "", jdoeToken)
-	if list.Code != 200 || !strings.Contains(list.Body.String(), `"created_by_username":"jdoe"`) || !strings.Contains(list.Body.String(), `"created_by_display_name":"Jane Doe"`) {
+	if list.Code != 200 {
 		t.Fatalf("bookings list=%d %s", list.Code, list.Body.String())
 	}
-	if strings.Contains(list.Body.String(), `"editor"`) {
-		t.Fatalf("updater leaked as creator: %s", list.Body.String())
+	var listedBookings []struct {
+		ID                   int64  `json:"id"`
+		CreatedByUsername    string `json:"created_by_username"`
+		CreatedByDisplayName string `json:"created_by_display_name"`
+		LastAction           string `json:"last_action"`
+		LastActionAt         int64  `json:"last_action_at"`
+		LastActorUsername    string `json:"last_actor_username"`
+		LastActorDisplayName string `json:"last_actor_display_name"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &listedBookings); err != nil || len(listedBookings) != 2 {
+		t.Fatalf("decode bookings list=%v %s", err, list.Body.String())
+	}
+	if listedBookings[0].CreatedByUsername != "jdoe" || listedBookings[0].CreatedByDisplayName != "Jane Doe" || listedBookings[0].LastAction != "update" || listedBookings[0].LastActionAt <= 0 || listedBookings[0].LastActorUsername != "editor" || listedBookings[0].LastActorDisplayName != "Editor Two" {
+		t.Fatalf("updated booking metadata=%+v", listedBookings[0])
+	}
+	if listedBookings[1].CreatedByUsername != "jdoe" || listedBookings[1].LastAction != "" || listedBookings[1].LastActionAt != 0 || listedBookings[1].LastActorUsername != "" {
+		t.Fatalf("fresh booking leaked last_action=%+v", listedBookings[1])
 	}
 
 	if w := req("POST", "/api/series", `{"room_id":1,"title":"Weekly Sync","organizer":"Speaker B","private":false,"starts":1700010000,"duration_seconds":3600,"frequency":1,"interval":1,"count":1}`, jdoeToken); w.Code != 201 {
 		t.Fatalf("create series=%d %s", w.Code, w.Body.String())
 	}
 	seriesList := req("GET", "/api/series", "", jdoeToken)
-	if seriesList.Code != 200 || strings.Count(seriesList.Body.String(), `"created_by_username":"jdoe"`) != 2 || strings.Count(seriesList.Body.String(), `"created_by_display_name":"Jane Doe"`) != 2 {
+	if seriesList.Code != 200 || strings.Count(seriesList.Body.String(), `"created_by_username":"jdoe"`) != 2 || strings.Count(seriesList.Body.String(), `"created_by_display_name":"Jane Doe"`) != 2 || strings.Contains(seriesList.Body.String(), `"last_action"`) {
 		t.Fatalf("series list=%d %s", seriesList.Code, seriesList.Body.String())
 	}
 }
@@ -297,5 +315,14 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	allAudit := decodeAudit("/api/bookings/audit")
 	if len(allAudit) != len(bAudit)+len(sAudit) || allAudit[0].RoomName != "Focus Room" {
 		t.Fatalf("unexpected combined audit: %+v", allAudit)
+	}
+
+	bList := req("GET", "/api/bookings", "", aliceToken)
+	if bList.Code != 200 || !strings.Contains(bList.Body.String(), `"last_action":"cancel"`) || !strings.Contains(bList.Body.String(), `"last_actor_username":"bob"`) {
+		t.Fatalf("expected cancel last_action on bookings list: %d %s", bList.Code, bList.Body.String())
+	}
+	sList := req("GET", "/api/series", "", aliceToken)
+	if sList.Code != 200 || !strings.Contains(sList.Body.String(), `"last_action":"cancel_all"`) || !strings.Contains(sList.Body.String(), `"last_action":"cancel"`) || !strings.Contains(sList.Body.String(), `"last_actor_username":"bob"`) {
+		t.Fatalf("expected cancel last_action on series list: %d %s", sList.Code, sList.Body.String())
 	}
 }

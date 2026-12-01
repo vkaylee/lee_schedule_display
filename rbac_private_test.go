@@ -75,6 +75,32 @@ INSERT INTO series_occurrences(series_id,original_starts,starts,ends,private,tit
 		if !strings.Contains(booking, "public booking") || !strings.Contains(series, "public occurrence") || !strings.Contains(audit, "public booking") {
 			t.Fatal("public content missing")
 		}
+		var bookingItems []struct {
+			ID         int64  `json:"id"`
+			LastAction string `json:"last_action"`
+		}
+		if err := json.Unmarshal([]byte(booking), &bookingItems); err != nil || len(bookingItems) != 2 {
+			t.Fatalf("decode bookings=%v %s", err, booking)
+		}
+		if (bookingItems[0].LastAction != "") != canRead {
+			t.Fatalf("read=%v private booking last_action=%q", canRead, bookingItems[0].LastAction)
+		}
+		if bookingItems[1].LastAction != "update" {
+			t.Fatalf("public booking last_action=%q", bookingItems[1].LastAction)
+		}
+		var seriesItems []struct {
+			ID          int64 `json:"id"`
+			Occurrences []struct {
+				OriginalStarts int64  `json:"original_starts"`
+				LastAction     string `json:"last_action"`
+			} `json:"occurrences"`
+		}
+		if err := json.Unmarshal([]byte(series), &seriesItems); err != nil || len(seriesItems) != 3 {
+			t.Fatalf("decode series=%v %s", err, series)
+		}
+		if (seriesItems[1].Occurrences[0].LastAction != "") != canRead {
+			t.Fatalf("read=%v private occurrence last_action=%q", canRead, seriesItems[1].Occurrences[0].LastAction)
+		}
 		for _, path := range []string{"/api/bookings/audit?booking_id=1", "/api/bookings/audit?series_id=1", "/api/bookings/audit?series_id=3"} {
 			r := httptest.NewRequest("GET", "https://example.test"+path, nil)
 			r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})

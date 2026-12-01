@@ -20,7 +20,7 @@ const bookings = [
   { id: 1, room_id: 10, title: 'Past Single', organizer: 'An', private: false, starts: now - 3600, ends: now - 1800, canceled: false, version: 1 },
   { id: 2, room_id: 10, title: 'Live Single', organizer: 'Binh', private: false, starts: now - 600, ends: now + 1200, canceled: false, version: 1 },
   { id: 3, room_id: 20, title: 'Future Single', organizer: 'Chi', private: true, starts: now + 7200, ends: now + 10800, canceled: false, version: 1 },
-  { id: 4, room_id: 10, title: 'Canceled Single', organizer: 'Dung', private: false, starts: now + 3600, ends: now + 5400, canceled: true, version: 2 },
+  { id: 4, room_id: 10, title: 'Canceled Single', organizer: 'Dung', private: false, starts: now + 3600, ends: now + 5400, canceled: true, version: 2, last_action: 'cancel', last_action_at: now - 100, last_actor_username: 'bob', last_actor_display_name: 'Bob B' },
 ];
 
 const series = [
@@ -56,6 +56,10 @@ assert.equal(items.length, 9);
 
 const rescheduledOcc = items.find(i => i.key === 'series:100:' + (now + 1800));
 assert.equal(rescheduledOcc.rescheduled, true);
+
+const canceledSingle = items.find(i => i.key === 'booking:4');
+assert.equal(canceledSingle.last_action, 'cancel');
+assert.equal(canceledSingle.last_actor_username, 'bob');
 
 const canceledSeriesOcc = items.find(i => i.key === 'series:101:' + (now + 4000));
 assert.equal(classifyBookingStatus(canceledSeriesOcc, now), 'inactive');
