@@ -10,7 +10,7 @@
   import { canvasScale, gridCell, gridForConfig, hexColorRe, moveBlock, resizeEdges } from './display-layout.js';
   import { translate } from './i18n.js';
 
-  let { config, data, statuses = {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
+  let { config, data, statuses = {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
 
   const t = (vi, en) => translate(vi, en, language);
   let locale = $derived(language === 'en' ? 'en-US' : language === 'zh-CN' ? 'zh-CN' : 'vi-VN');
@@ -192,7 +192,7 @@
     {@const roomData = data?.rooms?.[block.roomId]}
     {@const status = statuses[block.roomId] || 'Không xác định'}
     {@const statusText = ({ 'Không xác định':t('Không xác định', 'Unknown'), 'Đang họp':t('Đang họp', 'In meeting'), 'Trống':t('Trống', 'Available') }[status] || status)}
-    {@const schedule = displaySchedule(roomData?.entries || [], scheduleNow ?? 0, roomData?.valid_until)}
+    {@const schedule = displaySchedule(roomData?.entries || [], scheduleNow ?? (stale ? data?.now : 0), stale ? null : roomData?.valid_until)}
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
     <section
       class="block widget-{block.type} {block.type} sublayout-{block.subLayout || 'default'}"
@@ -234,11 +234,11 @@
       {:else if block.type === 'status'}
         <StatusWidget {block} {status} {statusText} {schedule} {scheduleNow} {zone} {locale} {language} />
       {:else if block.type === 'upcoming'}
-        <UpcomingWidget {block} {status} {schedule} {scheduleNow} {zone} {locale} {language} />
+        <UpcomingWidget {block} {status} {schedule} {scheduleNow} {zone} {locale} {language} {stale} snapshotNow={data?.now} />
       {:else if block.type === 'text'}
         <span>{block.text}</span>
       {:else if block.type === 'footer'}
-        <FooterWidget {block} {data} {zone} {language} />
+        <FooterWidget {block} data={stale ? null : data} {zone} {language} />
       {/if}
 
       {#if editing}

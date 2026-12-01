@@ -3,12 +3,14 @@
   import { fittingUpcomingCount, formatDuration, formatScheduleDateTime } from '../display-schedule.js';
   import { translate } from '../i18n.js';
 
-  let { block, status = 'Không xác định', schedule, scheduleNow = null, zone = 'UTC', locale = 'vi-VN', language = 'vi' } = $props();
+  let { block, status = 'Không xác định', schedule, scheduleNow = null, zone = 'UTC', locale = 'vi-VN', language = 'vi', stale = false, snapshotNow = null } = $props();
   const t = (vi, en) => translate(vi, en, language);
   const hasPart = (part) => !block.hideParts?.includes(part);
   const entryTitle = (entry) => (!entry || !hasPart('title')) ? '' : (entry.private ? t('Cuộc họp riêng tư', 'Private meeting') : (entry.title || ''));
   const entryOrganizer = (entry) => (!entry || entry.private || !hasPart('organizer')) ? '' : (entry.organizer || '');
-  const scheduleTime = (seconds, now) => formatScheduleDateTime(seconds, now, zone, locale);
+  const scheduleTime = (seconds, now) => stale ? new Intl.DateTimeFormat(locale, { timeZone: zone, day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(seconds * 1000)) : formatScheduleDateTime(seconds, now, zone, locale);
+  let visibleEntries = $derived(stale ? [schedule.current, ...schedule.upcoming].filter(Boolean) : schedule.upcoming);
+  let displayNow = $derived(stale ? snapshotNow : scheduleNow);
 
   function fitUpcoming(list, options) {
     const widget = list.closest('.widget-upcoming');
@@ -43,26 +45,26 @@
 </script>
 
 <div class="upcoming-head">
-  <span class="kicker">{t('LỊCH TIẾP THEO', 'UPCOMING')}</span>
-  {#if hasPart('count') && status !== 'Không xác định' && scheduleNow !== null && schedule.upcoming.length}
-    <span class="upcoming-count mono">{schedule.upcoming.length}</span>
+  <span class="kicker">{stale ? t('LỊCH ĐÃ LƯU', 'SAVED SCHEDULE') : t('LỊCH TIẾP THEO', 'UPCOMING')}</span>
+  {#if hasPart('count') && (stale || status !== 'Không xác định') && displayNow !== null && visibleEntries.length}
+    <span class="upcoming-count mono">{visibleEntries.length}</span>
   {/if}
 </div>
-{#if status !== 'Không xác định' && scheduleNow !== null && schedule.upcoming.length}
-  <ul class="upcoming-list" use:fitUpcoming={{ entries: schedule.upcoming, block, scheduleNow, more: t('lịch khác', 'more meetings') }}>
-    {#each schedule.upcoming as entry, index (`${entry.starts}-${entry.ends}-${index}`)}
-      {@const untilStart = index === 0 ? formatDuration(entry.starts - scheduleNow, language) : ''}
-      {@const startTime = scheduleTime(entry.starts, scheduleNow)}
+{#if (stale || status !== 'Không xác định') && displayNow !== null && visibleEntries.length}
+  <ul class="upcoming-list" use:fitUpcoming={{ entries: visibleEntries, block, scheduleNow: displayNow, more: t('lịch khác', 'more meetings') }}>
+    {#each visibleEntries as entry, index (`${entry.starts}-${entry.ends}-${index}`)}
+      {@const untilStart = index === 0 && !stale ? formatDuration(entry.starts - displayNow, language) : ''}
+      {@const startTime = scheduleTime(entry.starts, displayNow)}
       {@const endTime = scheduleTime(entry.ends, entry.starts)}
       {@const slotDuration = formatDuration(entry.ends - entry.starts, language)}
       {@const itemTitle = entryTitle(entry)}
       {@const itemOrganizer = entryOrganizer(entry)}
-      <li class="upcoming-item" class:is-next={index === 0}>
+      <li class="upcoming-item" class:is-next={!stale && index === 0}>
         <div class="upcoming-time-wrap">
           <span class="upcoming-dot" aria-hidden="true"></span>
           <div>
             <strong class="upcoming-range">{startTime} – {endTime}</strong>
-            {#if index === 0 && hasPart('relative')}
+            {#if !stale && index === 0 && hasPart('relative')}
               <span class="upcoming-relative">{untilStart ? `${t('Kế tiếp', 'Next')} · ${t('Sau', 'In')} ${untilStart}` : t('Kế tiếp', 'Next')}</span>
             {/if}
           </div>
@@ -91,7 +93,7 @@
 {:else}
   <div class="upcoming-empty-box">
     <Icon name={status === 'Không xác định' ? 'warning' : 'calendar'} />
-    <p class="upcoming-empty">{status === 'Không xác định' ? t('Không thể xác minh lịch', 'Schedule cannot be verified') : t('Không có lịch sắp tới', 'No upcoming meetings')}</p>
+    <p class="upcoming-empty">{stale ? t('Không có lịch trong dữ liệu đã lưu', 'No meetings in saved data') : status === 'Không xác định' ? t('Không thể xác minh lịch', 'Schedule cannot be verified') : t('Không có lịch sắp tới', 'No upcoming meetings')}</p>
   </div>
 {/if}
 

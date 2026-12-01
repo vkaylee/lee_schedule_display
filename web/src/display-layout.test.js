@@ -213,6 +213,21 @@ const widgetComps = {
 };
 const DisplayCanvasComp = compileComponent('./DisplayCanvas.svelte', widgetComps);
 const nowSec = 1_700_000_000;
+const staleCanvas = render(DisplayCanvasComp, { props: {
+  config: { blocks: [
+    { type: 'status', roomId: 1, x: 0, y: 0, w: 6, h: 2 },
+    { type: 'upcoming', roomId: 1, x: 6, y: 0, w: 6, h: 2 },
+    { type: 'footer', x: 0, y: 2, w: 12, h: 1 },
+  ] },
+  data: { now: nowSec, rooms: { 1: { entries: [{ starts: nowSec + 600, ends: nowSec + 1200, title: 'Saved meeting' }] } } },
+  statuses: {}, stale: true, language: 'en',
+} }).body;
+assert.match(staleCanvas, /Unknown/);
+assert.match(staleCanvas, /SAVED SCHEDULE/);
+assert.match(staleCanvas, /Saved meeting/);
+assert.match(staleCanvas, /Offline/);
+assert.doesNotMatch(staleCanvas, /Next ·|In 10 min|Available|System online/);
+
 const rendered = render(DisplayCanvasComp, {
   props: {
     config: {
