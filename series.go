@@ -296,35 +296,39 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.title IS NULL,o.organizer IS NULL FROM booking_series s JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
+		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,COALESCE(u.username,''),COALESCE(u.display_name,''),o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.title IS NULL,o.organizer IS NULL FROM booking_series s LEFT JOIN users u ON u.id=s.actor_id JOIN series_occurrences o ON o.series_id=s.id ORDER BY s.id,o.starts")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		defer rows.Close()
 		type occurrence struct {
-			Starts    int64  `json:"starts"`
-			Ends      int64  `json:"ends"`
-			Original  int64  `json:"original_starts"`
-			Version   int64  `json:"version"`
-			Canceled  bool   `json:"canceled"`
-			Skipped   bool   `json:"skipped"`
-			RoomID    int64  `json:"room_id"`
-			Title     string `json:"title"`
-			Organizer string `json:"organizer"`
-			Private   bool   `json:"private"`
+			Starts               int64  `json:"starts"`
+			Ends                 int64  `json:"ends"`
+			Original             int64  `json:"original_starts"`
+			Version              int64  `json:"version"`
+			Canceled             bool   `json:"canceled"`
+			Skipped              bool   `json:"skipped"`
+			RoomID               int64  `json:"room_id"`
+			Title                string `json:"title"`
+			Organizer            string `json:"organizer"`
+			Private              bool   `json:"private"`
+			CreatedByUsername    string `json:"created_by_username"`
+			CreatedByDisplayName string `json:"created_by_display_name"`
 		}
 		type item struct {
-			Occurrences    []occurrence    `json:"occurrences"`
-			CheckedThrough int64           `json:"checked_through"`
-			Version        int64           `json:"version"`
-			Canceled       bool            `json:"canceled"`
-			ID             int64           `json:"id"`
-			RoomID         int64           `json:"room_id"`
-			Title          string          `json:"title"`
-			Organizer      string          `json:"organizer"`
-			Private        bool            `json:"private"`
-			Rule           json.RawMessage `json:"rule"`
+			Occurrences          []occurrence    `json:"occurrences"`
+			CheckedThrough       int64           `json:"checked_through"`
+			Version              int64           `json:"version"`
+			Canceled             bool            `json:"canceled"`
+			ID                   int64           `json:"id"`
+			RoomID               int64           `json:"room_id"`
+			Title                string          `json:"title"`
+			Organizer            string          `json:"organizer"`
+			Private              bool            `json:"private"`
+			Rule                 json.RawMessage `json:"rule"`
+			CreatedByUsername    string          `json:"created_by_username"`
+			CreatedByDisplayName string          `json:"created_by_display_name"`
 		}
 		items := []item{}
 		for rows.Next() {
@@ -332,19 +336,24 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			var raw string
 			var o occurrence
 			var inheritedTitle, inheritedOrganizer bool
-			if rows.Scan(&x.ID, &x.RoomID, &x.Title, &x.Organizer, &x.Private, &raw, &x.CheckedThrough, &x.Version, &x.Canceled, &o.Starts, &o.Ends, &o.Original, &o.Version, &o.Canceled, &o.Skipped, &o.RoomID, &o.Title, &o.Organizer, &o.Private, &inheritedTitle, &inheritedOrganizer) != nil || !json.Valid([]byte(raw)) {
+			if rows.Scan(&x.ID, &x.RoomID, &x.Title, &x.Organizer, &x.Private, &raw, &x.CheckedThrough, &x.Version, &x.Canceled, &x.CreatedByUsername, &x.CreatedByDisplayName, &o.Starts, &o.Ends, &o.Original, &o.Version, &o.Canceled, &o.Skipped, &o.RoomID, &o.Title, &o.Organizer, &o.Private, &inheritedTitle, &inheritedOrganizer) != nil || !json.Valid([]byte(raw)) {
 				http.Error(w, "internal error", 500)
 				return
 			}
+			o.CreatedByUsername, o.CreatedByDisplayName = x.CreatedByUsername, x.CreatedByDisplayName
 			if !canReadPrivate {
 				if x.Private {
 					x.Title, x.Organizer = "", ""
+					x.CreatedByUsername, x.CreatedByDisplayName = "", ""
 				}
 				if o.Private || (x.Private && inheritedTitle) {
 					o.Title = ""
 				}
 				if o.Private || (x.Private && inheritedOrganizer) {
 					o.Organizer = ""
+				}
+				if o.Private {
+					o.CreatedByUsername, o.CreatedByDisplayName = "", ""
 				}
 			}
 			if len(items) == 0 || items[len(items)-1].ID != x.ID {

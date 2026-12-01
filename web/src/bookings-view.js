@@ -10,6 +10,8 @@ export function normalizeBookings(bookings = [], series = []) {
       room_id: b.room_id,
       title: b.title,
       organizer: b.organizer,
+      created_by_username: b.created_by_username ?? '',
+      created_by_display_name: b.created_by_display_name ?? '',
       private: Boolean(b.private),
       starts: b.starts,
       ends: b.ends,
@@ -33,6 +35,8 @@ export function normalizeBookings(bookings = [], series = []) {
         room_id: o.room_id,
         title: o.title,
         organizer: o.organizer,
+        created_by_username: o.created_by_username ?? s.created_by_username ?? '',
+        created_by_display_name: o.created_by_display_name ?? s.created_by_display_name ?? '',
         private: Boolean(o.private),
         starts: o.starts,
         ends: o.ends,
@@ -73,7 +77,7 @@ export function filterAndPartitionBookings(
     if (roomFilter && String(item.room_id) !== roomFilter) continue;
     if (needle) {
       const roomName = roomNamesById?.get(item.room_id) ?? '';
-      const haystack = `${item.title ?? ''}\n${item.organizer ?? ''}\n${roomName}`.toLowerCase();
+      const haystack = `${item.title ?? ''}\n${item.organizer ?? ''}\n${item.created_by_display_name ?? ''}\n${item.created_by_username ?? ''}\n${roomName}`.toLowerCase();
       if (!haystack.includes(needle)) continue;
     }
     const status = classifyBookingStatus(item, nowSec);

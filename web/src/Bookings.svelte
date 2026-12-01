@@ -275,10 +275,16 @@
     }
     return t('Trống hôm nay', 'Free today');
   }
+  function formatCreatedBy(record) {
+    const display = record?.created_by_display_name || '';
+    const username = record?.created_by_username || '';
+    if (display && username) return `${display} (${username})`;
+    return display || username;
+  }
   function itemMatchesSearch(item, roomName) {
     const needle = searchQuery.trim().toLowerCase();
     if (!needle) return true;
-    return `${item.title ?? ''}\n${item.organizer ?? ''}\n${roomName}`.toLowerCase().includes(needle);
+    return `${item.title ?? ''}\n${item.organizer ?? ''}\n${item.created_by_display_name ?? ''}\n${item.created_by_username ?? ''}\n${roomName}`.toLowerCase().includes(needle);
   }
   function shiftDate(days) {
     if (!effectiveDate) return;
@@ -654,6 +660,9 @@
 
         <div class="card-meta">
           <span>{t('Người tổ chức', 'Organizer')}: <strong>{item.organizer}</strong></span>
+          {#if formatCreatedBy(item)}
+            <span> · {t('Người đặt', 'Booked by')}: <strong>{formatCreatedBy(item)}</strong></span>
+          {/if}
         </div>
       </div>
 
@@ -1115,6 +1124,9 @@
                     <strong class="card-title">{s.title}</strong>
                     <p class="series-organizer">
                       {t('Người tổ chức', 'Organizer')}: {s.organizer}
+                      {#if formatCreatedBy(s)}
+                        · {t('Người đặt', 'Booked by')}: {formatCreatedBy(s)}
+                      {/if}
                       {#if nextOcc}
                         · <span class="series-next-occ">{t('Buổi tiếp theo:', 'Next occurrence:')} <span class="mono">{localTime(nextOcc.starts, zone)}</span></span>
                       {/if}

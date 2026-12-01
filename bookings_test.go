@@ -117,3 +117,56 @@ func TestBookingConflictConcurrent(t *testing.T) {
 		t.Fatalf("after reopen: %d %v", count, err)
 	}
 }
+
+func TestBookingAndSeriesCreatedBy(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO users(username,display_name,salt,password_hash) VALUES ('jdoe','Jane Doe',X'01',X'02'),('editor','Editor Two',X'03',X'04'); INSERT INTO rooms(name) VALUES ('Room A');`); err != nil {
+		t.Fatal(err)
+	}
+	jdoeToken, editorToken := strings.Repeat("j", 43), strings.Repeat("e", 43)
+	if _, err := db.Exec("INSERT INTO sessions VALUES (?,1,'csrf',?),(?,2,'csrf',?)", tokenHash(jdoeToken), time.Now().Add(time.Hour).Unix(), tokenHash(editorToken), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithTimezone(db, "https://example.test", netip.Addr{}, time.UTC)
+	req := func(method, path, body, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://example.test")
+		r.Header.Set("X-CSRF-Token", "csrf")
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Town Hall","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600,"created_by_username":"spoof"}`, jdoeToken); w.Code != 400 {
+		t.Fatalf("expected strict JSON rejection, got %d", w.Code)
+	}
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Town Hall","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600}`, jdoeToken); w.Code != 201 {
+		t.Fatalf("create booking=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/bookings/1", `{"room_id":1,"title":"Town Hall Updated","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, editorToken); w.Code != 204 {
+		t.Fatalf("update booking=%d %s", w.Code, w.Body.String())
+	}
+	list := req("GET", "/api/bookings", "", jdoeToken)
+	if list.Code != 200 || !strings.Contains(list.Body.String(), `"created_by_username":"jdoe"`) || !strings.Contains(list.Body.String(), `"created_by_display_name":"Jane Doe"`) {
+		t.Fatalf("bookings list=%d %s", list.Code, list.Body.String())
+	}
+	if strings.Contains(list.Body.String(), `"editor"`) {
+		t.Fatalf("updater leaked as creator: %s", list.Body.String())
+	}
+
+	if w := req("POST", "/api/series", `{"room_id":1,"title":"Weekly Sync","organizer":"Speaker B","private":false,"starts":1700010000,"duration_seconds":3600,"frequency":1,"interval":1,"count":1}`, jdoeToken); w.Code != 201 {
+		t.Fatalf("create series=%d %s", w.Code, w.Body.String())
+	}
+	seriesList := req("GET", "/api/series", "", jdoeToken)
+	if seriesList.Code != 200 || strings.Count(seriesList.Body.String(), `"created_by_username":"jdoe"`) != 2 || strings.Count(seriesList.Body.String(), `"created_by_display_name":"Jane Doe"`) != 2 {
+		t.Fatalf("series list=%d %s", seriesList.Code, seriesList.Body.String())
+	}
+}

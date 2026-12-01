@@ -42,6 +42,12 @@ func txActorPermission(tx *sql.Tx, token, csrf, permission string) (int64, bool,
 	return actor, allowed, err
 }
 
+type bookingItem struct {
+	booking
+	CreatedByUsername    string `json:"created_by_username"`
+	CreatedByDisplayName string `json:"created_by_display_name"`
+}
+
 func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/bookings", func(w http.ResponseWriter, r *http.Request) {
 		_, username, _, ok := session(w, r)
@@ -58,21 +64,22 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query("SELECT id,room_id,title,organizer,private,starts,ends,canceled,version FROM bookings ORDER BY starts,id")
+		rows, err := db.Query(`SELECT b.id,b.room_id,b.title,b.organizer,b.private,b.starts,b.ends,b.canceled,b.version,COALESCE(u.username,''),COALESCE(u.display_name,'') FROM bookings b LEFT JOIN booking_audit a ON a.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action='create' ORDER BY id LIMIT 1) LEFT JOIN users u ON u.id=a.actor_id ORDER BY b.starts,b.id`)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		defer rows.Close()
-		items := []booking{}
+		items := []bookingItem{}
 		for rows.Next() {
-			var b booking
-			if rows.Scan(&b.ID, &b.RoomID, &b.Title, &b.Organizer, &b.Private, &b.Starts, &b.Ends, &b.Canceled, &b.Version) != nil {
+			var b bookingItem
+			if rows.Scan(&b.ID, &b.RoomID, &b.Title, &b.Organizer, &b.Private, &b.Starts, &b.Ends, &b.Canceled, &b.Version, &b.CreatedByUsername, &b.CreatedByDisplayName) != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}
 			if b.Private && !canReadPrivate {
 				b.Title, b.Organizer = "", ""
+				b.CreatedByUsername, b.CreatedByDisplayName = "", ""
 			}
 			items = append(items, b)
 		}

@@ -755,7 +755,7 @@
         <div class="view" hidden={activeView !== 'rooms'}><Rooms csrf={session.csrf_token} language={session.language} canManage={canManageRooms} /></div>
       {/if}
       {#if canReadBookings}
-        <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} defaultOrganizer={session.username} canReadRooms={canReadRooms} canManage={canManageBookings} canReadAlerts={canReadAlerts} canAckAlerts={canAckAlerts} /></div>
+        <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} defaultOrganizer={session.display_name || session.username} canReadRooms={canReadRooms} canManage={canManageBookings} canReadAlerts={canReadAlerts} canAckAlerts={canAckAlerts} /></div>
       {/if}
       {#if canReadDevices}
         <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} canReadRooms={canReadRooms} canManageDevices={canManageDevices} canManageDisplays={canManageDisplays} /></div>

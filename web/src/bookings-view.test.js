@@ -303,3 +303,13 @@ const room2Expanded = tlExpanded.rows.find(r => r.room.id === 2);
 const eveningBlock = room2Expanded.items.find(i => i.item.id === 24);
 assert.equal(eveningBlock.lane, 0);
 assert.equal(eveningBlock.laneCount, 1);
+
+const creatorItems = normalizeBookings(
+  [{ id: 30, room_id: 1, title: 'Guest Talk', organizer: 'Speaker X', created_by_username: 'jdoe', created_by_display_name: 'Jane Doe', private: false, starts: t0930, ends: t1000, canceled: false, version: 1 }],
+  [{ id: 31, room_id: 1, canceled: false, created_by_username: 'asmith', created_by_display_name: 'Alice Smith', occurrences: [{ original_starts: t1015, starts: t1015, ends: t1100, canceled: false, skipped: false, room_id: 1, title: 'Series Talk', organizer: 'Speaker Y', private: false }] }]
+);
+assert.equal(creatorItems[0].created_by_display_name, 'Jane Doe');
+assert.equal(creatorItems[1].created_by_username, 'asmith');
+assert.equal(filterAndPartitionBookings(creatorItems, { nowSec: t0900, query: 'jane doe' }).upcoming.length, 1);
+assert.equal(filterAndPartitionBookings(creatorItems, { nowSec: t0900, query: 'asmith' }).upcoming.length, 1);
+
