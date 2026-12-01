@@ -50,7 +50,7 @@ func loadPublicRoom(tx *sql.Tx, roomID, now int64) publicRoom {
 		var title, organizer string
 		var private bool
 		if rows.Scan(&e.Starts, &e.Ends, &title, &organizer, &private) != nil {
-			rows.Close()
+			_ = rows.Close()
 			return unavailable
 		}
 		if showTitle || showOrganizer {
@@ -68,7 +68,7 @@ func loadPublicRoom(tx *sql.Tx, roomID, now int64) publicRoom {
 		result.Entries = append(result.Entries, e)
 	}
 	if rows.Err() != nil {
-		rows.Close()
+		_ = rows.Close()
 		return unavailable
 	}
 	if rows.Close() != nil {

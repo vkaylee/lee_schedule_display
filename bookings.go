@@ -209,13 +209,13 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		case seriesID > 0:
 			rows, err = readDB.Query(`SELECT * FROM (`+seriesAuditSQL+` WHERE a.series_id=? UNION ALL `+occurrenceAuditSQL+` WHERE a.series_id=?) ORDER BY created_at DESC, id DESC`, seriesID, seriesID)
 		default:
-			rows, err = readDB.Query(`SELECT * FROM (`+bookingAuditSQL+` UNION ALL `+seriesAuditSQL+` UNION ALL `+occurrenceAuditSQL+`) ORDER BY created_at DESC, id DESC LIMIT 100`)
+			rows, err = readDB.Query(`SELECT * FROM (` + bookingAuditSQL + ` UNION ALL ` + seriesAuditSQL + ` UNION ALL ` + occurrenceAuditSQL + `) ORDER BY created_at DESC, id DESC LIMIT 100`)
 		}
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		items := []bookingAuditEntry{}
 		for rows.Next() {
 			var e bookingAuditEntry
@@ -240,7 +240,7 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(items)
+		_ = json.NewEncoder(w).Encode(items)
 	})
 
 	mux.HandleFunc("GET /api/bookings", func(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +263,7 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		items := []bookingItem{}
 		for rows.Next() {
 			var b bookingItem
@@ -283,7 +283,7 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(items)
+		_ = json.NewEncoder(w).Encode(items)
 	})
 	mutate := func(action string) http.HandlerFunc {
 		return post(func(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +292,7 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			var id int64
@@ -323,14 +323,14 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 				http.Error(w, "internal error", 500)
 				return
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}
 			actor, allowed, err := txActorPermission(tx, token, csrf, "bookings.manage")
 			if errors.Is(err, sql.ErrNoRows) {
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			if err != nil {
@@ -353,7 +353,7 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 					return
 				}
 				if oldBooking.Canceled || oldBooking.Version != b.Version {
-					http.Error(w, "conflict", 409)
+					http.Error(w, "conflict", http.StatusConflict)
 					return
 				}
 			}
@@ -379,7 +379,7 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 					return
 				}
 				if conflict {
-					http.Error(w, "conflict", 409)
+					http.Error(w, "conflict", http.StatusConflict)
 					return
 				}
 			}
@@ -387,15 +387,16 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			if action == "update" {
 				detail = encodeScheduleDiff(tx, oldBooking.RoomID, oldBooking.Title, oldBooking.Organizer, oldBooking.Private, oldBooking.Starts, oldBooking.Ends, b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends)
 			}
-			if action == "create" {
+			switch action {
+			case "create":
 				var res sql.Result
 				res, err = tx.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(?,?,?,?,?,?)", b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends)
 				if err == nil {
 					id, err = res.LastInsertId()
 				}
-			} else if action == "update" {
+			case "update":
 				_, err = tx.Exec("UPDATE bookings SET room_id=?,title=?,organizer=?,private=?,starts=?,ends=?,version=version+1 WHERE id=?", b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends, id)
-			} else {
+			default:
 				_, err = tx.Exec("UPDATE bookings SET canceled=1,version=version+1 WHERE id=?", id)
 			}
 			if err == nil {

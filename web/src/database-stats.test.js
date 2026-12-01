@@ -32,8 +32,6 @@ unsupported.close();
   let states = [];
   let receivedStats = null;
   let listeners = {};
-  let errorCb = null;
-  let openCb = null;
   let intervals = [];
   let timeouts = [];
   const fakeNow = { v: 0 };
@@ -42,8 +40,8 @@ unsupported.close();
     constructor() { this.readyState = 1; }
     addEventListener(type, fn) { listeners[type] = fn; }
     close() { this.readyState = 2; }
-    set onerror(fn) { errorCb = fn; }
-    set onopen(fn) { openCb = fn; }
+    set onerror(_fn) {}
+    set onopen(_fn) {}
   }
 
   const stream = createStatsStream({

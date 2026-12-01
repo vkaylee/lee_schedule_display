@@ -153,15 +153,14 @@ func TestOccurrenceAPIAndRestart(t *testing.T) {
 	if w := request("GET", "/api/series", "", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"original_starts":%d`, start.Unix())) || !strings.Contains(w.Body.String(), `"title":"secret override"`) {
 		t.Fatalf("restart list %d %s", w.Code, w.Body.String())
 	}
-	w := httptest.NewRecorder()
-	if w = request("GET", "/api/display/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"starts":%d`, moved)) || strings.Contains(w.Body.String(), "secret") {
+	if w := request("GET", "/api/display/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "", "", false); w.Code != 200 || !strings.Contains(w.Body.String(), fmt.Sprintf(`"starts":%d`, moved)) || strings.Contains(w.Body.String(), "secret") {
 		t.Fatalf("display privacy %d %s", w.Code, w.Body.String())
 	}
 	if _, err = db.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'single','admin',0,?,?)", start.Unix(), start.Add(time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
 	conflictBody := fmt.Sprintf(`{"room_id":1,"title":"x","organizer":"x","starts":%d,"ends":%d,"version":2}`, start.Unix(), start.Add(time.Hour).Unix())
-	if w = request("POST", pathOccurrence, conflictBody, "csrf", true); w.Code != 409 {
+	if w := request("POST", pathOccurrence, conflictBody, "csrf", true); w.Code != 409 {
 		t.Fatalf("reverse conflict %d %s", w.Code, w.Body.String())
 	}
 	cancel := httptest.NewRequest("POST", "https://example.test"+pathOccurrence+"/cancel", nil)
@@ -169,7 +168,7 @@ func TestOccurrenceAPIAndRestart(t *testing.T) {
 	cancel.Header.Set("X-CSRF-Token", "csrf")
 	cancel.Header.Set("If-Match", "2")
 	cancel.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	h.ServeHTTP(w, cancel)
 	if w.Code != 204 {
 		t.Fatalf("cancel %d %s", w.Code, w.Body.String())

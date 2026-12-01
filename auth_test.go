@@ -343,9 +343,10 @@ func TestTokenLifetimeConfigurationAndRefresh(t *testing.T) {
 	var gotStatuses []int
 	for status := range statuses {
 		gotStatuses = append(gotStatuses, status)
-		if status == http.StatusOK {
+		switch status {
+		case http.StatusOK:
 			wins++
-		} else if status == http.StatusUnauthorized || status == http.StatusServiceUnavailable {
+		case http.StatusUnauthorized, http.StatusServiceUnavailable:
 			losses++
 		}
 	}
@@ -440,7 +441,6 @@ func TestSQLiteForeignKeysEnabledAfterReconnect(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	connections = nil
 	conn, err := db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)

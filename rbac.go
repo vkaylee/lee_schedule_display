@@ -72,7 +72,7 @@ func loadUserAccess(db *ReadDB, userID int64) (int64, string, []string, error) {
 	if err != nil {
 		return 0, "", nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var raw []string
 	for rows.Next() {
 		var p string

@@ -270,7 +270,7 @@
         <fieldset class="block-toggles">
           <legend>{t('Widget hiển thị', 'Display widgets')}</legend>
           <div class="toggle-grid">
-            {#each displayBlocks as type}
+            {#each displayBlocks as type (type)}
               <button class="secondary" type="button" disabled={config.blocks.length >= 32} onclick={() => add(type)}>
                 <Icon name={widgetIcons[type]} />
                 <span>+ {labels[type]}</span>
@@ -404,7 +404,7 @@
                 {#if block.roomId && !rooms.some(room => room.id === block.roomId && room.active)}
                   <option value={String(block.roomId)} disabled>{rooms.find(room => room.id === block.roomId)?.name || `#${block.roomId}`} — {t('Không khả dụng', 'Unavailable')}</option>
                 {/if}
-                {#each rooms.filter(room => room.active) as room}
+                {#each rooms.filter(room => room.active) as room (room.id)}
                   <option value={String(room.id)}>{room.name}</option>
                 {/each}
               </select>
@@ -414,7 +414,7 @@
             <div class="prop-group">
               <span class="prop-label">{t('Bảng màu nhanh', 'Color presets')}</span>
               <div class="preset-row" role="group" aria-label={t('Bảng màu nhanh', 'Color presets')}>
-                {#each colorPresets as p}
+                {#each colorPresets as p (p.en)}
                   <button
                     type="button"
                     class="preset-chip"
@@ -588,7 +588,7 @@
               </label>
             </div>
             <div class="coordinates">
-              {#each ['x','y','w','h'] as field}
+              {#each ['x','y','w','h'] as field (field)}
                 <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
                   <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? 12 : 24} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
                 </label>
@@ -638,7 +638,7 @@
               </label>
             </div>
             <div class="coordinates">
-              {#each ['x','y','w','h'] as field}
+              {#each ['x','y','w','h'] as field (field)}
                 <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
                   <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? 12 : 24} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
                 </label>
@@ -648,7 +648,7 @@
         {:else if block.type === 'rectangle'}
           <label class="color-row">{t('Màu nền', 'Fill color')} <input type="color" value={block.color || '#e2e8f0'} oninput={(e) => replace(selected, { color:e.currentTarget.value })} /></label>
           <div class="coordinates">
-            {#each ['x','y','w','h'] as field}
+            {#each ['x','y','w','h'] as field (field)}
               <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
                 <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? 12 : 24} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
               </label>

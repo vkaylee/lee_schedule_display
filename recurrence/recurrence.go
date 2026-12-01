@@ -200,7 +200,7 @@ func validate(r Rule, from, to time.Time) error {
 			seen[day] = true
 		}
 	case Monthly:
-		if len(r.Weekdays) != 0 || !((r.MonthDay >= 1 && r.MonthDay <= 31 && r.Nth == 0) || (r.MonthDay == 0 && (r.Nth >= 1 && r.Nth <= 5 || r.Nth == -1) && r.NthWeekday >= time.Sunday && r.NthWeekday <= time.Saturday)) {
+		if len(r.Weekdays) != 0 || (r.MonthDay < 1 || r.MonthDay > 31 || r.Nth != 0) && (r.MonthDay != 0 || (r.Nth < 1 || r.Nth > 5) && r.Nth != -1 || r.NthWeekday < time.Sunday || r.NthWeekday > time.Saturday) {
 			return ErrInvalid
 		}
 	default:

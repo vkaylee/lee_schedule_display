@@ -37,7 +37,7 @@ func cloneDevice(db *WriteDB, session sessionCheck) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -108,7 +108,7 @@ func cloneDevice(db *WriteDB, session sessionCheck) http.HandlerFunc {
 		publishScheduleChange(db)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(clone)
+		_ = json.NewEncoder(w).Encode(clone)
 	}
 }
 
@@ -133,7 +133,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		type device struct {
 			ID       int64  `json:"id"`
 			Name     string `json:"name"`
@@ -158,7 +158,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(devices)
+		_ = json.NewEncoder(w).Encode(devices)
 	})
 	mutate := func(action string) http.HandlerFunc {
 		return post(func(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +167,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			var name string
@@ -197,7 +197,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				http.Error(w, "internal error", 500)
 				return
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 				http.Error(w, "internal error", 500)
 				return
@@ -206,7 +206,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			var allowed bool
 			err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 			if errors.Is(err, sql.ErrNoRows) {
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			if err != nil {
@@ -221,11 +221,12 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				_, err = tx.Exec("INSERT INTO devices(name,public_id) VALUES(?,lower(hex(randomblob(16))))", name)
 			} else {
 				var result sql.Result
-				if action == "rename" {
+				switch action {
+				case "rename":
 					result, err = tx.Exec("UPDATE devices SET name=? WHERE id=?", name, id)
-				} else if action == "reactivate" {
+				case "reactivate":
 					result, err = tx.Exec("UPDATE devices SET revoked=0 WHERE id=? AND revoked=1", id)
-				} else {
+				default:
 					result, err = tx.Exec("UPDATE devices SET revoked=1 WHERE id=? AND revoked=0", id)
 				}
 				if err == nil {
@@ -263,7 +264,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -281,7 +282,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -290,7 +291,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 		var allowed bool
 		err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		if err != nil {

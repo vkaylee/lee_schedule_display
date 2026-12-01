@@ -88,7 +88,7 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -117,11 +117,11 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "not found", 404)
 		case errors.Is(err, errSeriesUnauthorized):
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		case errors.Is(err, errSeriesForbidden):
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 		case errors.Is(err, errSeriesConflict):
-			http.Error(w, "conflict", 409)
+			http.Error(w, "conflict", http.StatusConflict)
 		case errors.Is(err, errSeriesInvalid):
 			http.Error(w, "invalid request", 400)
 		default:
@@ -135,7 +135,7 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -178,13 +178,13 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "not found", 404)
 		case errors.Is(err, errSeriesUnauthorized):
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		case errors.Is(err, errSeriesForbidden):
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 		case errors.Is(err, errSeriesException):
-			http.Error(w, "exception_conflict: existing occurrence exceptions would lose their original start", 409)
+			http.Error(w, "exception_conflict: existing occurrence exceptions would lose their original start", http.StatusConflict)
 		case errors.Is(err, errSeriesConflict):
-			http.Error(w, "conflict", 409)
+			http.Error(w, "conflict", http.StatusConflict)
 		case errors.Is(err, errSeriesInvalid), errors.Is(err, recurrence.ErrInvalid), errors.Is(err, recurrence.ErrLimit), errors.Is(err, recurrence.ErrUnbounded), errors.Is(err, recurrence.ErrLocalTime):
 			http.Error(w, "invalid recurrence or ambiguous/nonexistent local time", 400)
 		default:
@@ -198,7 +198,7 @@ func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in se
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
@@ -395,7 +395,7 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
@@ -440,13 +440,13 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 	for rows.Next() {
 		var o existingOccurrence
 		if err = rows.Scan(&o.originalStarts, &o.starts, &o.ends, &o.version, &o.canceled, &o.roomID, &o.isException); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		existing = append(existing, o)
 	}
 	if err = rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
 	if err = rows.Close(); err != nil {

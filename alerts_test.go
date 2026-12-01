@@ -215,7 +215,10 @@ func TestWorkerStartsAndRestarts(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		ticks := make(chan time.Time)
 		done := make(chan struct{})
-		go func() { defer close(done); conflictWorker(ctx, &WriteDB{db}, func() time.Time { return instant }, ticks) }()
+		go func() {
+			defer close(done)
+			conflictWorker(ctx, &WriteDB{db}, func() time.Time { return instant }, ticks)
+		}()
 		deadline := time.After(3 * time.Second)
 		for {
 			var last sql.NullInt64

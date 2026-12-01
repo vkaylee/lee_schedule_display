@@ -357,7 +357,7 @@ func buildPreviewResultTx(tx *sql.Tx, b booking, w seriesWindow, resolved []reso
 		for rows.Next() {
 			var c seriesPreviewConflict
 			if err := rows.Scan(&c.Kind, &c.ID, &c.RoomID, &c.Starts, &c.Ends, &c.Title, &c.Organizer, &c.Private); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return seriesPreviewResult{}, err
 			}
 			if c.Private {
@@ -370,7 +370,7 @@ func buildPreviewResultTx(tx *sql.Tx, b booking, w seriesWindow, resolved []reso
 			item.Conflicts = append(item.Conflicts, c)
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return seriesPreviewResult{}, err
 		}
 		if err := rows.Close(); err != nil {
@@ -385,10 +385,6 @@ func buildPreviewResultTx(tx *sql.Tx, b booking, w seriesWindow, resolved []reso
 		}
 	}
 	return result, nil
-}
-
-func previewSeries(db *WriteDB, token, csrf string, b booking, rule recurrence.Rule) (seriesPreviewResult, error) {
-	return previewSeriesWithExceptions(db, token, csrf, b, rule, nil)
 }
 
 func previewSeriesWithExceptions(db *WriteDB, token, csrf string, b booking, rule recurrence.Rule, exceptions []seriesExceptionInput) (seriesPreviewResult, error) {
@@ -410,7 +406,7 @@ func previewSeriesWithExceptions(db *WriteDB, token, csrf string, b booking, rul
 	if err != nil {
 		return seriesPreviewResult{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return seriesPreviewResult{}, err
 	}

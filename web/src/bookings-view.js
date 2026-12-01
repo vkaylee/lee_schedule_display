@@ -219,7 +219,7 @@ export function formatRecurrenceSummary(
   const iv = Math.max(1, Number(interval) || 1);
   const days = WEEKDAY_SHORT[lang];
 
-  let base = '';
+  let base;
   if (freq === 1) {
     base = iv === 1
       ? (lang === 'en' ? 'Daily' : lang === 'zh-CN' ? '每天' : 'Hàng ngày')
@@ -247,7 +247,7 @@ export function formatRecurrenceSummary(
     }
   }
 
-  let tail = '';
+  let tail;
   if (endMode === 'count') {
     const c = Math.max(1, Number(count) || 1);
     tail = lang === 'en' ? `${c} occurrences` : lang === 'zh-CN' ? `共 ${c} 场` : `${c} buổi`;

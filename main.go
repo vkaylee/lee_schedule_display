@@ -31,14 +31,14 @@ func handlerWithDatabasePools(writeDB *WriteDB, readDB *ReadDB, origin string, t
 	mux := chi.NewRouter()
 	mux.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	mux.MethodFunc(http.MethodHead, "/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 	})
 	mux.Get("/api/timezone", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"timezone": timezone.String()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"timezone": timezone.String()})
 	})
 	if writeDB.valid() && readDB.valid() {
 		auth := authHandlerWithReadPool(writeDB, readDB, origin, trustedProxy, timezone)
@@ -78,7 +78,7 @@ func handlerWithDatabasePools(writeDB *WriteDB, readDB *ReadDB, origin string, t
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if name != "" {
 			if f, err := dist.Open(name); err == nil {
-				f.Close()
+				_ = f.Close()
 			} else if strings.Contains(name, ".") {
 				http.NotFound(w, r)
 				return
@@ -138,8 +138,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer writeDB.Close()
-	defer readDB.Close()
+	defer func() { _ = writeDB.Close() }()
+	defer func() { _ = readDB.Close() }()
 	if err := writeDB.Ping(); err != nil {
 		log.Fatal(err)
 	}

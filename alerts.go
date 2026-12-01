@@ -19,7 +19,7 @@ func scanConflictRoom(db *WriteDB, now time.Time, room int64, attempt int64) err
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func scanConflictsAttempt(db *WriteDB, now time.Time, attempt int64) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
@@ -115,14 +115,14 @@ func runConflictScan(db *WriteDB, now time.Time) error {
 	for rows.Next() {
 		var id int64
 		if err = rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			_, statusErr := db.Exec("UPDATE conflict_scan_status SET failed=1 WHERE id=1 AND attempt=?", attempt)
 			return errors.Join(err, statusErr)
 		}
 		rooms = append(rooms, id)
 	}
 	if err = rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		_, statusErr := db.Exec("UPDATE conflict_scan_status SET failed=1 WHERE id=1 AND attempt=?", attempt)
 		return errors.Join(err, statusErr)
 	}
@@ -246,7 +246,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 			var roomLast, roomFrom, roomThrough sql.NullInt64
 			var roomFailed sql.NullBool
 			if err := rows.Scan(&room.RoomID, &room.Room, &roomLast, &roomFrom, &roomThrough, &roomFailed); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				http.Error(w, "internal error", 500)
 				return
 			}
@@ -260,7 +260,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 			rooms = append(rooms, room)
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			http.Error(w, "internal error", 500)
 			return
 		}
@@ -270,7 +270,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 		}
 		failed = failed || !allRoomsOK
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(struct {
+		_ = json.NewEncoder(w).Encode(struct {
 			LastSuccess    *int64       `json:"last_success"`
 			CheckedFrom    int64        `json:"checked_from"`
 			CheckedThrough int64        `json:"checked_through"`
@@ -307,7 +307,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		type alert struct {
 			ID           int64  `json:"id"`
 			RoomID       int64  `json:"room_id"`
@@ -353,7 +353,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(items)
+		_ = json.NewEncoder(w).Encode(items)
 	})
 	mux.HandleFunc("POST /api/alerts/{id}/acknowledge", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
@@ -361,7 +361,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -374,7 +374,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -383,7 +383,7 @@ func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *
 		var allowed bool
 		err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='alerts.acknowledge') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		if err != nil {

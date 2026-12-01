@@ -23,7 +23,7 @@
   let triggerEl = $state(null);
   let listboxEl = $state(null);
 
-  const listboxId = `${id}-listbox`;
+  let listboxId = $derived(`${id}-listbox`);
   const optionId = (index) => `${id}-option-${index}`;
   let current = $derived(LANGUAGES.find((item) => item.code === value) || LANGUAGES[0]);
 

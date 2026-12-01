@@ -19,6 +19,7 @@
   const displayMatch = window.location.pathname.match(/^\/display\/([0-9a-f]{32})$/);
 
   let t;
+  // eslint-disable-next-line svelte/no-reactive-functions -- legacy Svelte invalidates template {t(...)} calls when session.language changes
   $: t = (vi, en) => translate(vi, en, session?.language || 'vi');
   $: if (typeof document !== 'undefined') document.documentElement.lang = session?.language || 'vi';
   let username = '';
@@ -306,7 +307,9 @@
       if (!response.ok) return;
       const result = await response.json();
       if (session === currentSession) roles = result;
-    } catch {}
+    } catch {
+      // Role list is best-effort background metadata; keep existing state on failure.
+    }
   }
 
   async function loadUsers() {

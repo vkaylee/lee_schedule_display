@@ -32,7 +32,7 @@ func backupSQLite(source, destination string) error {
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if err := db.Ping(); err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
@@ -40,7 +40,7 @@ func backupSQLite(source, destination string) error {
 	if err != nil {
 		return fmt.Errorf("create temporary directory: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	snapshot := filepath.Join(dir, "snapshot.db")
 	if _, err := db.Exec("VACUUM main INTO ?", snapshot); err != nil {
 		return fmt.Errorf("create snapshot: %w", err)

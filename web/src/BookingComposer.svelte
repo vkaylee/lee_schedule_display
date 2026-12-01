@@ -680,7 +680,7 @@
       if (response.status === 409) {
         const text = await response.text();
         let parsed = null;
-        try { parsed = JSON.parse(text); } catch {}
+        try { parsed = JSON.parse(text); } catch { parsed = null; }
         if (parsed?.preview) {
           previewData = parsed.preview;
           initConflictChoices(parsed.preview.occurrences || [], true);
@@ -1041,7 +1041,7 @@
                     <fieldset class="weekdays-fieldset">
                       <legend>{t('Thứ trong tuần', 'Weekdays')}</legend>
                       <div class="weekdays-grid">
-                        {#each WEEKDAY_NAMES as [viDay, enDay], i}
+                        {#each WEEKDAY_NAMES as [viDay, enDay], i (i)}
                           <label class="weekday-chip">
                             <input type="checkbox" value={i} bind:group={repeatWeekdays} />
                             <span>{t(viDay, enDay)}</span>
@@ -1085,7 +1085,7 @@
                         <div>
                           <label for="composer-nth-weekday">{t('Thứ', 'Weekday')}</label>
                           <select id="composer-nth-weekday" bind:value={repeatNthWeekday}>
-                            {#each WEEKDAY_NAMES as [viDay, enDay], i}
+                            {#each WEEKDAY_NAMES as [viDay, enDay], i (i)}
                               <option value={i}>{t(viDay, enDay)}</option>
                             {/each}
                           </select>
@@ -1168,7 +1168,7 @@
                   </div>
 
                   <ul class="conflict-items">
-                    {#each occ.conflicts as c}
+                    {#each occ.conflicts as c, i (`${c.kind}-${c.starts}-${c.ends}-${i}`)}
                       {@const overlapStart = Math.max(occ.starts, c.starts)}
                       {@const overlapEnd = Math.min(occ.ends, c.ends)}
                       <li class="conflict-item">

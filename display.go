@@ -226,7 +226,7 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(c)
+		_ = json.NewEncoder(w).Encode(c)
 	})
 	mux.HandleFunc("POST /api/devices/{id}/display", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
@@ -234,7 +234,7 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := idOf(r)
@@ -255,7 +255,7 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -264,7 +264,7 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		var allowed bool
 		err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='displays.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
 		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		if err != nil {
@@ -345,7 +345,7 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		var raw, language, name string
 		err = tx.QueryRow("SELECT display_config,language,name FROM devices WHERE public_id=? AND revoked=0", value).Scan(&raw, &language, &name)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -378,7 +378,7 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(struct {
+		_ = json.NewEncoder(w).Encode(struct {
 			Config   displayConfig         `json:"config"`
 			Language string                `json:"language"`
 			Name     string                `json:"name"`

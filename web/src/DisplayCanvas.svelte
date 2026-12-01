@@ -192,7 +192,6 @@
     {@const statusText = ({ 'Không xác định':t('Không xác định', 'Unknown'), 'Đang họp':t('Đang họp', 'In meeting'), 'Trống':t('Trống', 'Available') }[status] || status)}
     {@const schedule = displaySchedule(roomData?.entries || [], scheduleNow ?? 0, roomData?.valid_until)}
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <section
       class="block widget-{block.type} {block.type} sublayout-{block.subLayout || 'default'}"
       class:available={(block.type === 'status' || block.type === 'room') && status === 'Trống'}
@@ -240,7 +239,7 @@
       {/if}
 
       {#if editing}
-        {#each ['n','s','e','w','ne','nw','se','sw'] as edge}
+        {#each ['n','s','e','w','ne','nw','se','sw'] as edge (edge)}
           <span class="resize {edge}" aria-hidden="true" onpointerdown={(event) => startResize(event, block, edge)} onpointermove={updateResize} onpointerup={finishResize} onpointercancel={cancelResize} onlostpointercapture={cancelResize}></span>
         {/each}
       {/if}

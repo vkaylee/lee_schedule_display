@@ -192,6 +192,7 @@
     color: var(--p-title-fg, var(--ink-primary, #0f172a));
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -357,7 +358,10 @@
   }
   :global(.block.widget-status.sublayout-reverse) .status-top { order: 2; }
   :global(.block.widget-status.sublayout-compact) { gap: 0.4rem; }
-  :global(.block.widget-status.sublayout-compact) .status-booking-title { -webkit-line-clamp: 1; }
+  :global(.block.widget-status.sublayout-compact) .status-booking-title {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
   :global(.block.widget-status.sublayout-compact) .status-meta { padding-top: 0.35rem; gap: 0.35rem; }
   @media (prefers-reduced-motion: reduce) {
     .status-beacon, .status-progress-fill {

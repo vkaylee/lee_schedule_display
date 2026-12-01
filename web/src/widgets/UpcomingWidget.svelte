@@ -50,7 +50,7 @@
 </div>
 {#if status !== 'Không xác định' && scheduleNow !== null && schedule.upcoming.length}
   <ul class="upcoming-list" use:fitUpcoming={{ entries: schedule.upcoming, block, scheduleNow, more: t('lịch khác', 'more meetings') }}>
-    {#each schedule.upcoming as entry, index}
+    {#each schedule.upcoming as entry, index (`${entry.starts}-${entry.ends}-${index}`)}
       {@const untilStart = index === 0 ? formatDuration(entry.starts - scheduleNow, language) : ''}
       {@const startTime = scheduleTime(entry.starts, scheduleNow)}
       {@const endTime = scheduleTime(entry.ends, entry.starts)}

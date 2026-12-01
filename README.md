@@ -5,7 +5,7 @@ Go API phục vụ SPA Svelte được embed trong binary. SQLite dùng driver G
 ## Yêu cầu
 
 - Docker Compose và LeeDevKit cho môi trường container.
-- Khi chạy trực tiếp: Go 1.26, Bun, Air (`go install github.com/air-verse/air@v1.61.7`).
+- Khi chạy trực tiếp: Go 1.26, Bun, Air (`go install github.com/air-verse/air@v1.67.4`).
 
 ## Đăng nhập quản trị
 

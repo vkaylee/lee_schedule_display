@@ -17,7 +17,7 @@ func mutateOccurrence(db *WriteDB, token, csrf string, series, original int64, b
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}

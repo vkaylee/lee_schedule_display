@@ -39,7 +39,7 @@ func registerRoomHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		rooms := []room{}
 		for rows.Next() {
 			var item room
@@ -54,7 +54,7 @@ func registerRoomHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(rooms)
+		_ = json.NewEncoder(w).Encode(rooms)
 	})
 	mutate := func(create bool) http.HandlerFunc {
 		return post(func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +63,7 @@ func registerRoomHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			var input struct {
@@ -90,14 +90,14 @@ func registerRoomHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 				http.Error(w, "internal error", 500)
 				return
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			if _, err = tx.Exec("UPDATE users SET active = active WHERE 0"); err != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}
 			_, allowed, err := txActorPermission(tx, token, csrf, "rooms.manage")
 			if errors.Is(err, sql.ErrNoRows) {
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			if err != nil {
@@ -114,7 +114,7 @@ func registerRoomHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 				return
 			}
 			if duplicate {
-				http.Error(w, "conflict", 409)
+				http.Error(w, "conflict", http.StatusConflict)
 				return
 			}
 			if create {

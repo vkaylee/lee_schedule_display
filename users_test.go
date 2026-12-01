@@ -252,4 +252,3 @@ func TestDisplayNameInSessionAndUsers(t *testing.T) {
 		t.Fatalf("users=%d %s", users.Code, users.Body.String())
 	}
 }
-

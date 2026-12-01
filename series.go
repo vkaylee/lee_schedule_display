@@ -92,7 +92,7 @@ func storeSeriesWithOptions(db *WriteDB, token, csrf string, b booking, rule rec
 	if err != nil {
 		return seriesPreviewResult{}, false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return seriesPreviewResult{}, false, err
 	}
@@ -226,9 +226,10 @@ func insertSeriesTx(tx *sql.Tx, actor int64, b booking, encoded, payloadHash []b
 			r := resolved[i]
 			canceled, skipped := 0, 0
 			var roomArg any
-			if r.action == "skip" {
+			switch r.action {
+			case "skip":
 				canceled, skipped = 1, 1
-			} else if r.action == "override" {
+			case "override":
 				roomArg = r.roomID
 			}
 			args = append(args, id, r.originalStarts, r.starts, r.ends, canceled, skipped, roomArg)
@@ -305,7 +306,7 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		type occurrence struct {
 			Starts               int64  `json:"starts"`
 			Ends                 int64  `json:"ends"`
@@ -389,7 +390,7 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(items)
+		_ = json.NewEncoder(w).Encode(items)
 	})
 	mutate := func(cancel bool) http.HandlerFunc {
 		return post(func(w http.ResponseWriter, r *http.Request) {
@@ -398,7 +399,7 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -431,11 +432,11 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			case errors.Is(err, sql.ErrNoRows):
 				http.Error(w, "not found", 404)
 			case errors.Is(err, errSeriesConflict):
-				http.Error(w, "conflict", 409)
+				http.Error(w, "conflict", http.StatusConflict)
 			case errors.Is(err, errSeriesUnauthorized):
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 			case errors.Is(err, errSeriesForbidden):
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 			case errors.Is(err, errSeriesInvalid):
 				http.Error(w, "invalid request", 400)
 			default:
@@ -453,7 +454,7 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		var x seriesInput
@@ -478,9 +479,9 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 		case err == nil:
 			w.WriteHeader(201)
 		case errors.Is(err, errSeriesUnauthorized):
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		case errors.Is(err, errSeriesForbidden):
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 		case errors.Is(err, errSeriesConflict):
 			if hasPreview {
 				w.Header().Set("Cache-Control", "no-store")
@@ -492,7 +493,7 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				}{"conflict", preview})
 				return
 			}
-			http.Error(w, "conflict", 409)
+			http.Error(w, "conflict", http.StatusConflict)
 		case errors.Is(err, errSeriesInvalid), errors.Is(err, recurrence.ErrInvalid), errors.Is(err, recurrence.ErrLimit), errors.Is(err, recurrence.ErrUnbounded), errors.Is(err, recurrence.ErrLocalTime):
 			http.Error(w, "invalid recurrence or ambiguous/nonexistent local time", 400)
 		default:

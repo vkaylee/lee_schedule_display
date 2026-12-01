@@ -66,8 +66,8 @@ export function createStatsStream({
     setState(lastEventAt ? 'reconnecting' : 'connecting');
     source = new EventSourceImpl(url);
     source.addEventListener('stats', (event) => {
-      let parsed = null;
-      try { parsed = JSON.parse(event.data); } catch { parsed = null; }
+      let parsed;
+      try { parsed = JSON.parse(event.data); } catch { return; }
       const stats = parseStats(parsed);
       if (!stats) return;
       lastEventAt = now();

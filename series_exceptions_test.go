@@ -210,10 +210,10 @@ func TestCreateSeriesWithSkipAndOverrideExceptions(t *testing.T) {
 		end   int64
 		want  int
 	}{
-		{1, start.Unix(), start.Add(time.Hour).Unix(), http.StatusCreated},       // skipped slot free
-		{1, day2.Unix(), day2.Add(time.Hour).Unix(), http.StatusCreated},         // original slot of moved occurrence free
-		{2, movedStart, movedEnd, http.StatusConflict},                           // moved slot on Room 2 blocked
-		{1, day3.Unix(), day3.Add(time.Hour).Unix(), http.StatusConflict},        // day3 normal occurrence blocked
+		{1, start.Unix(), start.Add(time.Hour).Unix(), http.StatusCreated}, // skipped slot free
+		{1, day2.Unix(), day2.Add(time.Hour).Unix(), http.StatusCreated},   // original slot of moved occurrence free
+		{2, movedStart, movedEnd, http.StatusConflict},                     // moved slot on Room 2 blocked
+		{1, day3.Unix(), day3.Add(time.Hour).Unix(), http.StatusConflict},  // day3 normal occurrence blocked
 	} {
 		w := postJSON(t, h, "/api/bookings", token, csrf, map[string]any{
 			"room_id": slot.room, "title": "Probe", "organizer": "admin", "private": false,

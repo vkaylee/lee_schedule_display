@@ -98,6 +98,7 @@ const roomSelect = editor.match(/<select\b[^]*?onchange=\{\(e\) => replace\(sele
 assert.ok(roomSelect, 'widget room select exists');
 const source = `<script>let { block, rooms } = $props(); const t = (vi, en) => en; const replace = () => {}; let selected = '';</script>${roomSelect}`;
 const compiled = compile(source, { generate: 'server' }).js.code;
+// eslint-disable-next-line svelte/no-svelte-internal -- test renders extracted template snippet compiled with generate:'server'
 const server = await import('svelte/internal/server');
 const RoomSelect = new Function('$', compiled.replace("import * as $ from 'svelte/internal/server';", '').replace('export default function', 'return function'))(server);
 const roomOptions = [{ id: 1, name: 'Alpha', active: true }, { id: 2, name: 'Beta', active: false }];

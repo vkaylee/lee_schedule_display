@@ -36,14 +36,14 @@ func (r *ReadDB) BeginTx(ctx context.Context) (*sql.Tx, error) {
 	return r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 }
 
-func (r *ReadDB) Stats() sql.DBStats { return r.db.Stats() }
-func (r *ReadDB) Close() error { return r.db.Close() }
-func (r *ReadDB) valid() bool { return r != nil && r.db != nil }
-func (r *ReadDB) setMaxIdleConns(n int) { r.db.SetMaxIdleConns(n) }
-func (w *WriteDB) Stats() sql.DBStats { return w.db.Stats() }
-func (w *WriteDB) Close() error { return w.db.Close() }
-func (w *WriteDB) valid() bool { return w != nil && w.db != nil }
-func (w *WriteDB) Ping() error { return w.db.Ping() }
+func (r *ReadDB) Stats() sql.DBStats       { return r.db.Stats() }
+func (r *ReadDB) Close() error             { return r.db.Close() }
+func (r *ReadDB) valid() bool              { return r != nil && r.db != nil }
+func (r *ReadDB) setMaxIdleConns(n int)    { r.db.SetMaxIdleConns(n) }
+func (w *WriteDB) Stats() sql.DBStats      { return w.db.Stats() }
+func (w *WriteDB) Close() error            { return w.db.Close() }
+func (w *WriteDB) valid() bool             { return w != nil && w.db != nil }
+func (w *WriteDB) Ping() error             { return w.db.Ping() }
 func (w *WriteDB) Begin() (*sql.Tx, error) { return w.db.Begin() }
 func (w *WriteDB) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
 	return w.db.BeginTx(ctx, opts)
@@ -100,22 +100,22 @@ func openDatabasePools(path string, readLimit int) (*ReadDB, *WriteDB, error) {
 	write.SetMaxOpenConns(1)
 	var mode string
 	if err = write.QueryRow("PRAGMA journal_mode=WAL").Scan(&mode); err != nil {
-		write.Close()
+		_ = write.Close()
 		return nil, nil, err
 	}
 	if !strings.EqualFold(mode, "wal") {
-		write.Close()
+		_ = write.Close()
 		return nil, nil, fmt.Errorf("SQLite WAL unavailable: %s", mode)
 	}
 	read, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
 	if err != nil {
-		write.Close()
+		_ = write.Close()
 		return nil, nil, err
 	}
 	read.SetMaxOpenConns(readLimit)
 	if err = read.Ping(); err != nil {
-		read.Close()
-		write.Close()
+		_ = read.Close()
+		_ = write.Close()
 		return nil, nil, err
 	}
 	return &ReadDB{read}, &WriteDB{write}, nil

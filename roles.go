@@ -83,7 +83,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		roles := make([]roleRecord, 0)
 		byID := make(map[int64]int)
 		for rows.Next() {
@@ -106,7 +106,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer permRows.Close()
+		defer func() { _ = permRows.Close() }()
 		for permRows.Next() {
 			var roleID int64
 			var perm string
@@ -153,7 +153,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -240,7 +240,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -330,7 +330,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -405,7 +405,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -465,7 +465,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post 
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		entries := make([]struct {
 			ID           int64  `json:"id"`
 			Actor        string `json:"actor"`

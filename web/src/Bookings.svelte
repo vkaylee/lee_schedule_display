@@ -966,7 +966,7 @@
                 <Icon name="chevron-right" />
               </button>
               {#if timelineHeading.label}
-                <span class="date-nav-label">{timelineHeading.label}{#if timelineHeading.date}{' · '}{timelineHeading.date}{/if}</span>
+                <span class="date-nav-label">{timelineHeading.label}{#if timelineHeading.date} · {timelineHeading.date}{/if}</span>
               {/if}
             </div>
           {:else}

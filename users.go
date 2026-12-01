@@ -38,7 +38,7 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"url": settings.url, "bind_dn": settings.bindDN, "base_dn": settings.baseDN, "configured": configured})
+		_ = json.NewEncoder(w).Encode(map[string]any{"url": settings.url, "bind_dn": settings.bindDN, "base_dn": settings.baseDN, "configured": configured})
 	})
 	mux.HandleFunc("POST /api/admin/ldap/test", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
@@ -84,7 +84,7 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, 
 			http.Error(w, code, http.StatusBadGateway)
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		conn.SetTimeout(5 * time.Second)
 		if err := conn.Bind(settings.bindDN, settings.bindPassword); err != nil {
 			http.Error(w, "bind_failed", http.StatusBadGateway)
@@ -132,14 +132,14 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, 
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		var admin bool
 		if err = tx.QueryRow("SELECT users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&admin); err != nil || !admin {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		if _, err = tx.Exec("INSERT INTO ldap_config(id,url,bind_dn,bind_password,base_dn) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,bind_dn=excluded.bind_dn,bind_password=excluded.bind_password,base_dn=excluded.base_dn", settings.url, settings.bindDN, settings.bindPassword, settings.baseDN); err != nil {
@@ -166,7 +166,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		users := make([]struct {
 			ID          int64  `json:"id"`
 			Username    string `json:"username"`
@@ -199,7 +199,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(users)
+		_ = json.NewEncoder(w).Encode(users)
 	})
 
 	mutate := func(action string) http.HandlerFunc {
@@ -209,7 +209,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			var target int64
@@ -248,7 +248,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 				http.Error(w, "internal error", 500)
 				return
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			// Acquire the SQLite write lock before revalidating authorization and invariants.
 			if _, err = tx.Exec("UPDATE users SET active = active WHERE 0"); err != nil {
 				http.Error(w, "internal error", 500)
@@ -257,7 +257,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			var actor int64
 			err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.csrf = ? AND sessions.expires > ? AND users.active = 1 AND users.is_admin=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor)
 			if errors.Is(err, sql.ErrNoRows) {
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			if err != nil {
@@ -271,7 +271,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 					return
 				}
 				if exists != 0 {
-					http.Error(w, "conflict", 409)
+					http.Error(w, "conflict", http.StatusConflict)
 					return
 				}
 				var result sql.Result
@@ -291,7 +291,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 					return
 				}
 				if !active {
-					http.Error(w, "conflict", 409)
+					http.Error(w, "conflict", http.StatusConflict)
 					return
 				}
 				if action == "disable" {
@@ -301,7 +301,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 						return
 					}
 					if count <= 1 {
-						http.Error(w, "conflict", 409)
+						http.Error(w, "conflict", http.StatusConflict)
 						return
 					}
 					if targetAdmin {
@@ -310,7 +310,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 							return
 						}
 						if count <= 1 {
-							http.Error(w, "conflict", 409)
+							http.Error(w, "conflict", http.StatusConflict)
 							return
 						}
 					}
@@ -345,7 +345,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -365,7 +365,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			http.Error(w, "internal error", 500)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -373,7 +373,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 		var actor int64
 		err = tx.QueryRow("SELECT users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1 AND users.is_admin=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&actor)
 		if err != nil {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		var ldap, targetAdmin bool
@@ -387,7 +387,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 			return
 		}
 		if !ldap {
-			http.Error(w, "conflict", 409)
+			http.Error(w, "conflict", http.StatusConflict)
 			return
 		}
 		if targetAdmin && !*input.Admin {
@@ -397,7 +397,7 @@ func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *R
 				return
 			}
 			if count <= 1 {
-				http.Error(w, "conflict", 409)
+				http.Error(w, "conflict", http.StatusConflict)
 				return
 			}
 		}

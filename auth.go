@@ -107,7 +107,7 @@ func checkLDAPSubject(subject string) (bool, error) {
 	if err != nil {
 		return adStatus.onConnectionError(subject), err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	conn.SetTimeout(5 * time.Second)
 	if err := conn.Bind(settings.bindDN, settings.bindPassword); err != nil {
 		return adStatus.onConnectionError(subject), err
@@ -153,7 +153,7 @@ func ldapAuthenticate(username, password string) (subject, displayName string, o
 	if dialErr != nil {
 		return "", "", false, dialErr
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	conn.SetTimeout(5 * time.Second)
 	if bindErr := conn.Bind(settings.bindDN, settings.bindPassword); bindErr != nil {
 		return "", "", false, bindErr
@@ -278,13 +278,13 @@ func inspectDatabaseState(ctx context.Context, db *WriteDB) (dbMigrationState, e
 	if err != nil {
 		return state, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return state, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&state.userVersion); err != nil {
 		return state, err
@@ -311,13 +311,13 @@ func verifyPostMigration(ctx context.Context, db *WriteDB, version int64) error 
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if err := verifyCompatibleSchema(ctx, tx); err != nil {
 		return err
@@ -407,11 +407,11 @@ func verifyForeignKeys(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if rows.Next() {
-		rows.Close()
+		_ = rows.Close()
 		return errors.New("database migration left foreign key violations")
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
 	return rows.Close()
@@ -463,7 +463,7 @@ func resetDevAccount(db *WriteDB, dev bool, username, password string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec(`INSERT INTO users (username, salt, password_hash) VALUES (?, ?, ?) ON CONFLICT(username) DO UPDATE SET salt=excluded.salt, password_hash=excluded.password_hash`, username, salt, hash); err != nil {
 		return err
 	}
@@ -570,7 +570,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.Header.Get("Origin") != origin {
-				http.Error(w, "forbidden", 403)
+				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 			next(w, r)
@@ -606,7 +606,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			client = netip.PrefixFrom(client, 64).Masked().Addr()
 		}
 		if !limit.allow(client.String()) {
-			http.Error(w, "too many requests", 429)
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return
 		}
 		var input struct {
@@ -635,16 +635,16 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 				return
 			}
 			if localExists != 0 {
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			subject, ldapDisplayName, valid, ldapErr := ldapAuthenticate(input.Username, input.Password)
 			if ldapErr != nil {
-				http.Error(w, "authentication unavailable", 503)
+				http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			if !valid {
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			result, insertErr := db.Exec("INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject,display_name) VALUES(?,?,?,0,?,?) ON CONFLICT(username) DO NOTHING", input.Username, make([]byte, 16), make([]byte, 32), subject, ldapDisplayName)
@@ -653,11 +653,11 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 				return
 			}
 			if n, _ := result.RowsAffected(); n == 0 {
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			if err := readDB.QueryRow("SELECT id,is_admin FROM users WHERE username=? AND ldap_subject=? AND active=1", input.Username, subject).Scan(&id, &isAdmin); err != nil {
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			salt, hash = make([]byte, 16), make([]byte, 32)
@@ -668,27 +668,27 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 				return
 			}
 			if subtle.ConstantTimeCompare(hash, candidate) != 1 {
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 		} else {
 			valid, statusErr := checkLDAPSubject(subject)
 			if statusErr != nil && !valid {
-				http.Error(w, "authentication unavailable", 503)
+				http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			if !valid {
 				_, _ = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			subject2, ldapDisplayName2, authenticated, authErr := ldapAuthenticate(input.Username, input.Password)
 			if authErr != nil {
-				http.Error(w, "authentication unavailable", 503)
+				http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			if !authenticated || subject2 != subject {
-				http.Error(w, "invalid credentials", 401)
+				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			if ldapDisplayName2 != "" {
@@ -724,7 +724,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			return
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
-			http.Error(w, "invalid credentials", 401)
+			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
 		if _, err := db.Exec("INSERT INTO refresh_sessions(session_hash,refresh_hash,access_hash,csrf,refresh_expires) VALUES(?,?,?,?,?)", tokenHash(token), tokenHash(refresh), tokenHash(token), csrf, refreshExpires.Unix()); err != nil {
@@ -750,7 +750,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"username":     input.Username,
 			"display_name": displayName,
 			"csrf_token":   csrf,
@@ -765,7 +765,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 		w.Header().Set("Cache-Control", "no-store")
 		cookies := r.CookiesNamed(cookieName)
 		if len(cookies) != 1 || len(cookies[0].Value) != 43 {
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return "", "", "", false
 		}
 		c := cookies[0]
@@ -773,7 +773,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 		var isAdmin bool
 		err := readDB.QueryRow("SELECT users.username, sessions.csrf, users.ldap_subject, users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(c.Value), tokenHash(c.Value), tokenHash(c.Value), time.Now().Unix()).Scan(&username, &csrf, &subject, &isAdmin)
 		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return "", "", "", false
 		}
 		if err != nil {
@@ -786,12 +786,12 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 				if statusErr == nil {
 					_, _ = db.Exec("DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE ldap_subject=?)", subject)
 				}
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return "", "", "", false
 			}
 		}
 		if !routeAllowed(r.Pattern, isAdmin) {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return "", "", "", false
 		}
 		return c.Value, username, csrf, true
@@ -841,7 +841,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		var userID int64
 		var subject, currentCSRF string
 		err = tx.QueryRow("SELECT users.id, users.ldap_subject, refresh_sessions.csrf FROM sessions JOIN users ON users.id=sessions.user_id JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE refresh_sessions.refresh_hash=? AND refresh_sessions.refresh_expires>? AND users.active=1", tokenHash(cookies[0].Value), now.Unix()).Scan(&userID, &subject, &currentCSRF)
@@ -970,7 +970,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"username":     username,
 			"display_name": displayName,
 			"csrf_token":   csrf,
@@ -987,7 +987,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		var input struct {
@@ -1005,7 +1005,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			return
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -1018,7 +1018,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			accessHash := tokenHash(accessCookies[0].Value)
 			if err := readDB.QueryRow("SELECT sessions.csrf FROM sessions LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>?", accessHash, accessHash, time.Now().Unix()).Scan(&csrf); err == nil {
 				if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-					http.Error(w, "forbidden", 403)
+					http.Error(w, "forbidden", http.StatusForbidden)
 					return
 				}
 				tx, err := db.BeginTx(r.Context(), nil)
@@ -1026,7 +1026,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 					http.Error(w, "internal error", 500)
 					return
 				}
-				defer tx.Rollback()
+				defer func() { _ = tx.Rollback() }()
 				if _, err := tx.Exec("DELETE FROM refresh_sessions WHERE session_hash=? AND access_hash=?", accessHash, accessHash); err != nil {
 					http.Error(w, "internal error", 500)
 					return
@@ -1058,7 +1058,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
 			}
-			defer tx.Rollback()
+			defer func() { _ = tx.Rollback() }()
 			var sessionHash []byte
 			err = tx.QueryRow("SELECT session_hash FROM refresh_sessions WHERE refresh_hash=? AND csrf=? AND refresh_expires>?", tokenHash(refresh[0].Value), csrfCookies[0].Value, time.Now().Unix()).Scan(&sessionHash)
 			if errors.Is(err, sql.ErrNoRows) {

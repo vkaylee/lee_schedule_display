@@ -44,7 +44,7 @@ func materializeUnbounded(db *WriteDB, from, to time.Time) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
@@ -89,13 +89,13 @@ func materializeUnboundedRoomTx(tx *sql.Tx, from, to time.Time, roomID int64) er
 	for rows.Next() {
 		var e entry
 		if err = rows.Scan(&e.id, &e.raw); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		all = append(all, e)
 	}
 	if err = rows.Err(); err != nil {
-		rows.Close()
+		_ = rows.Close()
 		return err
 	}
 	if err = rows.Close(); err != nil {

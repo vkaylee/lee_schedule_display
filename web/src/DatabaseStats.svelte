@@ -64,7 +64,7 @@
 
   {#if stats}
     <div class="db-stats-grid" class:db-stats-stale={streamState === 'stale'}>
-      {#each poolNames as pool}
+      {#each poolNames as pool (pool)}
         {@const p = stats[pool]}
         <article class="db-pool-card" aria-label={poolLabel(pool)}>
           <h3 class="db-pool-title">{poolLabel(pool)}</h3>

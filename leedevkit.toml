@@ -22,7 +22,7 @@ setup_command = ["sh", "-c", "bun install --cwd web --frozen-lockfile && bun run
 setup_command = ["sh", "-c", "bun install --cwd web --frozen-lockfile && bun run --cwd web build"]
 
 [test.gates.lint-go]
-command = ["go", "vet", "./..."]
+command = ["sh", "-c", "golangci-lint run && bun run --cwd web lint"]
 setup_command = ["sh", "-c", "bun install --cwd web --frozen-lockfile && bun run --cwd web build"]
 
 [targets]
