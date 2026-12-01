@@ -182,7 +182,7 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	if err := migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO users(username,display_name,salt,password_hash) VALUES ('alice','Alice A',X'01',X'02'),('bob','Bob B',X'03',X'04'); INSERT INTO rooms(name) VALUES ('Boardroom');`); err != nil {
+	if _, err := db.Exec(`INSERT INTO users(username,display_name,salt,password_hash) VALUES ('alice','Alice A',X'01',X'02'),('bob','Bob B',X'03',X'04'); INSERT INTO rooms(name) VALUES ('Boardroom'),('Focus Room');`); err != nil {
 		t.Fatal(err)
 	}
 	aliceToken, bobToken := strings.Repeat("a", 43), strings.Repeat("b", 43)
@@ -210,7 +210,7 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Sprint","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600}`, aliceToken); w.Code != 201 {
 		t.Fatalf("create booking=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/bookings/1", `{"room_id":1,"title":"Sprint v2","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, bobToken); w.Code != 204 {
+	if w := req("POST", "/api/bookings/1", `{"room_id":2,"title":"Sprint v2","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, bobToken); w.Code != 204 {
 		t.Fatalf("update booking=%d %s", w.Code, w.Body.String())
 	}
 	if w := req("POST", "/api/bookings/1/cancel", "", bobToken, "If-Match", "2"); w.Code != 204 {
@@ -219,7 +219,13 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	if w := req("POST", "/api/series", `{"room_id":1,"title":"Standup","organizer":"Lead","private":false,"starts":1700010000,"duration_seconds":1800,"frequency":1,"interval":1,"count":2,"exceptions":[{"original_starts":1700010000,"action":"skip"}]}`, aliceToken); w.Code != 201 {
 		t.Fatalf("create series=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/series/1/cancel", `{"scope":"all"}`, bobToken, "If-Match", "1"); w.Code != 204 {
+	if w := req("POST", "/api/series/1/occurrences/1700096400", `{"room_id":2,"title":"Standup Room 2","organizer":"Lead","private":false,"starts":1700096400,"ends":1700098200,"version":1}`, bobToken); w.Code != 204 {
+		t.Fatalf("update occurrence=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/series/1", `{"scope":"all","version":1,"room_id":1,"title":"Standup Renamed","organizer":"Lead 2","private":false,"starts":1700010000,"duration_seconds":2700,"frequency":1,"interval":1,"count":2}`, bobToken); w.Code != 204 {
+		t.Fatalf("update series=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/series/1/cancel", `{"scope":"all"}`, bobToken, "If-Match", "2"); w.Code != 204 {
 		t.Fatalf("cancel series=%d %s", w.Code, w.Body.String())
 	}
 
@@ -234,15 +240,21 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 		}
 	}
 
+	type auditChange struct {
+		Field string `json:"field"`
+		Old   any    `json:"old"`
+		New   any    `json:"new"`
+	}
 	type auditItem struct {
-		Kind             string `json:"kind"`
-		BookingID        int64  `json:"booking_id"`
-		SeriesID         int64  `json:"series_id"`
-		RoomName         string `json:"room_name"`
-		Title            string `json:"title"`
-		Action           string `json:"action"`
-		ActorUsername    string `json:"actor_username"`
-		ActorDisplayName string `json:"actor_display_name"`
+		Kind             string        `json:"kind"`
+		BookingID        int64         `json:"booking_id"`
+		SeriesID         int64         `json:"series_id"`
+		RoomName         string        `json:"room_name"`
+		Title            string        `json:"title"`
+		Action           string        `json:"action"`
+		Changes          []auditChange `json:"changes"`
+		ActorUsername    string        `json:"actor_username"`
+		ActorDisplayName string        `json:"actor_display_name"`
 	}
 	decodeAudit := func(path string) []auditItem {
 		w := req("GET", path, "", aliceToken)
@@ -260,12 +272,30 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	if len(bAudit) != 3 || bAudit[0].Action != "cancel" || bAudit[0].ActorUsername != "bob" || bAudit[0].ActorDisplayName != "Bob B" || bAudit[2].Action != "create" || bAudit[2].ActorUsername != "alice" {
 		t.Fatalf("unexpected booking audit: %+v", bAudit)
 	}
+	if len(bAudit[1].Changes) != 2 || bAudit[1].Changes[0] != (auditChange{Field: "room", Old: "Boardroom", New: "Focus Room"}) || bAudit[1].Changes[1] != (auditChange{Field: "title", Old: "Sprint", New: "Sprint v2"}) {
+		t.Fatalf("unexpected booking diff: %+v", bAudit[1].Changes)
+	}
 	sAudit := decodeAudit("/api/bookings/audit?series_id=1")
-	if len(sAudit) < 3 {
+	if len(sAudit) < 5 {
 		t.Fatalf("expected series + occurrence audit items, got %+v", sAudit)
 	}
+	var sawSeriesDiff, sawOccDiff bool
+	for _, item := range sAudit {
+		if item.Kind == "series" && item.Action == "update_all" && len(item.Changes) == 3 {
+			sawSeriesDiff = item.Changes[0] == (auditChange{Field: "title", Old: "Standup", New: "Standup Renamed"}) &&
+				item.Changes[1] == (auditChange{Field: "organizer", Old: "Lead", New: "Lead 2"}) &&
+				item.Changes[2].Field == "duration_seconds"
+		}
+		if item.Kind == "occurrence" && item.Action == "update" && len(item.Changes) == 2 {
+			sawOccDiff = item.Changes[0] == (auditChange{Field: "room", Old: "Boardroom", New: "Focus Room"}) &&
+				item.Changes[1] == (auditChange{Field: "title", Old: "Standup", New: "Standup Room 2"})
+		}
+	}
+	if !sawSeriesDiff || !sawOccDiff {
+		t.Fatalf("missing expected series/occurrence diffs in %+v", sAudit)
+	}
 	allAudit := decodeAudit("/api/bookings/audit")
-	if len(allAudit) != len(bAudit)+len(sAudit) || allAudit[0].RoomName != "Boardroom" {
+	if len(allAudit) != len(bAudit)+len(sAudit) || allAudit[0].RoomName != "Focus Room" {
 		t.Fatalf("unexpected combined audit: %+v", allAudit)
 	}
 }

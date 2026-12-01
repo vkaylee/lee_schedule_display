@@ -31,15 +31,16 @@ func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b 
 	if !allowed {
 		return errSeriesForbidden
 	}
-	var version int64
-	var canceled, seriesCanceled bool
-	err = tx.QueryRow("SELECT o.version,o.canceled,s.canceled FROM series_occurrences o JOIN booking_series s ON s.id=o.series_id WHERE o.series_id=? AND o.original_starts=?", series, original).Scan(&version, &canceled, &seriesCanceled)
+	var oldOcc booking
+	var seriesCanceled bool
+	err = tx.QueryRow("SELECT o.version,o.canceled,s.canceled,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.starts,o.ends FROM series_occurrences o JOIN booking_series s ON s.id=o.series_id WHERE o.series_id=? AND o.original_starts=?", series, original).Scan(&oldOcc.Version, &oldOcc.Canceled, &seriesCanceled, &oldOcc.RoomID, &oldOcc.Title, &oldOcc.Organizer, &oldOcc.Private, &oldOcc.Starts, &oldOcc.Ends)
 	if err != nil {
 		return err
 	}
-	if canceled || seriesCanceled || version != b.Version {
+	if oldOcc.Canceled || seriesCanceled || oldOcc.Version != b.Version {
 		return errSeriesConflict
 	}
+	var detail string
 	if !cancel {
 		var active bool
 		err = tx.QueryRow("SELECT active FROM rooms WHERE id=?", b.RoomID).Scan(&active)
@@ -60,6 +61,7 @@ func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b 
 		if conflict {
 			return errSeriesConflict
 		}
+		detail = encodeScheduleDiff(tx, oldOcc.RoomID, oldOcc.Title, oldOcc.Organizer, oldOcc.Private, oldOcc.Starts, oldOcc.Ends, b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends)
 		_, err = tx.Exec("UPDATE series_occurrences SET room_id=?,title=?,organizer=?,private=?,starts=?,ends=?,version=version+1 WHERE series_id=? AND original_starts=?", b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends, series, original)
 	} else {
 		_, err = tx.Exec("UPDATE series_occurrences SET canceled=1,version=version+1 WHERE series_id=? AND original_starts=?", series, original)
@@ -71,7 +73,7 @@ func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b 
 	if cancel {
 		action = "cancel"
 	}
-	if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) VALUES(?,?,?,?,?)", actor, series, original, action, time.Now().Unix()); err != nil {
+	if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,detail,created_at) VALUES(?,?,?,?,?,?)", actor, series, original, action, detail, time.Now().Unix()); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

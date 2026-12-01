@@ -24,7 +24,7 @@ func TestPrivateBookingReadsFollowCurrentPermission(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash,is_admin,display_name) VALUES ('viewer',X'01',X'02',0,''),('admin',X'01',X'02',1,''),('secret_booker',X'01',X'02',0,'Secret Booker');
 INSERT INTO rooms(name) VALUES('room');
 INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'secret booking','secret host',1,100,200),(1,'public booking','public host',0,200,300);
-INSERT INTO booking_audit(actor_id,booking_id,action,created_at) VALUES(3,1,'create',100),(2,2,'create',100);
+INSERT INTO booking_audit(actor_id,booking_id,action,detail,created_at) VALUES(3,1,'create','',100),(3,1,'update','[{"field":"title","old":"secret old title","new":"secret booking"}]',101),(2,2,'create','',100),(2,2,'update','[{"field":"title","old":"secret prior title","new":"public booking"},{"field":"private","old":true,"new":false}]',101);
 INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id) VALUES(1,'secret series','secret series host',1,'{}',1),(1,'public series','public series host',0,'{}',1),(1,'secret creator series','secret creator host',1,'{}',3);
 INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(3,3,'create',100),(2,2,'create',100);
 INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) VALUES(3,2,300,'update',100);
@@ -61,6 +61,8 @@ INSERT INTO series_occurrences(series_id,original_starts,starts,ends,private,tit
 			{series, "secret_booker"},
 			{series, "Secret Booker"},
 			{audit, "secret booking"},
+			{audit, "secret old title"},
+			{audit, "secret prior title"},
 			{audit, "secret creator series"},
 			{audit, "secret occurrence"},
 			{audit, "secret_booker"},

@@ -299,12 +299,69 @@
       case 'cancel': return t('Hủy lịch', 'Canceled');
       case 'update_all': return t('Sửa toàn chuỗi', 'Updated series');
       case 'update_from': return t('Sửa từ buổi', 'Updated from occurrence');
+      case 'split_old': return t('Tách chuỗi (phần cũ)', 'Split series (prior)');
+      case 'split_new': return t('Tách chuỗi (phần mới)', 'Split series (new)');
       case 'cancel_all': return t('Hủy toàn chuỗi', 'Canceled series');
       case 'cancel_from': return t('Hủy từ buổi', 'Canceled from occurrence');
       case 'skip': return t('Bỏ qua buổi', 'Skipped occurrence');
       case 'override': return t('Đổi buổi', 'Overrode occurrence');
       default: return action;
     }
+  }
+  function auditFieldLabel(field) {
+    switch (field) {
+      case 'room': return t('Phòng', 'Room');
+      case 'title': return t('Tiêu đề', 'Title');
+      case 'organizer': return t('Người tổ chức', 'Organizer');
+      case 'private': return t('Riêng tư', 'Private');
+      case 'starts': return t('Bắt đầu', 'Start');
+      case 'ends': return t('Kết thúc', 'End');
+      case 'duration_seconds': return t('Thời lượng', 'Duration');
+      case 'frequency': return t('Tần suất', 'Frequency');
+      case 'interval': return t('Khoảng lặp', 'Interval');
+      case 'weekdays': return t('Ngày trong tuần', 'Weekdays');
+      case 'month_day': return t('Ngày trong tháng', 'Day of month');
+      case 'nth': return t('Thứ tự', 'Position');
+      case 'nth_weekday': return t('Thứ', 'Weekday');
+      case 'until': return t('Đến ngày', 'Until');
+      case 'count': return t('Số buổi', 'Occurrence count');
+      default: return field;
+    }
+  }
+  function weekdayName(day) {
+    const names = [
+      t('Chủ nhật', 'Sunday'),
+      t('Thứ hai', 'Monday'),
+      t('Thứ ba', 'Tuesday'),
+      t('Thứ tư', 'Wednesday'),
+      t('Thứ năm', 'Thursday'),
+      t('Thứ sáu', 'Friday'),
+      t('Thứ bảy', 'Saturday'),
+    ];
+    return names[day] ?? String(day);
+  }
+  function formatAuditValue(field, value) {
+    if (field === 'private') return value ? t('Có', 'Yes') : t('Không', 'No');
+    if (field === 'starts' || field === 'ends') {
+      return typeof value === 'number' && zone ? localTime(value, zone) : String(value ?? '—');
+    }
+    if (field === 'duration_seconds') {
+      return typeof value === 'number' ? formatDuration(Math.max(1, Math.round(value / 60)), language) : String(value ?? '—');
+    }
+    if (field === 'frequency') {
+      if (value === 1) return t('Hàng ngày', 'Daily');
+      if (value === 2) return t('Hàng tuần', 'Weekly');
+      if (value === 3) return t('Hàng tháng', 'Monthly');
+      return String(value ?? '—');
+    }
+    if (field === 'weekdays') {
+      return Array.isArray(value) && value.length > 0 ? value.map(weekdayName).join(', ') : '—';
+    }
+    if (field === 'nth_weekday') return typeof value === 'number' ? weekdayName(value) : '—';
+    if (field === 'until' || field === 'count') {
+      return value === '' || value === 0 || value == null ? '—' : String(value);
+    }
+    return value === '' || value == null ? '—' : String(value);
   }
   function auditActionTone(action) {
     if (action === 'create') return 'ui-pill--accent';
@@ -814,6 +871,21 @@
       <span>{t('Nhật ký', 'History')}</span>
     </button>
   </div>
+
+  {#snippet auditChangesList(changes)}
+    {#if changes?.length > 0}
+      <ul class="audit-changes">
+        {#each changes as change, i (`${change.field}:${i}`)}
+          <li class="audit-change-item">
+            <span class="audit-change-field">{auditFieldLabel(change.field)}:</span>
+            <span class="audit-change-old">{formatAuditValue(change.field, change.old)}</span>
+            <span class="audit-change-arrow" aria-hidden="true">→</span>
+            <span class="audit-change-new">{formatAuditValue(change.field, change.new)}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/snippet}
 
   <div class="ui-view-body bookings-main">
     <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden={activeTab !== 'schedule'}>
@@ -1342,6 +1414,7 @@
                     · <span class="mono">{zone ? localTime(entry.original_starts, zone) : entry.original_starts}</span>
                   {/if}
                 </span>
+                {@render auditChangesList(entry.changes)}
               </div>
             </li>
           {/each}
@@ -1382,6 +1455,7 @@
                     · <span class="mono">{zone ? localTime(entry.original_starts, zone) : entry.original_starts}</span>
                   {/if}
                 </span>
+                {@render auditChangesList(entry.changes)}
               </div>
             </li>
           {/each}
@@ -2435,5 +2509,42 @@
 
   .audit-actor strong {
     color: var(--ink-secondary);
+  }
+
+  .audit-changes {
+    display: grid;
+    gap: 0.2rem;
+    list-style: none;
+    padding: 0.4rem 0.6rem;
+    margin: 0.25rem 0 0;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    font-size: 0.82rem;
+  }
+
+  .audit-change-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem;
+  }
+
+  .audit-change-field {
+    font-weight: 600;
+    color: var(--ink-secondary);
+  }
+
+  .audit-change-old {
+    color: var(--ink-muted);
+    text-decoration: line-through;
+  }
+
+  .audit-change-arrow {
+    color: var(--ink-muted);
+  }
+
+  .audit-change-new {
+    color: var(--ink-primary);
+    font-weight: 600;
   }
 </style>

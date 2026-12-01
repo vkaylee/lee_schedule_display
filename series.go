@@ -239,9 +239,13 @@ func insertSeriesTx(tx *sql.Tx, actor int64, b booking, encoded, payloadHash []b
 		}
 	}
 	nowUnix := time.Now().Unix()
-	for _, r := range resolved {
+	for idx, r := range resolved {
 		if r.action == "skip" || r.action == "override" {
-			if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) VALUES(?,?,?,?,?)", actor, id, r.originalStarts, r.action, nowUnix); err != nil {
+			var detail string
+			if r.action == "override" && idx < len(w.occurrences) {
+				detail = encodeScheduleDiff(tx, b.RoomID, b.Title, b.Organizer, b.Private, r.originalStarts, w.occurrences[idx].End.Unix(), r.roomID, b.Title, b.Organizer, b.Private, r.starts, r.ends)
+			}
+			if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,detail,created_at) VALUES(?,?,?,?,?,?)", actor, id, r.originalStarts, r.action, detail, nowUnix); err != nil {
 				return err
 			}
 		}

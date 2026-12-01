@@ -353,6 +353,18 @@ func verifyPostMigration(ctx context.Context, db *sql.DB, version int64) error {
 			return errors.New("unsupported or incomplete display name schema")
 		}
 	}
+	if version >= 7 {
+		var hasAuditDetail bool
+		if err := tx.QueryRowContext(ctx, `SELECT
+(SELECT COUNT(*) FROM pragma_table_info('booking_audit') WHERE name='detail')=1 AND
+(SELECT COUNT(*) FROM pragma_table_info('series_audit') WHERE name='detail')=1 AND
+(SELECT COUNT(*) FROM pragma_table_info('occurrence_audit') WHERE name='detail')=1`).Scan(&hasAuditDetail); err != nil {
+			return err
+		}
+		if !hasAuditDetail {
+			return errors.New("unsupported or incomplete audit detail schema")
+		}
+	}
 	var userColCount int64
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('users')`).Scan(&userColCount); err != nil {
 		return err

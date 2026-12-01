@@ -48,19 +48,83 @@ type bookingItem struct {
 	CreatedByDisplayName string `json:"created_by_display_name"`
 }
 
+type auditFieldChange struct {
+	Field string `json:"field"`
+	Old   any    `json:"old"`
+	New   any    `json:"new"`
+}
+
+func lookupRoomNamesTx(tx *sql.Tx, ids ...int64) map[int64]string {
+	names := make(map[int64]string, len(ids))
+	for _, id := range ids {
+		if id <= 0 || names[id] != "" {
+			continue
+		}
+		var name string
+		if tx.QueryRow("SELECT name FROM rooms WHERE id=?", id).Scan(&name) == nil && name != "" {
+			names[id] = name
+		} else {
+			names[id] = "#" + strconv.FormatInt(id, 10)
+		}
+	}
+	return names
+}
+
+func encodeScheduleDiff(tx *sql.Tx, oldRoomID int64, oldTitle, oldOrganizer string, oldPrivate bool, oldStarts, oldEnds int64, newRoomID int64, newTitle, newOrganizer string, newPrivate bool, newStarts, newEnds int64, extra ...auditFieldChange) string {
+	var changes []auditFieldChange
+	if oldRoomID != newRoomID {
+		rooms := lookupRoomNamesTx(tx, oldRoomID, newRoomID)
+		changes = append(changes, auditFieldChange{Field: "room", Old: rooms[oldRoomID], New: rooms[newRoomID]})
+	}
+	if oldTitle != newTitle {
+		changes = append(changes, auditFieldChange{Field: "title", Old: oldTitle, New: newTitle})
+	}
+	if oldOrganizer != newOrganizer {
+		changes = append(changes, auditFieldChange{Field: "organizer", Old: oldOrganizer, New: newOrganizer})
+	}
+	if oldPrivate != newPrivate {
+		changes = append(changes, auditFieldChange{Field: "private", Old: oldPrivate, New: newPrivate})
+	}
+	if oldStarts != newStarts {
+		changes = append(changes, auditFieldChange{Field: "starts", Old: oldStarts, New: newStarts})
+	}
+	if oldEnds != newEnds {
+		changes = append(changes, auditFieldChange{Field: "ends", Old: oldEnds, New: newEnds})
+	}
+	changes = append(changes, extra...)
+	if len(changes) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(changes)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func hadPrivateState(changes []auditFieldChange) bool {
+	for _, c := range changes {
+		if c.Field == "private" && c.Old == true {
+			return true
+		}
+	}
+	return false
+}
+
 type bookingAuditEntry struct {
-	Kind             string `json:"kind"`
-	ID               int64  `json:"id"`
-	BookingID        int64  `json:"booking_id"`
-	SeriesID         int64  `json:"series_id"`
-	OriginalStarts   int64  `json:"original_starts"`
-	RoomName         string `json:"room_name"`
-	Title            string `json:"title"`
-	Private          bool   `json:"private"`
-	Action           string `json:"action"`
-	ActorUsername    string `json:"actor_username"`
-	ActorDisplayName string `json:"actor_display_name"`
-	CreatedAt        int64  `json:"created_at"`
+	Kind             string             `json:"kind"`
+	ID               int64              `json:"id"`
+	BookingID        int64              `json:"booking_id"`
+	SeriesID         int64              `json:"series_id"`
+	OriginalStarts   int64              `json:"original_starts"`
+	RoomName         string             `json:"room_name"`
+	Title            string             `json:"title"`
+	Private          bool               `json:"private"`
+	Action           string             `json:"action"`
+	Changes          []auditFieldChange `json:"changes,omitempty"`
+	ActorUsername    string             `json:"actor_username"`
+	ActorDisplayName string             `json:"actor_display_name"`
+	CreatedAt        int64              `json:"created_at"`
 }
 
 func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
@@ -130,9 +194,9 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			}
 		}
 
-		const bookingAuditSQL = `SELECT 'booking' AS kind, a.id AS id, a.booking_id AS booking_id, 0 AS series_id, 0 AS original_starts, COALESCE(r.name,'') AS room_name, b.title AS title, b.private AS private, a.action AS action, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM booking_audit a JOIN bookings b ON b.id=a.booking_id LEFT JOIN rooms r ON r.id=b.room_id LEFT JOIN users u ON u.id=a.actor_id`
-		const seriesAuditSQL = `SELECT 'series' AS kind, a.id AS id, 0 AS booking_id, a.series_id AS series_id, 0 AS original_starts, COALESCE(r.name,'') AS room_name, s.title AS title, s.private AS private, a.action AS action, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM series_audit a JOIN booking_series s ON s.id=a.series_id LEFT JOIN rooms r ON r.id=s.room_id LEFT JOIN users u ON u.id=a.actor_id`
-		const occurrenceAuditSQL = `SELECT 'occurrence' AS kind, a.id AS id, 0 AS booking_id, a.series_id AS series_id, a.original_starts AS original_starts, COALESCE(r.name,'') AS room_name, COALESCE(o.title,s.title) AS title, COALESCE(o.private,s.private) AS private, a.action AS action, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM occurrence_audit a JOIN booking_series s ON s.id=a.series_id LEFT JOIN series_occurrences o ON o.series_id=a.series_id AND o.original_starts=a.original_starts LEFT JOIN rooms r ON r.id=COALESCE(o.room_id,s.room_id) LEFT JOIN users u ON u.id=a.actor_id`
+		const bookingAuditSQL = `SELECT 'booking' AS kind, a.id AS id, a.booking_id AS booking_id, 0 AS series_id, 0 AS original_starts, COALESCE(r.name,'') AS room_name, b.title AS title, b.private AS private, a.action AS action, a.detail AS detail, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM booking_audit a JOIN bookings b ON b.id=a.booking_id LEFT JOIN rooms r ON r.id=b.room_id LEFT JOIN users u ON u.id=a.actor_id`
+		const seriesAuditSQL = `SELECT 'series' AS kind, a.id AS id, 0 AS booking_id, a.series_id AS series_id, 0 AS original_starts, COALESCE(r.name,'') AS room_name, s.title AS title, s.private AS private, a.action AS action, a.detail AS detail, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM series_audit a JOIN booking_series s ON s.id=a.series_id LEFT JOIN rooms r ON r.id=s.room_id LEFT JOIN users u ON u.id=a.actor_id`
+		const occurrenceAuditSQL = `SELECT 'occurrence' AS kind, a.id AS id, 0 AS booking_id, a.series_id AS series_id, a.original_starts AS original_starts, COALESCE(r.name,'') AS room_name, COALESCE(o.title,s.title) AS title, COALESCE(o.private,s.private) AS private, a.action AS action, a.detail AS detail, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM occurrence_audit a JOIN booking_series s ON s.id=a.series_id LEFT JOIN series_occurrences o ON o.series_id=a.series_id AND o.original_starts=a.original_starts LEFT JOIN rooms r ON r.id=COALESCE(o.room_id,s.room_id) LEFT JOIN users u ON u.id=a.actor_id`
 
 		var rows *sql.Rows
 		switch {
@@ -151,9 +215,16 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 		items := []bookingAuditEntry{}
 		for rows.Next() {
 			var e bookingAuditEntry
-			if rows.Scan(&e.Kind, &e.ID, &e.BookingID, &e.SeriesID, &e.OriginalStarts, &e.RoomName, &e.Title, &e.Private, &e.Action, &e.ActorUsername, &e.ActorDisplayName, &e.CreatedAt) != nil {
+			var detail string
+			if rows.Scan(&e.Kind, &e.ID, &e.BookingID, &e.SeriesID, &e.OriginalStarts, &e.RoomName, &e.Title, &e.Private, &e.Action, &detail, &e.ActorUsername, &e.ActorDisplayName, &e.CreatedAt) != nil {
 				http.Error(w, "internal error", 500)
 				return
+			}
+			if detail != "" {
+				_ = json.Unmarshal([]byte(detail), &e.Changes)
+			}
+			if !canReadPrivate && (e.Private || hadPrivateState(e.Changes)) {
+				e.Changes = nil
 			}
 			if e.Private && !canReadPrivate {
 				e.Title, e.ActorUsername, e.ActorDisplayName = "", "", ""
@@ -265,10 +336,9 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+			var oldBooking booking
 			if action != "create" {
-				var canceled bool
-				var version int64
-				err = tx.QueryRow("SELECT canceled,version FROM bookings WHERE id=?", id).Scan(&canceled, &version)
+				err = tx.QueryRow("SELECT room_id,title,organizer,private,starts,ends,canceled,version FROM bookings WHERE id=?", id).Scan(&oldBooking.RoomID, &oldBooking.Title, &oldBooking.Organizer, &oldBooking.Private, &oldBooking.Starts, &oldBooking.Ends, &oldBooking.Canceled, &oldBooking.Version)
 				if errors.Is(err, sql.ErrNoRows) {
 					http.Error(w, "not found", 404)
 					return
@@ -277,7 +347,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 					http.Error(w, "internal error", 500)
 					return
 				}
-				if canceled || version != b.Version {
+				if oldBooking.Canceled || oldBooking.Version != b.Version {
 					http.Error(w, "conflict", 409)
 					return
 				}
@@ -308,6 +378,10 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 					return
 				}
 			}
+			var detail string
+			if action == "update" {
+				detail = encodeScheduleDiff(tx, oldBooking.RoomID, oldBooking.Title, oldBooking.Organizer, oldBooking.Private, oldBooking.Starts, oldBooking.Ends, b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends)
+			}
 			if action == "create" {
 				var res sql.Result
 				res, err = tx.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(?,?,?,?,?,?)", b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends)
@@ -320,7 +394,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				_, err = tx.Exec("UPDATE bookings SET canceled=1,version=version+1 WHERE id=?", id)
 			}
 			if err == nil {
-				_, err = tx.Exec("INSERT INTO booking_audit(actor_id,booking_id,action,created_at) VALUES(?,?,?,?)", actor, id, action, time.Now().Unix())
+				_, err = tx.Exec("INSERT INTO booking_audit(actor_id,booking_id,action,detail,created_at) VALUES(?,?,?,?,?)", actor, id, action, detail, time.Now().Unix())
 			}
 			if err == nil {
 				err = tx.Commit()

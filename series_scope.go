@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -313,6 +314,58 @@ func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in ser
 	return nil
 }
 
+func sortedWeekdays(ws []time.Weekday) []int {
+	if len(ws) == 0 {
+		return nil
+	}
+	out := make([]int, len(ws))
+	for i, w := range ws {
+		out[i] = int(w)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func formatRuleUntil(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format("2006-01-02")
+}
+
+func seriesRuleChanges(oldRule, newRule recurrence.Rule) []auditFieldChange {
+	var out []auditFieldChange
+	if oldRule.Duration != newRule.Duration {
+		out = append(out, auditFieldChange{Field: "duration_seconds", Old: int64(oldRule.Duration / time.Second), New: int64(newRule.Duration / time.Second)})
+	}
+	if oldRule.Frequency != newRule.Frequency {
+		out = append(out, auditFieldChange{Field: "frequency", Old: int(oldRule.Frequency), New: int(newRule.Frequency)})
+	}
+	if oldRule.Interval != newRule.Interval {
+		out = append(out, auditFieldChange{Field: "interval", Old: oldRule.Interval, New: newRule.Interval})
+	}
+	oldDays, newDays := sortedWeekdays(oldRule.Weekdays), sortedWeekdays(newRule.Weekdays)
+	if !slices.Equal(oldDays, newDays) {
+		out = append(out, auditFieldChange{Field: "weekdays", Old: oldDays, New: newDays})
+	}
+	if oldRule.MonthDay != newRule.MonthDay {
+		out = append(out, auditFieldChange{Field: "month_day", Old: oldRule.MonthDay, New: newRule.MonthDay})
+	}
+	if oldRule.Nth != newRule.Nth {
+		out = append(out, auditFieldChange{Field: "nth", Old: oldRule.Nth, New: newRule.Nth})
+	}
+	if (oldRule.Nth != 0 || newRule.Nth != 0) && oldRule.NthWeekday != newRule.NthWeekday {
+		out = append(out, auditFieldChange{Field: "nth_weekday", Old: int(oldRule.NthWeekday), New: int(newRule.NthWeekday)})
+	}
+	if oldUntil, newUntil := formatRuleUntil(oldRule.Until), formatRuleUntil(newRule.Until); oldUntil != newUntil {
+		out = append(out, auditFieldChange{Field: "until", Old: oldUntil, New: newUntil})
+	}
+	if oldRule.Count != newRule.Count {
+		out = append(out, auditFieldChange{Field: "count", Old: oldRule.Count, New: newRule.Count})
+	}
+	return out
+}
+
 func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdateInput, rule recurrence.Rule) error {
 	if !validBookingMeta(in.RoomID, in.Title, in.Organizer) {
 		return errSeriesInvalid
@@ -361,15 +414,20 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	} else if err != nil {
 		return err
 	}
+	var oldSeries booking
 	var rawOldRule string
 	var sVersion int64
 	var sCanceled bool
-	err = tx.QueryRow("SELECT rule,version,canceled FROM booking_series WHERE id=?", id).Scan(&rawOldRule, &sVersion, &sCanceled)
+	err = tx.QueryRow("SELECT room_id,title,organizer,private,rule,version,canceled FROM booking_series WHERE id=?", id).Scan(&oldSeries.RoomID, &oldSeries.Title, &oldSeries.Organizer, &oldSeries.Private, &rawOldRule, &sVersion, &sCanceled)
 	if err != nil {
 		return err
 	}
 	if sCanceled || sVersion != in.Version {
 		return errSeriesConflict
+	}
+	var storedOld storedSeriesRule
+	if err = json.Unmarshal([]byte(rawOldRule), &storedOld); err != nil {
+		return err
 	}
 
 	rows, err := tx.Query(`SELECT original_starts,starts,ends,version,canceled,room_id,
@@ -561,6 +619,7 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	}
 
 	now := time.Now().Unix()
+	updateDetail := encodeScheduleDiff(tx, oldSeries.RoomID, oldSeries.Title, oldSeries.Organizer, oldSeries.Private, storedOld.Rule.Start.Unix(), 0, in.RoomID, in.Title, in.Organizer, in.Private, rule.Start.Unix(), 0, seriesRuleChanges(storedOld.Rule, rule)...)
 	if inPlace {
 		if _, err = tx.Exec(`DELETE FROM series_occurrences WHERE series_id=? AND NOT (version>1 OR canceled=1 OR skipped=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))`, id); err != nil {
 			return err
@@ -598,7 +657,7 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 		if _, err = tx.Exec("UPDATE conflict_alerts SET active=0 WHERE active=1 AND (series_a=? OR series_b=?) AND NOT EXISTS(SELECT 1 FROM series_occurrences a JOIN booking_series sa ON sa.id=a.series_id JOIN series_occurrences b ON b.series_id=conflict_alerts.series_b AND b.original_starts=conflict_alerts.original_b JOIN booking_series sb ON sb.id=b.series_id WHERE a.series_id=conflict_alerts.series_a AND a.original_starts=conflict_alerts.original_a AND sa.canceled=0 AND sb.canceled=0 AND a.canceled=0 AND b.canceled=0 AND COALESCE(a.room_id,sa.room_id)=COALESCE(b.room_id,sb.room_id) AND a.starts<b.ends AND a.ends>b.starts)", id, id); err != nil {
 			return err
 		}
-		if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'update_all',?)", actor, id, now); err != nil {
+		if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,detail,created_at) VALUES(?,?,'update_all',?,?)", actor, id, updateDetail, now); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -608,10 +667,6 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 		return nil
 	}
 
-	var storedOld storedSeriesRule
-	if err = json.Unmarshal([]byte(rawOldRule), &storedOld); err != nil {
-		return err
-	}
 	storedOld.Rule.Location, err = time.LoadLocation(storedOld.Location)
 	if err != nil {
 		return err
@@ -676,7 +731,13 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	if _, err = tx.Exec("UPDATE conflict_alerts SET active=0 WHERE active=1 AND ((series_a=? AND original_a>=?) OR (series_b=? AND original_b>=?))", id, splitOrig, id, splitOrig); err != nil {
 		return err
 	}
-	if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(?,?,'split_old',?),(?,?,'split_new',?)", actor, id, now, actor, newID, now); err != nil {
+	var splitOldDetail string
+	if truncChanges := seriesRuleChanges(storedOld.Rule, truncatedOld); len(truncChanges) > 0 {
+		if raw, mErr := json.Marshal(truncChanges); mErr == nil {
+			splitOldDetail = string(raw)
+		}
+	}
+	if _, err = tx.Exec("INSERT INTO series_audit(actor_id,series_id,action,detail,created_at) VALUES(?,?,'split_old',?,?),(?,?,'split_new',?,?)", actor, id, splitOldDetail, now, actor, newID, updateDetail, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
