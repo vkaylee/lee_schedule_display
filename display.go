@@ -43,15 +43,15 @@ type displayBlock struct {
 	SubLayout     string                      `json:"subLayout,omitempty"`
 	HideParts     []string                    `json:"hideParts,omitempty"`
 	PartStyles    map[string]displayPartStyle `json:"partStyles,omitempty"`
+	Organization  string                      `json:"organization,omitempty"`
+	Logo          string                      `json:"logo,omitempty"`
 }
 type displayConfig struct {
-	Organization string         `json:"organization"`
-	Logo         string         `json:"logo"`
-	Blocks       []displayBlock `json:"blocks"`
-	Width        int            `json:"width,omitempty"`
-	Height       int            `json:"height,omitempty"`
-	Cols         int            `json:"cols,omitempty"`
-	Rows         int            `json:"rows,omitempty"`
+	Blocks []displayBlock `json:"blocks"`
+	Width  int            `json:"width,omitempty"`
+	Height int            `json:"height,omitempty"`
+	Cols   int            `json:"cols,omitempty"`
+	Rows   int            `json:"rows,omitempty"`
 }
 
 const (
@@ -190,7 +190,7 @@ func validPartStyles(widgetType string, styles map[string]displayPartStyle) bool
 }
 
 func validDisplayConfig(c displayConfig) bool {
-	if len(c.Organization) > 128 || len(c.Logo) > 256 || c.Blocks == nil || len(c.Blocks) > 32 {
+	if c.Blocks == nil || len(c.Blocks) > 32 {
 		return false
 	}
 	if (c.Width == 0) != (c.Height == 0) || c.Width < 0 || c.Height < 0 || c.Width > 8192 || c.Height > 8192 {
@@ -208,17 +208,24 @@ func validDisplayConfig(c displayConfig) bool {
 		}
 		maxCols, maxRows = autoCols, autoRows
 	}
-	if c.Logo != "" {
-		u, err := url.Parse(c.Logo)
-		if err != nil || u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(c.Logo, "/") || strings.HasPrefix(c.Logo, "//") || strings.ContainsAny(c.Logo, "\\%") {
-			return false
-		}
-	}
 	seen := map[string]bool{}
 	for _, a := range c.Blocks {
 		key := a.Type
 		switch a.Type {
 		case "clock", "branding", "room", "status", "upcoming", "footer":
+			if a.Type == "branding" {
+				if len(a.Organization) > 128 || len(a.Logo) > 256 {
+					return false
+				}
+				if a.Logo != "" {
+					u, err := url.Parse(a.Logo)
+					if err != nil || u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(a.Logo, "/") || strings.HasPrefix(a.Logo, "//") || strings.ContainsAny(a.Logo, "\\%") {
+						return false
+					}
+				}
+			} else if a.Organization != "" || a.Logo != "" {
+				return false
+			}
 			roomWidget := a.Type == "room" || a.Type == "status" || a.Type == "upcoming"
 			if roomWidget {
 				if !widgetID.MatchString(a.ID) || a.RoomID < 0 || a.RoomID > 9007199254740991 {

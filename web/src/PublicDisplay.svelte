@@ -7,7 +7,7 @@
   import { defaultDisplayLayout } from './display-layout.js';
   import { translate } from './i18n.js';
   let { id } = $props();
-  let data = $state(null), config = $state({ organization:'', logo:'', blocks:defaultDisplayLayout }), zone = $state('UTC'), statuses = $state({}), clock = $state(new Date()), scheduleNow = $state(null), language = $state('vi'), error = $state(''), stale = $state(false), lastUpdated = $state(null);
+  let data = $state(null), config = $state({ blocks:defaultDisplayLayout }), zone = $state('UTC'), statuses = $state({}), clock = $state(new Date()), scheduleNow = $state(null), language = $state('vi'), error = $state(''), stale = $state(false), lastUpdated = $state(null);
   const t = (vi, en) => translate(vi, en, language);
   let syncClock = 0, syncWall = 0, serverNow = 0, uncertainty = 0, generation = 0;
   function tick() { const elapsed = performance.now() - syncClock; const wall = Date.now() - syncWall; statuses = stale ? {} : roomStatuses(data?.rooms, elapsed, wall, serverNow, uncertainty, 30000); scheduleNow = data && !stale && elapsed >= 0 && wall >= 0 && Math.abs(elapsed - wall) <= 1000 && Math.max(elapsed, wall) + uncertainty + 30000 < 900000 ? serverNow + elapsed / 1000 : null; if (scheduleNow !== null) clock = new Date(scheduleNow * 1000); }

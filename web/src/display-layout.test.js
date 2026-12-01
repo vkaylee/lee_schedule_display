@@ -231,10 +231,9 @@ assert.doesNotMatch(staleCanvas, /Next ·|In 10 min|Available|System online/);
 const rendered = render(DisplayCanvasComp, {
   props: {
     config: {
-      organization: 'Acme Corp',
       blocks: [
         { type: 'clock', x: 0, y: 0, w: 3, h: 1, partStyles: { time: { textColor: '#1d4ed8', fontScale: 130 } } },
-        { type: 'branding', x: 3, y: 0, w: 9, h: 1, partStyles: { name: { textColor: '#0f172a', fontScale: 125 } } },
+        { type: 'branding', x: 3, y: 0, w: 9, h: 1, organization: 'Acme Corp', logo: '/acme.png', partStyles: { name: { textColor: '#0f172a', fontScale: 125 } } },
         { id: 'room', type: 'room', roomId: 1, x: 0, y: 1, w: 12, h: 1, partStyles: { name: { textColor: '#0369a1', fontScale: 115 } } },
         {
           id: 'status', type: 'status', roomId: 1, x: 0, y: 2, w: 7, h: 4,
@@ -275,6 +274,7 @@ assert.equal((rendered.body.match(/class="upcoming-title\b/g) || []).length, 2);
 assert.match(rendered.body, /data-block-key="status"/);
 assert.match(rendered.body, /Room A/);
 assert.match(rendered.body, /Acme Corp/);
+assert.match(rendered.body, /src="\/acme\.png"/);
 assert.match(rendered.body, /System online/);
 
 const nextMeeting = { starts: nowSec + 600, ends: nowSec + 1200, title: 'Secret title', organizer: 'Secret organizer', private: true };
@@ -311,7 +311,7 @@ assert.match(fixedRendered.body, /--cols:24;--rows:14;/);
 // ponytail: SSR checks markup and controls; browser checks computed layout and clipping.
 const visibleParts = {
   clock: { component: widgetComps.ClockWidget, props: { clock: new Date('2024-01-01T00:00:00Z'), zone: 'UTC' }, parts: { zone: 'clock-zone', date: 'clock-date' } },
-  branding: { component: widgetComps.BrandingWidget, props: { config: { organization: 'Acme' } }, parts: { eyebrow: 'widget-eyebrow', logo: 'branding-mark' } },
+  branding: { component: widgetComps.BrandingWidget, props: { block: { organization: 'Acme' } }, parts: { eyebrow: 'widget-eyebrow', logo: 'branding-mark' } },
   room: { component: widgetComps.RoomWidget, props: { roomData: { room: 'Room A' } }, parts: { eyebrow: 'room-eyebrow' } },
   status: { component: widgetComps.StatusWidget, props: { status: 'Đang họp', statusText: 'Busy', schedule: { current: { starts: nowSec - 300, ends: nowSec + 600, title: 'Meeting', organizer: 'Alex' } }, scheduleNow: nowSec, language: 'en' }, parts: { pill: 'status-pill', title: 'status-booking-title', organizer: 'status-booking-organizer', until: 'status-until', remaining: 'status-remaining', progress: 'status-progress' } },
   upcoming: { component: widgetComps.UpcomingWidget, props: { status: 'Trống', schedule: { upcoming: [{ starts: nowSec + 600, ends: nowSec + 1200, title: 'Meeting', organizer: 'Alex' }] }, scheduleNow: nowSec, language: 'en' }, parts: { count: 'upcoming-count', title: 'upcoming-title', organizer: 'upcoming-organizer', relative: 'upcoming-relative', duration: 'upcoming-duration' } },

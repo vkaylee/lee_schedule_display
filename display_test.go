@@ -159,6 +159,9 @@ func TestDisplayResolutionValidation(t *testing.T) {
 		{Blocks: c.Blocks, Rows: 10},
 		{Blocks: c.Blocks, Width: 1920, Height: 1080, Rows: 7},
 		{Blocks: c.Blocks, Width: 1920, Height: 1080, Cols: 12},
+		{Blocks: []displayBlock{{Type: "branding", X: 0, Y: 0, W: 1, H: 1, Organization: strings.Repeat("a", 129)}}},
+		{Blocks: []displayBlock{{Type: "branding", X: 0, Y: 0, W: 1, H: 1, Logo: "https://evil.test/logo.png"}}},
+		{Blocks: []displayBlock{{Type: "clock", X: 0, Y: 0, W: 1, H: 1, Organization: "unexpected"}}},
 		{Blocks: []displayBlock{{Type: "room", ID: "r1", X: 0, Y: 14, W: 1, H: 1}}, Width: 1920, Height: 1080},
 		{Blocks: []displayBlock{{Type: "room", ID: "r1", X: 24, Y: 0, W: 1, H: 1}}, Width: 1920, Height: 1080},
 	} {
@@ -240,7 +243,8 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 		"organizer": {TextColor: "#445566", FontScale: 90},
 	}
 	config.Blocks[4].RoomID = 1
-	config.Organization = "Example"
+	config.Blocks[1].Organization = "Example"
+	config.Blocks[1].Logo = "/logo.png"
 	config.Width, config.Height = 1920, 1080
 	config.Blocks = append(config.Blocks, displayBlock{Type: "rectangle", ID: "layer_box", X: 0, Y: 0, W: 4, H: 2, Color: "#123456"}, displayBlock{Type: "text", ID: "layer_text", X: 0, Y: 0, W: 4, H: 1, Text: "<b>hello</b>"})
 	raw, _ := json.Marshal(config)
@@ -250,12 +254,12 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w = request("GET", "/api/display/"+publicID, "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "Example") || !strings.Contains(w.Body.String(), `"width":1920`) || !strings.Contains(w.Body.String(), `"height":1080`) || !strings.Contains(w.Body.String(), `"cols":24`) || !strings.Contains(w.Body.String(), `"rows":14`) || !strings.Contains(w.Body.String(), `"partStyles":{"organizer":{"textColor":"#445566","fontScale":90},"title":{"textColor":"#112233","fontScale":135}}`) {
+	if w = request("GET", "/api/display/"+publicID, "", false); w.Code != 200 || !strings.Contains(w.Body.String(), `"organization":"Example"`) || !strings.Contains(w.Body.String(), `"logo":"/logo.png"`) || !strings.Contains(w.Body.String(), `"width":1920`) || !strings.Contains(w.Body.String(), `"height":1080`) || !strings.Contains(w.Body.String(), `"cols":24`) || !strings.Contains(w.Body.String(), `"rows":14`) || !strings.Contains(w.Body.String(), `"partStyles":{"organizer":{"textColor":"#445566","fontScale":90},"title":{"textColor":"#112233","fontScale":135}}`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = request("GET", "/api/devices/1/display", "", true)
 	var loaded displayConfig
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &loaded) != nil || len(loaded.Blocks) != len(config.Blocks) || loaded.Blocks[len(loaded.Blocks)-1].Text != "<b>hello</b>" || loaded.Blocks[len(loaded.Blocks)-2].Color != "#123456" || loaded.Blocks[3].PartStyles["title"].TextColor != "#112233" || loaded.Blocks[3].PartStyles["title"].FontScale != 135 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &loaded) != nil || len(loaded.Blocks) != len(config.Blocks) || loaded.Blocks[len(loaded.Blocks)-1].Text != "<b>hello</b>" || loaded.Blocks[len(loaded.Blocks)-2].Color != "#123456" || loaded.Blocks[1].Organization != "Example" || loaded.Blocks[1].Logo != "/logo.png" || loaded.Blocks[3].PartStyles["title"].TextColor != "#112233" || loaded.Blocks[3].PartStyles["title"].FontScale != 135 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	many := defaultDisplayConfig()
@@ -297,7 +301,7 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	if _, err := db.Exec("UPDATE rooms SET active=0 WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
-	config.Organization = "Changed"
+	config.Blocks[1].Organization = "Changed"
 	raw, _ = json.Marshal(config)
 	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 204 {
 		t.Fatalf("unchanged inactive room: %d %s", w.Code, w.Body.String())

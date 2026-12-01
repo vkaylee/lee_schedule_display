@@ -2,7 +2,7 @@
   import Icon from '../Icon.svelte';
   import { translate } from '../i18n.js';
 
-  let { block, config, language = 'vi' } = $props();
+  let { block, language = 'vi' } = $props();
   const t = (vi, en) => translate(vi, en, language);
   const hasPart = (part) => !block.hideParts?.includes(part);
 </script>
@@ -11,12 +11,12 @@
   {#if hasPart('eyebrow')}
     <span class="widget-eyebrow">{t('ĐƠN VỊ', 'ORGANIZATION')}</span>
   {/if}
-  <strong class="branding-name" title={config.organization || 'Schedule Display'}>{config.organization || 'Schedule Display'}</strong>
+  <strong class="branding-name" title={block.organization || 'Schedule Display'}>{block.organization || 'Schedule Display'}</strong>
 </div>
 {#if hasPart('logo')}
-  {#if config.logo}
+  {#if block.logo}
     <div class="branding-logo-frame">
-      <img src={config.logo} alt="Logo" />
+      <img src={block.logo} alt="Logo" />
     </div>
   {:else}
     <div class="branding-mark" aria-hidden="true">

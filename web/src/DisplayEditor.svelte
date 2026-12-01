@@ -390,17 +390,6 @@
           </div>
         </fieldset>
 
-        <details class="sidebar-details">
-          <summary>
-            <span>{t('Tổ chức & Thương hiệu', 'Organization & Brand')}</span>
-            <span class="summary-meta">{config.organization || t('Mặc định', 'Default')}</span>
-          </summary>
-          <div class="details-body">
-            <label>{t('Tên tổ chức', 'Organization name')} <input maxlength="128" bind:value={config.organization} /></label>
-            <label>{t('Đường dẫn logo nội bộ', 'Internal logo path')} <input maxlength="256" placeholder="/logo.png" bind:value={config.logo} /></label>
-          </div>
-        </details>
-
         <div class="inspector-actions">
           <button type="button" disabled={busy} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button>
           <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; popoverOpen = false; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
@@ -553,6 +542,10 @@
               </label>
             </div>
           {:else if popoverTab === 'details'}
+            {#if block.type === 'branding'}
+              <label>{t('Tên tổ chức', 'Organization name')} <input maxlength="128" value={block.organization || ''} oninput={(event) => replace(selected, { organization: event.currentTarget.value })} /></label>
+              <label>{t('Đường dẫn logo nội bộ', 'Internal logo path')} <input maxlength="256" placeholder="/logo.png" value={block.logo || ''} oninput={(event) => replace(selected, { logo: event.currentTarget.value })} /></label>
+            {/if}
             <label>{t('Sắp xếp chi tiết', 'Detail layout')}
               <select value={block.subLayout || ''} onchange={(e) => replace(selected, { subLayout: e.currentTarget.value })}>
                 <option value="">{t('Mặc định', 'Default')}</option>

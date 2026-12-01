@@ -75,6 +75,8 @@ func TestCloneDeviceCopiesConfigAndDropsUnavailableRooms(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := defaultDisplayConfig()
+	config.Blocks[1].Organization = "Example"
+	config.Blocks[1].Logo = "/logo.png"
 	config.Blocks[2].RoomID = 1
 	config.Blocks[3].RoomID = 2
 	config.Blocks[4].RoomID = 999
@@ -131,7 +133,7 @@ func TestCloneDeviceCopiesConfigAndDropsUnavailableRooms(t *testing.T) {
 	if err = json.Unmarshal([]byte(clonedRaw), &cloned); err != nil {
 		t.Fatal(err)
 	}
-	if cloned.Organization != config.Organization || len(cloned.Blocks) != len(config.Blocks) || cloned.Blocks[2].RoomID != 1 || cloned.Blocks[3].RoomID != 0 || cloned.Blocks[4].RoomID != 0 {
+	if cloned.Blocks[1].Organization != config.Blocks[1].Organization || cloned.Blocks[1].Logo != config.Blocks[1].Logo || len(cloned.Blocks) != len(config.Blocks) || cloned.Blocks[2].RoomID != 1 || cloned.Blocks[3].RoomID != 0 || cloned.Blocks[4].RoomID != 0 {
 		t.Fatalf("unexpected cloned config: %+v", cloned)
 	}
 	if w := request(true, true, "999", `{"name":"missing"}`); w.Code != http.StatusNotFound {

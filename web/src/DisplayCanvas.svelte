@@ -228,7 +228,7 @@
       {#if block.type === 'clock'}
         <ClockWidget {block} {clock} {zone} {locale} />
       {:else if block.type === 'branding'}
-        <BrandingWidget {block} {config} {language} />
+        <BrandingWidget {block} {language} />
       {:else if block.type === 'room'}
         <RoomWidget {block} {roomData} {language} />
       {:else if block.type === 'status'}

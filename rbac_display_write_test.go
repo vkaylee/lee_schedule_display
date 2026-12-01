@@ -29,7 +29,7 @@ func TestDisplayWritePermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := defaultDisplayConfig()
-	c.Organization = "updated"
+	c.Blocks[1].Organization = "updated"
 	body, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestDisplayWritePermission(t *testing.T) {
 	if _, err := db.Exec("DELETE FROM role_permissions WHERE role_id=1 AND permission='displays.manage'"); err != nil {
 		t.Fatal(err)
 	}
-	c.Organization = "denied"
+	c.Blocks[1].Organization = "denied"
 	body, err = json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
