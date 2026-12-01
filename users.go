@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,7 +20,7 @@ import (
 
 type sessionCheck func(http.ResponseWriter, *http.Request) (string, string, string, bool)
 
-func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerLDAPAdminHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/admin/ldap", func(w http.ResponseWriter, r *http.Request) {
 		token, username, _, ok := session(w, r)
 		if !ok {
@@ -49,9 +48,7 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			http.Error(w, "forbidden", http.StatusForbidden); return
 		}
 		var input struct { URL string `json:"url"`; BindDN string `json:"bind_dn"`; BindPassword string `json:"bind_password"`; BaseDN string `json:"base_dn"` }
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF { http.Error(w, "invalid request", http.StatusBadRequest); return }
+		if !decodeStrictJSON(w, r, 8192, &input) { http.Error(w, "invalid request", http.StatusBadRequest); return }
 		current := currentLDAPSettings()
 		if input.BindPassword == "" && input.URL == current.url && input.BindDN == current.bindDN { input.BindPassword = current.bindPassword }
 		settings, err := validateLDAPSettings(input.URL, input.BindDN, input.BindPassword, input.BaseDN)
@@ -90,9 +87,7 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			BindPassword string `json:"bind_password"`
 			BaseDN string `json:"base_dn"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		if !decodeStrictJSON(w, r, 8192, &input) {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
@@ -114,6 +109,10 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 		setLDAPSettings(settings)
 		w.WriteHeader(http.StatusNoContent)
 	}))
+}
+
+func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+	registerLDAPAdminHandlers(mux, db, post, session)
 	mux.HandleFunc("GET /api/users", func(w http.ResponseWriter, r *http.Request) {
 		if _, _, _, ok := session(w, r); !ok {
 			return
@@ -178,9 +177,7 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			}
 			var salt, hash []byte
 			if action != "disable" {
-				decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-				decoder.DisallowUnknownFields()
-				if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || len(input.Password) < 12 || len(input.Password) > 1024 || (action == "create" && (input.Username == "" || len(input.Username) > 128 || strings.TrimSpace(input.Username) != input.Username)) || (action == "password" && input.Username != "") {
+				if !decodeStrictJSON(w, r, 4096, &input) || len(input.Password) < 12 || len(input.Password) > 1024 || (action == "create" && (input.Username == "" || len(input.Username) > 128 || strings.TrimSpace(input.Username) != input.Username)) || (action == "password" && input.Username != "") {
 					http.Error(w, "invalid request", 400)
 					return
 				}
@@ -309,9 +306,7 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 		var input struct {
 			Admin *bool `json:"is_admin"`
 		}
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-		d.DisallowUnknownFields()
-		if d.Decode(&input) != nil || d.Decode(&struct{}{}) != io.EOF || input.Admin == nil {
+		if !decodeStrictJSON(w, r, 1024, &input) || input.Admin == nil {
 			http.Error(w, "invalid request", 400)
 			return
 		}

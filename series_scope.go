@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -102,9 +101,7 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *sql.DB, post func(http.
 			return
 		}
 		var in seriesCancelInput
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-		d.DisallowUnknownFields()
-		if d.Decode(&in) != nil || d.Decode(&struct{}{}) != io.EOF {
+		if !decodeStrictJSON(w, r, 1024, &in) {
 			http.Error(w, "invalid request", 400)
 			return
 		}
@@ -146,9 +143,7 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *sql.DB, post func(http.
 			return
 		}
 		var in seriesUpdateInput
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-		d.DisallowUnknownFields()
-		if d.Decode(&in) != nil || d.Decode(&struct{}{}) != io.EOF || in.Version < 1 || in.Starts < 0 || in.Starts > 253402300799 || in.Duration <= 0 || in.Duration > int64(recurrence.MaxDuration/time.Second) {
+		if !decodeStrictJSON(w, r, 4096, &in) || in.Version < 1 || in.Starts < 0 || in.Starts > 253402300799 || in.Duration <= 0 || in.Duration > int64(recurrence.MaxDuration/time.Second) {
 			http.Error(w, "invalid request", 400)
 			return
 		}
@@ -206,9 +201,8 @@ func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in ser
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
-	var actor int64
-	var allowed bool
-	if err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed); errors.Is(err, sql.ErrNoRows) {
+	actor, allowed, err := txActorPermission(tx, token, csrf, "bookings.manage")
+	if errors.Is(err, sql.ErrNoRows) {
 		return errSeriesUnauthorized
 	} else if err != nil {
 		return err
@@ -320,35 +314,17 @@ func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in ser
 }
 
 func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdateInput, rule recurrence.Rule) error {
-	if in.RoomID <= 0 || in.Title == "" || strings.TrimSpace(in.Title) != in.Title || len(in.Title) > 256 || in.Organizer == "" || strings.TrimSpace(in.Organizer) != in.Organizer || len(in.Organizer) > 128 {
+	if !validBookingMeta(in.RoomID, in.Title, in.Organizer) {
 		return errSeriesInvalid
 	}
 	if rule.Start.Nanosecond() != 0 || rule.Duration%time.Second != 0 || rule.Location == nil {
 		return errSeriesInvalid
 	}
-	anchor := time.Now().In(rule.Location).Truncate(time.Second)
-	if rule.Start.After(anchor) {
-		anchor = rule.Start.In(rule.Location)
-	}
-	horizon := anchor.AddDate(1, 0, 0)
-	unbounded := rule.Count == 0 && rule.Until.IsZero()
-	end := time.Date(2401, 1, 2, 0, 0, 0, 0, time.UTC).Add(recurrence.MaxDuration)
-	from := rule.Start
-	if unbounded {
-		if horizon.After(time.Date(2401, 1, 1, 0, 0, 0, 0, time.UTC)) {
-			return recurrence.ErrLimit
-		}
-		end = horizon
-	} else if err := recurrence.ValidateForStorage(rule); err != nil {
-		return err
-	}
-	occurrences, err := recurrence.Expand(rule, from, end)
+	w, err := expandSeriesWindowWithStart(rule, false)
 	if err != nil {
 		return err
 	}
-	if len(occurrences) == 0 {
-		return errSeriesInvalid
-	}
+	anchor, horizon, unbounded, occurrences := w.anchor, w.horizon, w.unbounded, w.occurrences
 	for i := 1; i < len(occurrences); i++ {
 		if occurrences[i].Start.Before(occurrences[i-1].End) {
 			return errSeriesConflict
@@ -370,9 +346,8 @@ func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdate
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
-	var actor int64
-	var allowed bool
-	if err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed); errors.Is(err, sql.ErrNoRows) {
+	actor, allowed, err := txActorPermission(tx, token, csrf, "bookings.manage")
+	if errors.Is(err, sql.ErrNoRows) {
 		return errSeriesUnauthorized
 	} else if err != nil {
 		return err

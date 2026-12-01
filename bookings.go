@@ -24,6 +24,24 @@ type booking struct {
 	Version   int64  `json:"version"`
 }
 
+func validBookingMeta(roomID int64, title, organizer string) bool {
+	return roomID > 0 && title != "" && strings.TrimSpace(title) == title && len(title) <= 256 && organizer != "" && strings.TrimSpace(organizer) == organizer && len(organizer) <= 128
+}
+
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, limit int64, dst any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	d.DisallowUnknownFields()
+	return d.Decode(dst) == nil && d.Decode(&struct{}{}) == io.EOF
+}
+
+func txActorPermission(tx *sql.Tx, token, csrf, permission string) (int64, bool, error) {
+	var actor int64
+	var allowed bool
+	h := tokenHash(token)
+	err := tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission=?) FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, permission, h, h, h, csrf, time.Now().Unix()).Scan(&actor, &allowed)
+	return actor, allowed, err
+}
+
 func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/bookings", func(w http.ResponseWriter, r *http.Request) {
 		_, username, _, ok := session(w, r)
@@ -93,9 +111,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				}
 			}
 			if action != "cancel" {
-				d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-				d.DisallowUnknownFields()
-				if d.Decode(&b) != nil || d.Decode(&struct{}{}) != io.EOF || b.ID != 0 || b.Canceled || (action == "create" && b.Version != 0) || (action == "update" && b.Version < 1) || b.RoomID <= 0 || strings.TrimSpace(b.Title) != b.Title || b.Title == "" || len(b.Title) > 256 || strings.TrimSpace(b.Organizer) != b.Organizer || b.Organizer == "" || len(b.Organizer) > 128 || b.Starts < 0 || b.Ends <= b.Starts || b.Ends > 253402300799 {
+				if !decodeStrictJSON(w, r, 4096, &b) || b.ID != 0 || b.Canceled || (action == "create" && b.Version != 0) || (action == "update" && b.Version < 1) || !validBookingMeta(b.RoomID, b.Title, b.Organizer) || b.Starts < 0 || b.Ends <= b.Starts || b.Ends > 253402300799 {
 					http.Error(w, "invalid request", 400)
 					return
 				}
@@ -110,9 +126,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				http.Error(w, "internal error", 500)
 				return
 			}
-			var actor int64
-			var allowed bool
-			err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
+			actor, allowed, err := txActorPermission(tx, token, csrf, "bookings.manage")
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "unauthorized", 401)
 				return

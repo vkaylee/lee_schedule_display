@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 
 	"lee_schedule_display/recurrence"
@@ -66,13 +64,17 @@ type seriesWindow struct {
 }
 
 func validateSeriesInputCore(b booking, rule recurrence.Rule) error {
-	if b.RoomID <= 0 || b.Title == "" || strings.TrimSpace(b.Title) != b.Title || len(b.Title) > 256 || b.Organizer == "" || strings.TrimSpace(b.Organizer) != b.Organizer || len(b.Organizer) > 128 || rule.Start.Nanosecond() != 0 || rule.Duration%time.Second != 0 || rule.Location == nil {
+	if !validBookingMeta(b.RoomID, b.Title, b.Organizer) || rule.Start.Nanosecond() != 0 || rule.Duration%time.Second != 0 || rule.Location == nil {
 		return errSeriesInvalid
 	}
 	return nil
 }
 
 func expandSeriesWindow(rule recurrence.Rule) (seriesWindow, error) {
+	return expandSeriesWindowWithStart(rule, true)
+}
+
+func expandSeriesWindowWithStart(rule recurrence.Rule, unboundedFromAnchor bool) (seriesWindow, error) {
 	anchor := time.Now().In(rule.Location).Truncate(time.Second)
 	if rule.Start.After(anchor) {
 		anchor = rule.Start.In(rule.Location)
@@ -85,7 +87,9 @@ func expandSeriesWindow(rule recurrence.Rule) (seriesWindow, error) {
 		if horizon.After(time.Date(2401, 1, 1, 0, 0, 0, 0, time.UTC)) {
 			return seriesWindow{}, recurrence.ErrLimit
 		}
-		from = anchor
+		if unboundedFromAnchor {
+			from = anchor
+		}
 		end = horizon
 	} else if err := recurrence.ValidateForStorage(rule); err != nil {
 		return seriesWindow{}, err
@@ -450,9 +454,7 @@ func registerSeriesPreview(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 			return
 		}
 		var x seriesInput
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&x) != nil || decoder.Decode(&struct{}{}) != io.EOF || x.Starts < 0 || x.Starts > 253402300799 || x.Duration <= 0 || x.Duration > int64(recurrence.MaxDuration/time.Second) || x.IdempotencyKey != "" {
+		if !decodeStrictJSON(w, r, 131072, &x) || x.Starts < 0 || x.Starts > 253402300799 || x.Duration <= 0 || x.Duration > int64(recurrence.MaxDuration/time.Second) || x.IdempotencyKey != "" {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}

@@ -352,6 +352,55 @@
   {#if error}<Banner kind="error" text={t(...error)} />{/if}
   {#if notice}<Banner kind="success" text={t(...notice)} />{/if}
 
+  {#snippet alertsSection()}
+    {#if alerts.length > 0}
+      <p class="alert-note">{t('Xác nhận không giải quyết xung đột; hãy sửa hoặc hủy buổi liên quan.', 'Acknowledging does not resolve a conflict; edit or cancel an affected occurrence.')}</p>
+      <ul class="alerts-list">
+        {#each alerts as a (a.id)}
+          {@const targetA = findAlertTarget(a.series_a, a.original_a)}
+          {@const targetB = findAlertTarget(a.series_b, a.original_b)}
+          <li class="alert-card" class:is-ack={a.acknowledged}>
+            <div class="alert-info">
+              <div class="alert-head-pills">
+                <span class="ui-pill" class:ui-pill--warning={!a.acknowledged} class:ui-pill--neutral={a.acknowledged}>
+                  <Icon name="warning" />
+                  <span>{a.acknowledged ? t('Đã xác nhận', 'Acknowledged') : t('Chưa xử lý', 'Unresolved')}</span>
+                </span>
+                {#if a.room_name}
+                  <span class="room-badge">{a.room_name}</span>
+                {/if}
+              </div>
+              <div class="alert-pair">
+                <div>
+                  <strong>{a.private_a ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_a || `${t('Chuỗi', 'Series')} #${a.series_a}`)}</strong>
+                  <span class="mono">({localTimeSeconds(a.starts_a || a.original_a, zone)} – {localTimeSeconds(a.ends_a || a.original_a, zone)})</span>
+                </div>
+                <span class="sep">vs</span>
+                <div>
+                  <strong>{a.private_b ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_b || `${t('Chuỗi', 'Series')} #${a.series_b}`)}</strong>
+                  <span class="mono">({localTimeSeconds(a.starts_b || a.original_b, zone)} – {localTimeSeconds(a.ends_b || a.original_b, zone)})</span>
+                </div>
+              </div>
+            </div>
+            <div class="card-actions">
+              {#if targetA}
+                <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
+                <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
+              {/if}
+              {#if targetB}
+                <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
+                <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
+              {/if}
+              {#if !a.acknowledged}
+                <button class="secondary" type="button" disabled={busy} onclick={() => acknowledge(a)}>{t('Xác nhận', 'Acknowledge')}</button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/snippet}
+
   {#if seriesEnabled}
     {#if healthNeedsAttention}
       <div class="health-panel is-alert">
@@ -398,52 +447,7 @@
           </details>
         {/if}
 
-        {#if alerts.length > 0}
-          <p class="alert-note">{t('Xác nhận không giải quyết xung đột; hãy sửa hoặc hủy buổi liên quan.', 'Acknowledging does not resolve a conflict; edit or cancel an affected occurrence.')}</p>
-          <ul class="alerts-list">
-            {#each alerts as a (a.id)}
-              {@const targetA = findAlertTarget(a.series_a, a.original_a)}
-              {@const targetB = findAlertTarget(a.series_b, a.original_b)}
-              <li class="alert-card" class:is-ack={a.acknowledged}>
-                <div class="alert-info">
-                  <div class="alert-head-pills">
-                    <span class="ui-pill" class:ui-pill--warning={!a.acknowledged} class:ui-pill--neutral={a.acknowledged}>
-                      <Icon name="warning" />
-                      <span>{a.acknowledged ? t('Đã xác nhận', 'Acknowledged') : t('Chưa xử lý', 'Unresolved')}</span>
-                    </span>
-                    {#if a.room_name}
-                      <span class="room-badge">{a.room_name}</span>
-                    {/if}
-                  </div>
-                  <div class="alert-pair">
-                    <div>
-                      <strong>{a.private_a ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_a || `${t('Chuỗi', 'Series')} #${a.series_a}`)}</strong>
-                      <span class="mono">({localTimeSeconds(a.starts_a || a.original_a, zone)} – {localTimeSeconds(a.ends_a || a.original_a, zone)})</span>
-                    </div>
-                    <span class="sep">vs</span>
-                    <div>
-                      <strong>{a.private_b ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_b || `${t('Chuỗi', 'Series')} #${a.series_b}`)}</strong>
-                      <span class="mono">({localTimeSeconds(a.starts_b || a.original_b, zone)} – {localTimeSeconds(a.ends_b || a.original_b, zone)})</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="card-actions">
-                  {#if targetA}
-                    <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
-                    <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
-                  {/if}
-                  {#if targetB}
-                    <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
-                    <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
-                  {/if}
-                  {#if !a.acknowledged}
-                    <button class="secondary" type="button" disabled={busy} onclick={() => acknowledge(a)}>{t('Xác nhận', 'Acknowledge')}</button>
-                  {/if}
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
+        {@render alertsSection()}
       </div>
     {:else if showScanDetails && scanStatus}
       <div class="health-compact">
@@ -475,49 +479,7 @@
               {/each}
             </ul>
           {/if}
-          {#if alerts.length > 0}
-            <p class="alert-note">{t('Xác nhận không giải quyết xung đột; hãy sửa hoặc hủy buổi liên quan.', 'Acknowledging does not resolve a conflict; edit or cancel an affected occurrence.')}</p>
-            <ul class="alerts-list">
-              {#each alerts as a (a.id)}
-                {@const targetA = findAlertTarget(a.series_a, a.original_a)}
-                {@const targetB = findAlertTarget(a.series_b, a.original_b)}
-                <li class="alert-card is-ack">
-                  <div class="alert-info">
-                    <div class="alert-head-pills">
-                      <span class="ui-pill ui-pill--neutral">
-                        <Icon name="warning" />
-                        <span>{t('Đã xác nhận', 'Acknowledged')}</span>
-                      </span>
-                      {#if a.room_name}
-                        <span class="room-badge">{a.room_name}</span>
-                      {/if}
-                    </div>
-                    <div class="alert-pair">
-                      <div>
-                        <strong>{a.private_a ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_a || `${t('Chuỗi', 'Series')} #${a.series_a}`)}</strong>
-                        <span class="mono">({localTimeSeconds(a.starts_a || a.original_a, zone)} – {localTimeSeconds(a.ends_a || a.original_a, zone)})</span>
-                      </div>
-                      <span class="sep">vs</span>
-                      <div>
-                        <strong>{a.private_b ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_b || `${t('Chuỗi', 'Series')} #${a.series_b}`)}</strong>
-                        <span class="mono">({localTimeSeconds(a.starts_b || a.original_b, zone)} – {localTimeSeconds(a.ends_b || a.original_b, zone)})</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="card-actions">
-                    {#if targetA}
-                      <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
-                      <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
-                    {/if}
-                    {#if targetB}
-                      <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
-                      <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
-                    {/if}
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+          {@render alertsSection()}
         </div>
       </div>
     {/if}

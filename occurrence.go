@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -11,7 +10,7 @@ func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b 
 	if series <= 0 || original < 0 || b.Version < 1 {
 		return errSeriesInvalid
 	}
-	if !cancel && (b.RoomID <= 0 || b.Title == "" || strings.TrimSpace(b.Title) != b.Title || len(b.Title) > 256 || b.Organizer == "" || strings.TrimSpace(b.Organizer) != b.Organizer || len(b.Organizer) > 128 || b.Starts < 0 || b.Ends <= b.Starts || b.Ends > 253402300799) {
+	if !cancel && (!validBookingMeta(b.RoomID, b.Title, b.Organizer) || b.Starts < 0 || b.Ends <= b.Starts || b.Ends > 253402300799) {
 		return errSeriesInvalid
 	}
 	tx, err := db.Begin()
@@ -22,9 +21,7 @@ func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b 
 	if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
 		return err
 	}
-	var actor int64
-	var allowed bool
-	err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='bookings.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
+	actor, allowed, err := txActorPermission(tx, token, csrf, "bookings.manage")
 	if errors.Is(err, sql.ErrNoRows) {
 		return errSeriesUnauthorized
 	}

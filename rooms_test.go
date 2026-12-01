@@ -52,6 +52,18 @@ func TestRooms(t *testing.T) {
 	if w := request("POST", "/api/rooms", `{"name":" "}`, true, true); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
+	for name, body := range map[string]string{
+		"malformed":       `{"name":`,
+		"unknown field":   `{"name":"Room","extra":true}`,
+		"trailing object": `{"name":"Room"}{}`,
+		"oversized body":  `{"name":"` + strings.Repeat("x", 4096) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w := request("POST", "/api/rooms", body, true, true); w.Code != http.StatusBadRequest {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+		})
+	}
 	if w := request("POST", "/api/rooms", `{"name":"Room"}`, true, true); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
