@@ -27,6 +27,27 @@ func readDisplayConfig(raw string) (displayConfig, error) {
 			return c, err
 		}
 	}
+	if c.Width > 0 && c.Height > 0 {
+		autoCols, autoRows := gridForResolution(c.Width, c.Height)
+		if c.Cols != autoCols || c.Rows != autoRows {
+			oldCols := c.Cols
+			if oldCols <= 0 {
+				oldCols = defaultDisplayCols
+			}
+			oldRows := c.Rows
+			if oldRows <= 0 {
+				oldRows = defaultDisplayRows
+				for _, b := range c.Blocks {
+					if b.Y+b.H > oldRows {
+						oldRows = b.Y + b.H
+					}
+				}
+			}
+			c.Blocks = fitBlocksToGrid(c.Blocks, oldCols, oldRows, autoCols, autoRows)
+			c.Cols = autoCols
+			c.Rows = autoRows
+		}
+	}
 	if !validDisplayConfig(c) {
 		return c, errors.New("invalid display config")
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -49,7 +50,85 @@ type displayConfig struct {
 	Blocks       []displayBlock `json:"blocks"`
 	Width        int            `json:"width,omitempty"`
 	Height       int            `json:"height,omitempty"`
+	Cols         int            `json:"cols,omitempty"`
 	Rows         int            `json:"rows,omitempty"`
+}
+
+const (
+	defaultDisplayCols = 12
+	defaultDisplayRows = 7
+	autoGridTargetArea = 336.0
+	autoGridMin        = 8
+	autoGridMax        = 32
+)
+
+func gridForResolution(width, height int) (int, int) {
+	if width <= 0 || height <= 0 {
+		return defaultDisplayCols, defaultDisplayRows
+	}
+	aspect := float64(width) / float64(height)
+	clamp := func(v int) int {
+		if v < autoGridMin {
+			return autoGridMin
+		}
+		if v > autoGridMax {
+			return autoGridMax
+		}
+		return v
+	}
+	cols := clamp(int(math.Round(math.Sqrt(autoGridTargetArea * aspect))))
+	rows := clamp(int(math.Round(math.Sqrt(autoGridTargetArea / aspect))))
+	return cols, rows
+}
+
+func scaleGridSpan(pos, size, fromMax, toMax int) (int, int) {
+	if fromMax <= 0 {
+		fromMax = 1
+	}
+	if toMax <= 0 {
+		toMax = 1
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if pos >= fromMax {
+		pos = fromMax - 1
+	}
+	if size < 1 {
+		size = 1
+	}
+	end := pos + size
+	if end > fromMax {
+		end = fromMax
+	}
+	start := int(math.Round(float64(pos) * float64(toMax) / float64(fromMax)))
+	if start < 0 {
+		start = 0
+	}
+	if start >= toMax {
+		start = toMax - 1
+	}
+	finish := int(math.Round(float64(end) * float64(toMax) / float64(fromMax)))
+	if finish <= start {
+		finish = start + 1
+	}
+	if finish > toMax {
+		finish = toMax
+	}
+	return start, finish - start
+}
+
+func fitBlocksToGrid(blocks []displayBlock, fromCols, fromRows, toCols, toRows int) []displayBlock {
+	if fromCols == toCols && fromRows == toRows {
+		return blocks
+	}
+	out := make([]displayBlock, len(blocks))
+	for i, b := range blocks {
+		b.X, b.W = scaleGridSpan(b.X, b.W, fromCols, toCols)
+		b.Y, b.H = scaleGridSpan(b.Y, b.H, fromRows, toRows)
+		out[i] = b
+	}
+	return out
 }
 
 func defaultDisplayConfig() displayConfig {
@@ -114,8 +193,20 @@ func validDisplayConfig(c displayConfig) bool {
 	if len(c.Organization) > 128 || len(c.Logo) > 256 || c.Blocks == nil || len(c.Blocks) > 32 {
 		return false
 	}
-	if (c.Width == 0) != (c.Height == 0) || c.Width < 0 || c.Height < 0 || c.Width > 8192 || c.Height > 8192 || c.Rows < 0 || c.Rows > 24 || (c.Width > 0 && c.Rows < 7) || (c.Width == 0 && c.Rows != 0) {
+	if (c.Width == 0) != (c.Height == 0) || c.Width < 0 || c.Height < 0 || c.Width > 8192 || c.Height > 8192 {
 		return false
+	}
+	maxCols, maxRows := defaultDisplayCols, 24
+	if c.Width == 0 {
+		if c.Cols != 0 || c.Rows != 0 {
+			return false
+		}
+	} else {
+		autoCols, autoRows := gridForResolution(c.Width, c.Height)
+		if (c.Cols != 0 && c.Cols != autoCols) || (c.Rows != 0 && c.Rows != autoRows) {
+			return false
+		}
+		maxCols, maxRows = autoCols, autoRows
 	}
 	if c.Logo != "" {
 		u, err := url.Parse(c.Logo)
@@ -173,7 +264,7 @@ func validDisplayConfig(c displayConfig) bool {
 		default:
 			return false
 		}
-		if seen[key] || a.X < 0 || a.Y < 0 || a.W < 1 || a.H < 1 || a.X > 11 || a.Y > 23 || a.W > 12-a.X || a.H > 24-a.Y || (c.Rows > 0 && a.H > c.Rows-a.Y) {
+		if seen[key] || a.X < 0 || a.Y < 0 || a.W < 1 || a.H < 1 || a.X >= maxCols || a.Y >= maxRows || a.W > maxCols-a.X || a.H > maxRows-a.Y {
 			return false
 		}
 		seen[key] = true
@@ -244,6 +335,9 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		if err != nil || d.Decode(&c) != nil || d.Decode(&struct{}{}) != io.EOF || !validDisplayConfig(c) {
 			http.Error(w, "invalid request", 400)
 			return
+		}
+		if c.Width > 0 {
+			c.Cols, c.Rows = gridForResolution(c.Width, c.Height)
 		}
 		raw, err := json.Marshal(c)
 		if err != nil {

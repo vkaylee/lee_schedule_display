@@ -7,7 +7,15 @@
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { translate } from './i18n.js';
-  import { blockKey, clampPopoverPos, contrastRatio, displayBlocks, placePopover, roomBlocks, defaultDisplayLayout, hasInvalidRoomAssignment, validDisplayLayout } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, validDisplayLayout } from './display-layout.js';
+  const resolutionPresets = [
+    { width: 1920, height: 1080 },
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+    { width: 3840, height: 2160 },
+    { width: 1080, height: 1920 },
+    { width: 800, height: 1280 }
+  ];
   import { WIDGET_DEFS } from './widgets/registry.js';
   const widgetIcons = {
     ...Object.fromEntries(Object.entries(WIDGET_DEFS).map(([k, v]) => [k, v.icon])),
@@ -35,6 +43,7 @@
   let lastTrigger = null;
   let labels = $derived(Object.fromEntries(Object.entries({ clock:['Giờ và ngày','Clock & date'], branding:['Tổ chức','Organization'], room:['Tên phòng','Room name'], status:['Trạng thái','Status'], upcoming:['Lịch tiếp theo','Upcoming'], footer:['Kết nối','Connection'], text:['Chữ','Text'], rectangle:['Hình chữ nhật','Rectangle'] }).map(([key, values]) => [key, t(...values)])));
   const key = blockKey;
+  let grid = $derived(gridForConfig(config));
   let block = $derived(config?.blocks.find(b => key(b) === selected));
   let contrastWarning = $derived(block && block.bgColor && block.textColor ? (contrastRatio(block.bgColor, block.textColor) ?? 21) < 4.5 : false);
   let resolutionPending = $derived(config && (String(width || '') !== String(config.width || '') || String(height || '') !== String(config.height || '')));
@@ -90,7 +99,8 @@
   }
   function replace(type, updates) {
     const blocks = config.blocks.map(b => key(b) === type ? cleanBlock(b, updates) : b);
-    if (validDisplayLayout(blocks) && (!config.rows || blocks.every(b => b.y + b.h <= config.rows))) { config = { ...config, blocks }; setMessage(''); } else setMessage('Vị trí hoặc kích thước không hợp lệ.', 'Invalid position or size.');
+    const maxRows = config.width ? grid.rows : 24;
+    if (validDisplayLayout(blocks, grid.cols, maxRows)) { config = { ...config, blocks }; setMessage(''); } else setMessage('Vị trí hoặc kích thước không hợp lệ.', 'Invalid position or size.');
   }
   function togglePart(part, visible) {
     if (!block) return;
@@ -114,7 +124,10 @@
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
     const template = defaultDisplayLayout.find(b => b.type === type);
     if (template && !roomBlocks.includes(type) && config.blocks.some(b => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
-    const layer = template ? { ...template, ...(roomBlocks.includes(type) ? { id } : {}), h:Math.min(template.h, config.rows || 24), y:0 } : { id, type, x:0, y:0, w:4, h:2, ...(type === 'text' ? { text: t('Văn bản', 'Text') } : { color:'#e2e8f0' }) };
+    const scaled = template ? fitBlocksToGrid([template], 12, 7, grid.cols, grid.rows)[0] : null;
+    const layer = scaled
+      ? { ...scaled, ...(roomBlocks.includes(type) ? { id } : {}), y: 0 }
+      : { id, type, x: 0, y: 0, w: Math.min(4, grid.cols), h: Math.min(2, grid.rows), ...(type === 'text' ? { text: t('Văn bản', 'Text') } : { color: '#e2e8f0' }) };
     config = { ...config, blocks:[...config.blocks, layer] }; selected = key(layer); popoverTab = 'style'; setMessage('');
   }
   function reorder(delta) {
@@ -203,10 +216,14 @@
     }
   }
   function move(type, x, y) { selected = type; replace(type, { x:Math.max(0,x), y:Math.max(0,y) }); }
-  function applyResolution() {
-    const w = Number(width), h = Number(height);
+  function applyResolution(nextW = width, nextH = height) {
+    const w = Number(nextW), h = Number(nextH);
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192) { setMessage('Nhập chiều rộng và chiều cao từ 1 đến 8192 pixel.', 'Enter width and height between 1 and 8192 pixels.'); return; }
-    config = { ...config, width:w, height:h, rows:config.rows || Math.max(7, ...config.blocks.map(b => b.y + b.h)) };
+    width = w; height = h;
+    const prevGrid = gridForConfig(config);
+    const nextGrid = gridForResolution(w, h);
+    const blocks = fitBlocksToGrid(config.blocks, prevGrid.cols, prevGrid.rows, nextGrid.cols, nextGrid.rows);
+    config = { ...config, width: w, height: h, cols: nextGrid.cols, rows: nextGrid.rows, blocks };
     setMessage('');
   }
   async function save() {
@@ -271,7 +288,7 @@
         <div class="stage-toolbar">
           <div>
             <strong>{t('Khung thiết kế', 'Design canvas')}</strong>
-            <p>{config.width ? `${config.width} × ${config.height} px` : t('Chưa khai báo độ phân giải', 'No resolution set')}</p>
+            <p>{config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')}</p>
           </div>
           {#if config.width}
             <div class="zoom-controls" role="group" aria-label={t('Thu phóng khung thiết kế', 'Canvas zoom')}>
@@ -353,14 +370,22 @@
             <span class="summary-meta mono">{config.width ? `${config.width}×${config.height}` : t('Tự động', 'Auto')}</span>
           </summary>
           <div class="details-body">
+            <div class="preset-row" role="group" aria-label={t('Độ phân giải phổ biến', 'Common resolutions')}>
+              {#each resolutionPresets as preset (`${preset.width}x${preset.height}`)}
+                <button
+                  type="button"
+                  class="preset-chip mono"
+                  class:is-active={config.width === preset.width && config.height === preset.height}
+                  onclick={() => applyResolution(preset.width, preset.height)}
+                >{preset.width}×{preset.height}</button>
+              {/each}
+            </div>
             <div class="grid-2">
               <label>{t('Chiều rộng', 'Width')} <input type="number" min="1" max="8192" step="1" bind:value={width} /></label>
               <label>{t('Chiều cao', 'Height')} <input type="number" min="1" max="8192" step="1" bind:value={height} /></label>
             </div>
-            <button class="secondary" type="button" onclick={applyResolution}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
-            {#if config.rows}
-              <label>{t('Số hàng lưới', 'Grid rows')} <input type="number" min="7" max="24" value={config.rows} onchange={(e) => { const input = e.currentTarget, rows = Number(input.value); if (Number.isInteger(rows) && rows >= 7 && rows <= 24 && config.blocks.every(b => b.y + b.h <= rows)) { config = { ...config, rows }; setMessage(''); } else setMessage('Số hàng phải từ 7 đến 24 và chứa toàn bộ các khối.', 'Rows must be 7–24 and contain all blocks.'); input.value = String(config.rows); }} /></label>
-            {/if}
+            <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
+            <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{grid.cols} × {grid.rows}</span></p>
           </div>
         </details>
 
@@ -377,7 +402,7 @@
 
         <div class="inspector-actions">
           <button type="button" disabled={busy} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button>
-          <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks:defaultDisplayLayout.map(b => ({ ...b })) }; selected = 'room'; popoverOpen = false; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
+          <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; popoverOpen = false; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
           <a class="public-link" href={`/display/${device.public_id}`} target="_blank" rel="noreferrer">{t('Mở màn hình công khai', 'Open public display')} ↗</a>
         </div>
       </aside>
@@ -630,7 +655,7 @@
             <div class="coordinates">
               {#each ['x','y','w','h'] as field (field)}
                 <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
-                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? 12 : 24} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
+                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? grid.cols : (config.width ? grid.rows : 24)} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
                 </label>
               {/each}
             </div>
@@ -680,7 +705,7 @@
             <div class="coordinates">
               {#each ['x','y','w','h'] as field (field)}
                 <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
-                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? 12 : 24} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
+                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? grid.cols : (config.width ? grid.rows : 24)} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
                 </label>
               {/each}
             </div>
@@ -690,7 +715,7 @@
           <div class="coordinates">
             {#each ['x','y','w','h'] as field (field)}
               <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
-                <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? 12 : 24} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
+                <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? grid.cols : (config.width ? grid.rows : 24)} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
               </label>
             {/each}
           </div>
@@ -950,6 +975,12 @@
     gap: 0.65rem;
     border-top: 1px solid var(--border-subtle);
     padding-top: 0.75rem;
+  }
+
+  .grid-readonly {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--ink-muted);
   }
 
   .props-popover {

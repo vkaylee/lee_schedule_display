@@ -23,6 +23,12 @@ export function contrastRatio(hexA, hexB) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
+export const defaultDisplayCols = 12;
+export const defaultDisplayRows = 7;
+const autoGridTargetArea = 336;
+const autoGridMin = 8;
+const autoGridMax = 32;
+
 export const defaultDisplayLayout = [
   { type: 'clock', x: 0, y: 0, w: 3, h: 1 },
   { type: 'branding', x: 3, y: 0, w: 9, h: 1 },
@@ -31,6 +37,52 @@ export const defaultDisplayLayout = [
   { id: 'upcoming', type: 'upcoming', x: 7, y: 2, w: 5, h: 4 },
   { type: 'footer', x: 0, y: 6, w: 12, h: 1 }
 ];
+
+export function gridForResolution(width, height) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    return { cols: defaultDisplayCols, rows: defaultDisplayRows };
+  }
+  const aspect = width / height;
+  const clamp = v => Math.max(autoGridMin, Math.min(autoGridMax, v));
+  return {
+    cols: clamp(Math.round(Math.sqrt(autoGridTargetArea * aspect))),
+    rows: clamp(Math.round(Math.sqrt(autoGridTargetArea / aspect)))
+  };
+}
+
+export function gridForConfig(config) {
+  if (config?.width > 0 && config?.height > 0) {
+    return gridForResolution(config.width, config.height);
+  }
+  const blocks = Array.isArray(config?.blocks) ? config.blocks : [];
+  return {
+    cols: defaultDisplayCols,
+    rows: Math.max(defaultDisplayRows, ...blocks.map(block => block.y + block.h))
+  };
+}
+
+function scaleGridSpan(pos, size, fromMax, toMax) {
+  const safeFrom = fromMax > 0 ? fromMax : 1;
+  const safeTo = toMax > 0 ? toMax : 1;
+  const clampedPos = Math.max(0, Math.min(safeFrom - 1, pos));
+  const clampedEnd = Math.min(safeFrom, clampedPos + Math.max(1, size));
+  const start = Math.max(0, Math.min(safeTo - 1, Math.round(clampedPos * safeTo / safeFrom)));
+  const finish = Math.min(safeTo, Math.max(start + 1, Math.round(clampedEnd * safeTo / safeFrom)));
+  return [start, finish - start];
+}
+
+export function fitBlocksToGrid(blocks, fromCols, fromRows, toCols, toRows) {
+  if (fromCols === toCols && fromRows === toRows) return blocks.map(block => ({ ...block }));
+  return blocks.map(block => {
+    const [x, w] = scaleGridSpan(block.x, block.w, fromCols, toCols);
+    const [y, h] = scaleGridSpan(block.y, block.h, fromRows, toRows);
+    return { ...block, x, y, w, h };
+  });
+}
+
+export function defaultLayoutForGrid(cols, rows) {
+  return fitBlocksToGrid(defaultDisplayLayout, defaultDisplayCols, defaultDisplayRows, cols, rows);
+}
 
 export function gridCell(position, start, size, paddingStart, paddingEnd, gap, count) {
   const cell = (size - paddingStart - paddingEnd - gap * (count - 1)) / count;
@@ -94,22 +146,22 @@ export function placePopover(avoidRect, popoverSize, viewport, preferredPoint = 
   return best;
 }
 
-export function moveBlock(block, dx, dy, rows) {
+export function moveBlock(block, dx, dy, rows, cols = defaultDisplayCols) {
   return {
-    x: Math.max(0, Math.min(12 - block.w, block.x + dx)),
+    x: Math.max(0, Math.min(cols - block.w, block.x + dx)),
     y: Math.max(0, Math.min(rows - block.h, block.y + dy))
   };
 }
 
-export function resizeEdges(block, edges, dx, dy, rows) {
+export function resizeEdges(block, edges, dx, dy, rows, cols = defaultDisplayCols) {
   const left = edges.includes('w') ? Math.max(0, Math.min(block.x + block.w - 1, block.x + dx)) : block.x;
-  const right = edges.includes('e') ? Math.min(12, Math.max(block.x + 1, block.x + block.w + dx)) : block.x + block.w;
+  const right = edges.includes('e') ? Math.min(cols, Math.max(block.x + 1, block.x + block.w + dx)) : block.x + block.w;
   const top = edges.includes('n') ? Math.max(0, Math.min(block.y + block.h - 1, block.y + dy)) : block.y;
   const bottom = edges.includes('s') ? Math.min(rows, Math.max(block.y + 1, block.y + block.h + dy)) : block.y + block.h;
   return { x:left, y:top, w:right-left, h:bottom-top };
 }
 
-export function validDisplayLayout(blocks) {
+export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24) {
   if (!Array.isArray(blocks) || blocks.length > 32) return false;
   const seen = new Set();
   for (const block of blocks) {
@@ -160,7 +212,7 @@ export function validDisplayLayout(blocks) {
         (block.type === 'rectangle' && block.partStyles !== undefined) ||
         ![block.x, block.y, block.w, block.h].every(Number.isSafeInteger) ||
         block.x < 0 || block.y < 0 || block.w < 1 || block.h < 1 ||
-        block.x + block.w > 12 || block.y + block.h > 24) return false;
+        block.x + block.w > cols || block.y + block.h > rows) return false;
     seen.add(key);
   }
   return true;

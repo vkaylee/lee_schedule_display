@@ -127,19 +127,51 @@ func TestDisplayResolutionValidation(t *testing.T) {
 	if !validDisplayConfig(c) {
 		t.Fatal("legacy configuration rejected")
 	}
-	c.Width, c.Height, c.Rows = 1920, 1080, 7
+	for _, tc := range []struct {
+		w, h, cols, rows int
+	}{
+		{0, 0, 12, 7},
+		{1920, 1080, 24, 14},
+		{1280, 720, 24, 14},
+		{3840, 2160, 24, 14},
+		{1080, 1920, 14, 24},
+		{1024, 768, 21, 16},
+		{1000, 1000, 18, 18},
+	} {
+		cols, rows := gridForResolution(tc.w, tc.h)
+		if cols != tc.cols || rows != tc.rows {
+			t.Fatalf("gridForResolution(%d, %d) = (%d, %d), want (%d, %d)", tc.w, tc.h, cols, rows, tc.cols, tc.rows)
+		}
+	}
+	c.Width, c.Height = 1920, 1080
+	c.Blocks = fitBlocksToGrid(c.Blocks, 12, 7, 24, 14)
 	if !validDisplayConfig(c) {
 		t.Fatal("valid resolution rejected")
 	}
+	c.Cols, c.Rows = 24, 14
+	if !validDisplayConfig(c) {
+		t.Fatal("matching auto grid rejected")
+	}
 	for _, invalid := range []displayConfig{
-		{Blocks: c.Blocks, Width: 1920, Rows: 7},
-		{Blocks: c.Blocks, Width: 8193, Height: 1080, Rows: 7},
-		{Blocks: c.Blocks, Width: 1920, Height: 1080, Rows: 6},
-		{Blocks: []displayBlock{{Type: "room", X: 0, Y: 7, W: 1, H: 1}}, Width: 1920, Height: 1080, Rows: 7},
+		{Blocks: c.Blocks, Width: 1920},
+		{Blocks: c.Blocks, Width: 8193, Height: 1080},
+		{Blocks: c.Blocks, Cols: 16},
+		{Blocks: c.Blocks, Rows: 10},
+		{Blocks: c.Blocks, Width: 1920, Height: 1080, Rows: 7},
+		{Blocks: c.Blocks, Width: 1920, Height: 1080, Cols: 12},
+		{Blocks: []displayBlock{{Type: "room", ID: "r1", X: 0, Y: 14, W: 1, H: 1}}, Width: 1920, Height: 1080},
+		{Blocks: []displayBlock{{Type: "room", ID: "r1", X: 24, Y: 0, W: 1, H: 1}}, Width: 1920, Height: 1080},
 	} {
 		if validDisplayConfig(invalid) {
 			t.Fatalf("invalid configuration accepted: %+v", invalid)
 		}
+	}
+	legacy, err := readDisplayConfig(`{"width":1920,"height":1080,"rows":7,"blocks":[{"type":"clock","x":0,"y":0,"w":3,"h":1},{"type":"footer","x":0,"y":6,"w":12,"h":1}]}`)
+	if err != nil {
+		t.Fatalf("legacy config failed to migrate on read: %v", err)
+	}
+	if legacy.Cols != 24 || legacy.Rows != 14 || legacy.Blocks[0].W != 6 || legacy.Blocks[0].H != 2 || legacy.Blocks[1].Y != 12 || legacy.Blocks[1].W != 24 || legacy.Blocks[1].H != 2 {
+		t.Fatalf("unexpected migrated legacy config: %+v", legacy)
 	}
 }
 
@@ -209,7 +241,7 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	}
 	config.Blocks[4].RoomID = 1
 	config.Organization = "Example"
-	config.Width, config.Height, config.Rows = 1920, 1080, 7
+	config.Width, config.Height = 1920, 1080
 	config.Blocks = append(config.Blocks, displayBlock{Type: "rectangle", ID: "layer_box", X: 0, Y: 0, W: 4, H: 2, Color: "#123456"}, displayBlock{Type: "text", ID: "layer_text", X: 0, Y: 0, W: 4, H: 1, Text: "<b>hello</b>"})
 	raw, _ := json.Marshal(config)
 	if w = request("POST", "/api/devices/1/display", string(raw), false); w.Code != 401 {
@@ -218,7 +250,7 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w = request("GET", "/api/display/"+publicID, "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "Example") || !strings.Contains(w.Body.String(), `"width":1920`) || !strings.Contains(w.Body.String(), `"height":1080`) || !strings.Contains(w.Body.String(), `"rows":7`) || !strings.Contains(w.Body.String(), `"partStyles":{"organizer":{"textColor":"#445566","fontScale":90},"title":{"textColor":"#112233","fontScale":135}}`) {
+	if w = request("GET", "/api/display/"+publicID, "", false); w.Code != 200 || !strings.Contains(w.Body.String(), "Example") || !strings.Contains(w.Body.String(), `"width":1920`) || !strings.Contains(w.Body.String(), `"height":1080`) || !strings.Contains(w.Body.String(), `"cols":24`) || !strings.Contains(w.Body.String(), `"rows":14`) || !strings.Contains(w.Body.String(), `"partStyles":{"organizer":{"textColor":"#445566","fontScale":90},"title":{"textColor":"#112233","fontScale":135}}`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = request("GET", "/api/devices/1/display", "", true)
@@ -276,10 +308,16 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 		t.Fatalf("new inactive room: %d %s", w.Code, w.Body.String())
 	}
 	config.Blocks = config.Blocks[:len(config.Blocks)-1]
-	config.Blocks[1].X = 12
+	config.Blocks[1].X = 24
 	raw, _ = json.Marshal(config)
 	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 400 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	config.Blocks[1].X = 3
+	config.Rows = 7
+	raw, _ = json.Marshal(config)
+	if w = request("POST", "/api/devices/1/display", string(raw), true); w.Code != 400 {
+		t.Fatalf("manual grid override accepted: %d %s", w.Code, w.Body.String())
 	}
 	if _, err := db.Exec("UPDATE devices SET revoked=1 WHERE id=1"); err != nil {
 		t.Fatal(err)

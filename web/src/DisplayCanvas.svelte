@@ -7,7 +7,7 @@
   import FooterWidget from './widgets/FooterWidget.svelte';
   import { widgetStyleParts } from './widgets/registry.js';
   import { displaySchedule } from './display-schedule.js';
-  import { canvasScale, gridCell, hexColorRe, moveBlock, resizeEdges } from './display-layout.js';
+  import { canvasScale, gridCell, gridForConfig, hexColorRe, moveBlock, resizeEdges } from './display-layout.js';
   import { translate } from './i18n.js';
 
   let { config, data, statuses = {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
@@ -40,7 +40,9 @@
     return { destroy() { resize.disconnect(); mutation.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); cancelAnimationFrame(frame); } };
   }
 
-  let rowCount = $derived(config.rows || Math.max(7, ...config.blocks.map(block => block.y + block.h)));
+  let grid = $derived(gridForConfig(config));
+  let colCount = $derived(grid.cols);
+  let rowCount = $derived(grid.rows);
   let scale = $derived(canvasScale(config.width, config.height, viewportWidth, editing ? Math.max(280, windowHeight * 0.7) : windowHeight, editing ? zoomMode : 'fit', editing ? zoom : 1));
 
   let labels = $derived(Object.fromEntries(Object.entries({ clock: ['Giờ và ngày', 'Clock & date'], branding: ['Tổ chức', 'Organization'], room: ['Tên phòng', 'Room name'], status: ['Trạng thái', 'Status'], upcoming: ['Lịch tiếp theo', 'Upcoming'], footer: ['Kết nối', 'Connection'], text: ['Chữ', 'Text'], rectangle: ['Hình chữ nhật', 'Rectangle'] }).map(([key, values]) => [key, t(...values)])));
@@ -92,14 +94,14 @@
     const top = parseFloat(style.paddingTop), bottom = parseFloat(style.paddingBottom);
     const columnGap = parseFloat(style.columnGap), rowGap = parseFloat(style.rowGap);
     const factor = rect.width / canvas.offsetWidth || 1;
-    return { x: gridCell((clientX - rect.left) / factor, 0, canvas.offsetWidth, left, right, columnGap, 12), y: gridCell((clientY - rect.top) / factor, 0, canvas.offsetHeight, top, bottom, rowGap, rowCount) };
+    return { x: gridCell((clientX - rect.left) / factor, 0, canvas.offsetWidth, left, right, columnGap, colCount), y: gridCell((clientY - rect.top) / factor, 0, canvas.offsetHeight, top, bottom, rowGap, rowCount) };
   }
   function startDrag(event, block) {
     const cell = cellAt(event.currentTarget.parentElement, event.clientX, event.clientY);
     onselect(key(block));
     dragging = { key:key(block), block:{ ...block } };
     dragOffset = { x: cell.x - block.x, y: cell.y - block.y };
-    dragPreview = { key:key(block), ...moveBlock(block, 0, 0, rowCount) };
+    dragPreview = { key:key(block), ...moveBlock(block, 0, 0, rowCount, colCount) };
     event.dataTransfer.setData('text/plain', key(block));
     event.dataTransfer.effectAllowed = 'move';
   }
@@ -107,7 +109,7 @@
     event.preventDefault();
     if (!editing || !dragging) return;
     const cell = cellAt(event.currentTarget, event.clientX, event.clientY);
-    dragPreview = { key:dragging.key, ...moveBlock(dragging.block, cell.x - dragOffset.x - dragging.block.x, cell.y - dragOffset.y - dragging.block.y, rowCount) };
+    dragPreview = { key:dragging.key, ...moveBlock(dragging.block, cell.x - dragOffset.x - dragging.block.x, cell.y - dragOffset.y - dragging.block.y, rowCount, colCount) };
   }
   function drop(event) {
     previewDrag(event);
@@ -132,7 +134,7 @@
     if (!resizeStart || event.pointerId !== resizeStart.pointer) return;
     const { block, canvas, edges, cell } = resizeStart;
     const end = cellAt(canvas, event.clientX, event.clientY);
-    onresize(key(block), resizeEdges(block, edges, end.x - cell.x, end.y - cell.y, rowCount));
+    onresize(key(block), resizeEdges(block, edges, end.x - cell.x, end.y - cell.y, rowCount, colCount));
   }
   function finishResize(event) {
     if (!resizeStart || event.pointerId !== resizeStart.pointer) return;
@@ -161,9 +163,9 @@
     const [dx, dy] = delta;
     if (event.shiftKey) {
       const edges = `${dx < 0 ? 'w' : dx > 0 ? 'e' : ''}${dy < 0 ? 'n' : dy > 0 ? 's' : ''}`;
-      onresize(key(block), resizeEdges(block, edges, dx, dy, rowCount));
+      onresize(key(block), resizeEdges(block, edges, dx, dy, rowCount, colCount));
     } else {
-      const moved = moveBlock(block, dx, dy, rowCount);
+      const moved = moveBlock(block, dx, dy, rowCount, colCount);
       onmove(key(block), moved.x, moved.y);
     }
   }
@@ -185,7 +187,7 @@
 <div class="viewport" class:fixed={!!config.width} class:editing bind:clientWidth={viewportWidth}>
 <div class="canvas-size" style={config.width ? `width:${config.width * scale}px;height:${config.height * scale}px` : ''}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="canvas" class:editing class:fixed={!!config.width} style={`--rows:${rowCount};${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}`} ondragover={previewDrag} ondrop={drop}>
+<div class="canvas" class:editing class:fixed={!!config.width} style={`--cols:${colCount};--rows:${rowCount};${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}`} ondragover={previewDrag} ondrop={drop}>
   {#each config.blocks as block (key(block))}
     {@const roomData = data?.rooms?.[block.roomId]}
     {@const status = statuses[block.roomId] || 'Không xác định'}
@@ -308,7 +310,7 @@
 
   .canvas {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr));
     grid-template-rows: repeat(var(--rows), minmax(4.5rem, 1fr));
     gap: 0.85rem;
     background:
@@ -327,7 +329,7 @@
     background-image:
       linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
       linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
-    background-size: calc(100% / 12) calc(100% / var(--rows));
+    background-size: calc(100% / var(--cols, 12)) calc(100% / var(--rows));
   }
 
   /* Base Widget Card */

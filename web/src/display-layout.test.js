@@ -6,7 +6,7 @@ import * as scheduleHelpers from './display-schedule.js';
 import * as layoutHelpers from './display-layout.js';
 import * as widgetRegistry from './widgets/registry.js';
 import * as i18nHelpers from './i18n.js';
-const { blockKey, canvasScale, clampPopoverPos, contrastRatio, defaultDisplayLayout, gridCell, hasInvalidRoomAssignment, moveBlock, placePopover, resizeEdges, validDisplayLayout } = layoutHelpers;
+const { blockKey, canvasScale, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, fitBlocksToGrid, gridCell, gridForConfig, gridForResolution, hasInvalidRoomAssignment, moveBlock, placePopover, resizeEdges, validDisplayLayout } = layoutHelpers;
 
 assert.equal(canvasScale(1080, 1920, 810, 700, 'width'), 0.75);
 assert.equal(canvasScale(1080, 1920, 810, 700, 'fit'), 700 / 1920);
@@ -16,12 +16,32 @@ assert.equal(canvasScale(1080, 1920, 0, 700, 'width'), 1);
 const rectangle = { x:2, y:2, w:4, h:3 };
 assert.deepEqual(moveBlock(rectangle, 2, -1, 7), { x:4, y:1 });
 assert.deepEqual(moveBlock(rectangle, 99, 99, 7), { x:8, y:4 });
-assert.deepEqual(moveBlock(rectangle, -99, -99, 7), { x:0, y:0 });
-assert.deepEqual(moveBlock(rectangle, 99, 99, 7), { x:8, y:4 });
+assert.deepEqual(moveBlock(rectangle, 99, 99, 14, 24), { x:20, y:11 });
 assert.deepEqual(moveBlock(rectangle, -99, -99, 7), { x:0, y:0 });
 assert.deepEqual(resizeEdges(rectangle, 'nw', -2, -1, 7), { x:0, y:1, w:6, h:4 });
 assert.deepEqual(resizeEdges(rectangle, 'se', 20, 20, 7), { x:2, y:2, w:10, h:5 });
+assert.deepEqual(resizeEdges(rectangle, 'se', 99, 99, 14, 24), { x:2, y:2, w:22, h:12 });
 assert.deepEqual(resizeEdges(rectangle, 'w', 20, 0, 7), { x:5, y:2, w:1, h:3 });
+
+assert.deepEqual(gridForResolution(0, 0), { cols: 12, rows: 7 });
+assert.deepEqual(gridForResolution(1920, 1080), { cols: 24, rows: 14 });
+assert.deepEqual(gridForResolution(1280, 720), { cols: 24, rows: 14 });
+assert.deepEqual(gridForResolution(3840, 2160), { cols: 24, rows: 14 });
+assert.deepEqual(gridForResolution(1080, 1920), { cols: 14, rows: 24 });
+assert.deepEqual(gridForResolution(1024, 768), { cols: 21, rows: 16 });
+assert.deepEqual(gridForResolution(1000, 1000), { cols: 18, rows: 18 });
+assert.deepEqual(gridForConfig({ width: 1920, height: 1080, blocks: defaultDisplayLayout }), { cols: 24, rows: 14 });
+assert.deepEqual(gridForConfig({ blocks: defaultDisplayLayout }), { cols: 12, rows: 7 });
+
+const hdLayout = defaultLayoutForGrid(24, 14);
+assert.equal(validDisplayLayout(hdLayout, 24, 14), true);
+assert.deepEqual(hdLayout[0], { type: 'clock', x: 0, y: 0, w: 6, h: 2 });
+assert.deepEqual(hdLayout[5], { type: 'footer', x: 0, y: 12, w: 24, h: 2 });
+
+const portraitLayout = fitBlocksToGrid(hdLayout, 24, 14, 14, 24);
+assert.equal(validDisplayLayout(portraitLayout, 14, 24), true);
+assert.equal(validDisplayLayout([{ id: 'room', type: 'room', x: 20, y: 0, w: 4, h: 1 }], 24, 14), true);
+assert.equal(validDisplayLayout([{ id: 'room', type: 'room', x: 21, y: 0, w: 4, h: 1 }], 24, 14), false);
 
 assert.equal(gridCell(126, 100, 262, 10, 10, 2, 12), 0);
 assert.equal(gridCell(132, 100, 262, 10, 10, 2, 12), 1);
@@ -257,6 +277,22 @@ assert.match(render(widgetComps.ClockWidget, { props: { block: {}, clock: new Da
 assert.doesNotMatch(render(widgetComps.ClockWidget, { props: { block: { hideParts: ['zone'] }, clock: new Date(), zone: 'Asia/Ho_Chi_Minh' } }).body, /Asia\/Ho_Chi_Minh/);
 assert.match(editor, /<DisplayCanvas \{config\} \{zone\}/);
 assert.match(editor, /Could not load timezone; preview is unavailable/);
+assert.doesNotMatch(editor, /Grid rows|Số hàng lưới/);
+const fixedRendered = render(DisplayCanvasComp, {
+  props: {
+    config: {
+      organization: 'Acme Corp',
+      width: 1920,
+      height: 1080,
+      blocks: defaultLayoutForGrid(24, 14)
+    },
+    data: { rooms: {} },
+    statuses: {},
+    scheduleNow: nowSec,
+    language: 'en'
+  }
+});
+assert.match(fixedRendered.body, /--cols:24;--rows:14;/);
 // ponytail: SSR checks markup and controls; browser checks computed layout and clipping.
 const visibleParts = {
   clock: { component: widgetComps.ClockWidget, props: { clock: new Date('2024-01-01T00:00:00Z'), zone: 'UTC' }, parts: { zone: 'clock-zone', date: 'clock-date' } },

@@ -276,7 +276,9 @@ const zhCN = {
   'Design and save display layouts': '设计并保存显示屏布局',
   'Last updated': '最后更新',
   'Canceled by': '取消人',
-  'Skipped by': '跳过人'
+  'Skipped by': '跳过人',
+  'Common resolutions': '常用分辨率',
+  'Auto grid:': '自动网格：'
 };
 
 export function translate(vi, en, language) {
