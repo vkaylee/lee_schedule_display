@@ -35,6 +35,8 @@
   const t = (vi, en) => translate(vi, en, language);
   let config = $state(null), selected = $state('room'), message = $state(null), busy = $state(false), saved = $state('');
   let width = $state(''), height = $state('');
+  let resolutionPopover = $state(null), resolutionTrigger = $state(null), resolutionOpen = $state(false);
+  let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
   let zoomMode = $state('width'), zoom = $state(1);
   let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
@@ -44,6 +46,7 @@
   let labels = $derived(Object.fromEntries(Object.entries({ clock:['Giờ và ngày','Clock & date'], branding:['Tổ chức','Organization'], room:['Tên phòng','Room name'], status:['Trạng thái','Status'], upcoming:['Lịch tiếp theo','Upcoming'], footer:['Kết nối','Connection'], text:['Chữ','Text'], rectangle:['Hình chữ nhật','Rectangle'] }).map(([key, values]) => [key, t(...values)])));
   const key = blockKey;
   let grid = $derived(gridForConfig(config));
+  let previewGrid = $derived(Number.isInteger(Number(width)) && Number.isInteger(Number(height)) && width >= 1 && height >= 1 && width <= 8192 && height <= 8192 ? gridForResolution(Number(width), Number(height)) : grid);
   let block = $derived(config?.blocks.find(b => key(b) === selected));
   let contrastWarning = $derived(block && block.bgColor && block.textColor ? (contrastRatio(block.bgColor, block.textColor) ?? 21) < 4.5 : false);
   let resolutionPending = $derived(config && (String(width || '') !== String(config.width || '') || String(height || '') !== String(config.height || '')));
@@ -202,7 +205,23 @@
       popoverPos = clampPopoverPos(popoverPos, { width: rect.width, height: rect.height }, { width: window.innerWidth || 1280, height: window.innerHeight || 800 });
     });
   });
+  async function openResolution() {
+    if (resolutionOpen) { closeResolution(); return; }
+    closePopover();
+    resolutionOpen = true;
+    await tick();
+    const trigger = resolutionTrigger.getBoundingClientRect();
+    const panel = resolutionPopover.getBoundingClientRect();
+    resolutionPos = clampPopoverPos({ x: trigger.left, y: trigger.bottom + 8 }, panel, { width: window.innerWidth, height: window.innerHeight });
+    resolutionPopover.focus({ preventScroll: true });
+  }
+  function closeResolution(restoreFocus = false) {
+    resolutionOpen = false;
+    width = config.width || ''; height = config.height || '';
+    if (restoreFocus) resolutionTrigger?.focus();
+  }
   function handleWindowPointerDown(event) {
+    if (resolutionOpen && !resolutionPopover?.contains(event.target) && !resolutionTrigger?.contains(event.target)) closeResolution();
     if (!popoverOpen || !popoverEl) return;
     if (event.target.closest?.('dialog[open]') || popoverEl.contains(event.target)) return;
     if (event.target.closest?.('.block-inspect-btn, .layer-inspect-btn')) return;
@@ -210,6 +229,10 @@
     popoverDrag = null;
   }
   function handleWindowKeyDown(event) {
+    if (event.key === 'Escape' && resolutionOpen && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      closeResolution(true);
+    }
     if (event.key === 'Escape' && popoverOpen && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       closePopover(true);
@@ -225,6 +248,7 @@
     const blocks = fitBlocksToGrid(config.blocks, prevGrid.cols, prevGrid.rows, nextGrid.cols, nextGrid.rows);
     config = { ...config, width: w, height: h, cols: nextGrid.cols, rows: nextGrid.rows, blocks };
     setMessage('');
+    closeResolution(true);
   }
   async function save() {
     if (resolutionPending) { setMessage('Áp dụng độ phân giải trước khi lưu.', 'Apply resolution before saving.', 'warning'); return; }
@@ -288,7 +312,9 @@
         <div class="stage-toolbar">
           <div>
             <strong>{t('Khung thiết kế', 'Design canvas')}</strong>
-            <p>{config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')}</p>
+            <button bind:this={resolutionTrigger} class="resolution-trigger" type="button" aria-label={`${t('Độ phân giải màn hình', 'Screen resolution')}: ${config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')}`} aria-haspopup="dialog" aria-expanded={resolutionOpen} onclick={openResolution}>
+              {config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')} <span aria-hidden="true">⚙</span>
+            </button>
           </div>
           {#if config.width}
             <div class="zoom-controls" role="group" aria-label={t('Thu phóng khung thiết kế', 'Canvas zoom')}>
@@ -366,31 +392,6 @@
 
         <details class="sidebar-details">
           <summary>
-            <span>{t('Độ phân giải màn hình', 'Screen resolution')}</span>
-            <span class="summary-meta mono">{config.width ? `${config.width}×${config.height}` : t('Tự động', 'Auto')}</span>
-          </summary>
-          <div class="details-body">
-            <div class="preset-row" role="group" aria-label={t('Độ phân giải phổ biến', 'Common resolutions')}>
-              {#each resolutionPresets as preset (`${preset.width}x${preset.height}`)}
-                <button
-                  type="button"
-                  class="preset-chip mono"
-                  class:is-active={config.width === preset.width && config.height === preset.height}
-                  onclick={() => applyResolution(preset.width, preset.height)}
-                >{preset.width}×{preset.height}</button>
-              {/each}
-            </div>
-            <div class="grid-2">
-              <label>{t('Chiều rộng', 'Width')} <input type="number" min="1" max="8192" step="1" bind:value={width} /></label>
-              <label>{t('Chiều cao', 'Height')} <input type="number" min="1" max="8192" step="1" bind:value={height} /></label>
-            </div>
-            <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
-            <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{grid.cols} × {grid.rows}</span></p>
-          </div>
-        </details>
-
-        <details class="sidebar-details">
-          <summary>
             <span>{t('Tổ chức & Thương hiệu', 'Organization & Brand')}</span>
             <span class="summary-meta">{config.organization || t('Mặc định', 'Default')}</span>
           </summary>
@@ -406,6 +407,28 @@
           <a class="public-link" href={`/display/${device.public_id}`} target="_blank" rel="noreferrer">{t('Mở màn hình công khai', 'Open public display')} ↗</a>
         </div>
       </aside>
+    </div>
+  {/if}
+
+  {#if resolutionOpen && config}
+    <div bind:this={resolutionPopover} class="resolution-popover" role="dialog" aria-label={t('Độ phân giải màn hình', 'Screen resolution')} tabindex="-1" style={`left:${resolutionPos.x}px;top:${resolutionPos.y}px`}>
+      <div class="resolution-head">
+        <strong>{t('Độ phân giải màn hình', 'Screen resolution')}</strong>
+        <button type="button" class="icon-mini-btn" aria-label={t('Đóng', 'Close')} onclick={() => closeResolution(true)}>×</button>
+      </div>
+      <div class="details-body">
+        <div class="preset-row" role="group" aria-label={t('Độ phân giải phổ biến', 'Common resolutions')}>
+          {#each resolutionPresets as preset (`${preset.width}x${preset.height}`)}
+            <button type="button" class="preset-chip mono" class:is-active={width === preset.width && height === preset.height} aria-pressed={width === preset.width && height === preset.height} onclick={() => { width = preset.width; height = preset.height; }}>{preset.width}×{preset.height}</button>
+          {/each}
+        </div>
+        <div class="grid-2">
+          <label>{t('Chiều rộng', 'Width')} <input type="number" min="1" max="8192" step="1" bind:value={width} /></label>
+          <label>{t('Chiều cao', 'Height')} <input type="number" min="1" max="8192" step="1" bind:value={height} /></label>
+        </div>
+        <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
+        <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{previewGrid.cols} × {previewGrid.rows}</span></p>
+      </div>
     </div>
   {/if}
 
@@ -793,6 +816,40 @@
 
   .stage-hint {
     margin-bottom: 0.65rem;
+  }
+
+  .resolution-trigger {
+    display: block;
+    min-height: 2rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 0.85rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .resolution-trigger:hover { color: var(--accent-ink); }
+
+  .resolution-popover {
+    position: fixed;
+    z-index: 60;
+    width: min(32rem, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+  }
+
+  .resolution-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.72rem 0.95rem;
   }
 
   .zoom-controls {
