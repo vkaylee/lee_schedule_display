@@ -117,19 +117,23 @@ func TestLoginLimitConcurrent(t *testing.T) {
 func TestHTTPOrigins(t *testing.T) {
 	for _, tc := range []struct {
 		origin string
-		dev    bool
 		valid  bool
 	}{
-		{"http://localhost:8080", false, true},
-		{"http://127.0.0.1:8080", false, true},
-		{"http://192.168.2.162:8080", false, false},
-		{"http://192.168.2.162:8080", true, true},
-		{"http://example.test", true, false},
-		{"https://example.test", false, true},
-		{"https://example.test/path", false, false},
+		{"http://localhost:8080", true},
+		{"http://127.0.0.1:8080", true},
+		{"http://192.168.2.162:8080", true},
+		{"http://schedule.local:8080", true},
+		{"http://example.test", true},
+		{"https://example.test", true},
+		{"https://example.test/path", false},
+		{"http://:8080", false},
+		{"ftp://example.test", false},
+		{"http://user@example.test", false},
+		{"http://example.test?a=1", false},
+		{"http://example.test#frag", false},
 	} {
-		if validOrigin(tc.origin, tc.dev) != tc.valid {
-			t.Errorf("validOrigin(%q, %v) != %v", tc.origin, tc.dev, tc.valid)
+		if validOrigin(tc.origin) != tc.valid {
+			t.Errorf("validOrigin(%q) != %v", tc.origin, tc.valid)
 		}
 	}
 }
@@ -154,6 +158,7 @@ func TestAuthenticationOverLocalHTTP(t *testing.T) {
 		{"http://localhost:8080", "__Host-session", true},
 		{"https://example.test", "__Host-session", true},
 		{"http://192.168.2.162:8080", "dev-session", false},
+		{"http://schedule.local:8080", "dev-session", false},
 	} {
 		origin := tc.origin
 		h := authHandler(db, origin, netip.Addr{}, time.UTC)

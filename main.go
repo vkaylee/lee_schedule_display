@@ -95,22 +95,12 @@ func newServer(h http.Handler) *http.Server {
 	return &http.Server{Addr: "127.0.0.1:8080", Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second}
 }
 
-func validOrigin(origin string, dev bool) bool {
+func validOrigin(origin string) bool {
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return false
 	}
-	if u.Scheme == "https" {
-		return true
-	}
-	if u.Scheme != "http" {
-		return false
-	}
-	if u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" {
-		return true
-	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	return dev && err == nil && ip.IsPrivate()
+	return u.Scheme == "https" || u.Scheme == "http"
 }
 
 func main() {
@@ -161,8 +151,11 @@ func main() {
 	if origin == "" {
 		origin = "http://localhost:8080"
 	}
-	if !validOrigin(origin, dev) {
-		log.Fatal("APP_ORIGIN must be HTTPS or HTTP on localhost; private-network HTTP requires ENV_DEV=true")
+	if !validOrigin(origin) {
+		log.Fatal("APP_ORIGIN must be a valid http:// or https:// origin without path, query, or fragment")
+	}
+	if u, err := url.Parse(origin); err == nil && u.Scheme == "http" {
+		log.Printf("WARNING: APP_ORIGIN %s uses plain HTTP without TLS; session cookies omit Secure on non-localhost hosts and traffic is unencrypted", origin)
 	}
 	if err := resetDevAccount(writeDB, dev, os.Getenv("DEV_USERNAME"), os.Getenv("DEV_PASSWORD")); err != nil {
 		log.Fatal(err)

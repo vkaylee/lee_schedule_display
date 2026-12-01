@@ -6,9 +6,7 @@ from pathlib import Path
 source = Path('/workspace')
 output = Path('/tmp/ui-overlay')
 output.mkdir()
-replacements = {
-    'main.go': [('if !validOrigin(origin, dev) {', 'if origin != "http://ui-audit:8080" && !validOrigin(origin, dev) {', 1)],
-}
+replacements = {}
 overlay = {}
 for filename, changes in replacements.items():
     original = source / filename
