@@ -23,7 +23,7 @@ func setupSeriesExceptionsDB(t *testing.T, loc *time.Location) (*sql.DB, http.Ha
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO rooms(name) VALUES('Room 1'),('Room 2');
@@ -357,7 +357,7 @@ func TestSkippedAndOverrideLifecycleAcrossWorkerEditSplitAndRestart(t *testing.T
 		t.Fatal(err)
 	}
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO rooms(name) VALUES('Room 1'),('Room 2'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')`); err != nil {
@@ -388,7 +388,7 @@ func TestSkippedAndOverrideLifecycleAcrossWorkerEditSplitAndRestart(t *testing.T
 	}
 
 	// Worker scan and simulated restart must preserve skipped=1, canceled=1 and override.
-	if err = runConflictScan(db, time.Now().UTC().Add(48*time.Hour)); err != nil {
+	if err = runConflictScan(&WriteDB{db}, time.Now().UTC().Add(48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -400,10 +400,10 @@ func TestSkippedAndOverrideLifecycleAcrossWorkerEditSplitAndRestart(t *testing.T
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, time.Now().UTC().Add(72*time.Hour)); err != nil {
+	if err = runConflictScan(&WriteDB{db}, time.Now().UTC().Add(72*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	h = handlerWithTimezone(db, "https://example.test", netip.Addr{}, time.UTC)
@@ -489,7 +489,7 @@ func TestSkippedAndOverrideAcrossDSTAndFarDates(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create far series: %d %s", w.Code, w.Body.String())
 	}
-	if err = runConflictScan(db, time.Date(2027, 3, 10, 0, 0, 0, 0, ny)); err != nil {
+	if err = runConflictScan(&WriteDB{db}, time.Date(2027, 3, 10, 0, 0, 0, 0, ny)); err != nil {
 		t.Fatal(err)
 	}
 	var skipped, canceled bool

@@ -14,13 +14,14 @@ const maxScheduleStreams = 256
 
 var scheduleEvents = struct {
 	sync.Mutex
-	clients map[*sql.DB]map[chan struct{}]struct{}
-}{clients: make(map[*sql.DB]map[chan struct{}]struct{})}
+	clients map[writePoolKey]map[chan struct{}]struct{}
+}{clients: make(map[writePoolKey]map[chan struct{}]struct{})}
 
-func publishScheduleChange(db *sql.DB) {
+func publishScheduleChange(db *WriteDB) {
+	key := db.key()
 	scheduleEvents.Lock()
 	defer scheduleEvents.Unlock()
-	for client := range scheduleEvents.clients[db] {
+	for client := range scheduleEvents.clients[key] {
 		select {
 		case client <- struct{}{}:
 		default:
@@ -28,7 +29,7 @@ func publishScheduleChange(db *sql.DB) {
 	}
 }
 
-func scheduleStream(db *sql.DB, session sessionCheck) http.HandlerFunc {
+func scheduleStream(db *WriteDB, readDB *ReadDB, session sessionCheck) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSuffix(r.URL.Path, "/events") == "/api/session" {
 			token, _, _, ok := session(w, r)
@@ -37,7 +38,7 @@ func scheduleStream(db *sql.DB, session sessionCheck) http.HandlerFunc {
 			}
 			var allowed bool
 			var subject string
-			err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), users.ldap_subject FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), time.Now().Unix()).Scan(&allowed, &subject)
+			err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), users.ldap_subject FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), time.Now().Unix()).Scan(&allowed, &subject)
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
@@ -57,7 +58,7 @@ func scheduleStream(db *sql.DB, session sessionCheck) http.HandlerFunc {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
-			serveScheduleEvents(w, r, db, token, "")
+			serveScheduleEvents(w, r, db, readDB, token, "")
 			return
 		}
 		publicID := r.PathValue("id")
@@ -66,7 +67,7 @@ func scheduleStream(db *sql.DB, session sessionCheck) http.HandlerFunc {
 			return
 		}
 		var exists bool
-		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM devices WHERE public_id=? AND revoked=0)", publicID).Scan(&exists); err != nil {
+		if err := readDB.QueryRow("SELECT EXISTS(SELECT 1 FROM devices WHERE public_id=? AND revoked=0)", publicID).Scan(&exists); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
@@ -74,16 +75,17 @@ func scheduleStream(db *sql.DB, session sessionCheck) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		serveScheduleEvents(w, r, db, "", publicID)
+		serveScheduleEvents(w, r, db, readDB, "", publicID)
 	}
 }
 
-func serveScheduleEvents(w http.ResponseWriter, r *http.Request, db *sql.DB, token, publicID string) {
+func serveScheduleEvents(w http.ResponseWriter, r *http.Request, db *WriteDB, readDB *ReadDB, token, publicID string) {
+	key := db.key()
 	scheduleEvents.Lock()
-	clients := scheduleEvents.clients[db]
+	clients := scheduleEvents.clients[key]
 	if clients == nil {
 		clients = make(map[chan struct{}]struct{})
-		scheduleEvents.clients[db] = clients
+		scheduleEvents.clients[key] = clients
 	}
 	if len(clients) >= maxScheduleStreams {
 		scheduleEvents.Unlock()
@@ -95,9 +97,9 @@ func serveScheduleEvents(w http.ResponseWriter, r *http.Request, db *sql.DB, tok
 	scheduleEvents.Unlock()
 	defer func() {
 		scheduleEvents.Lock()
-		delete(scheduleEvents.clients[db], client)
-		if len(scheduleEvents.clients[db]) == 0 {
-			delete(scheduleEvents.clients, db)
+		delete(scheduleEvents.clients[key], client)
+		if len(scheduleEvents.clients[key]) == 0 {
+			delete(scheduleEvents.clients, key)
 		}
 		scheduleEvents.Unlock()
 	}()
@@ -133,7 +135,7 @@ func serveScheduleEvents(w http.ResponseWriter, r *http.Request, db *sql.DB, tok
 			return
 		case <-client:
 		case <-ticker.C:
-			if !scheduleStreamAuthorized(r.Context(), db, token, publicID) {
+			if !scheduleStreamAuthorized(r.Context(), readDB, token, publicID) {
 				return
 			}
 			if !write(": heartbeat\n\n") {
@@ -141,7 +143,7 @@ func serveScheduleEvents(w http.ResponseWriter, r *http.Request, db *sql.DB, tok
 			}
 			continue
 		}
-		if !scheduleStreamAuthorized(r.Context(), db, token, publicID) {
+		if !scheduleStreamAuthorized(r.Context(), readDB, token, publicID) {
 			return
 		}
 		if !write("event: schedule\ndata: {}\n\n") {
@@ -150,7 +152,7 @@ func serveScheduleEvents(w http.ResponseWriter, r *http.Request, db *sql.DB, tok
 	}
 }
 
-func scheduleStreamAuthorized(ctx context.Context, db *sql.DB, token, publicID string) bool {
+func scheduleStreamAuthorized(ctx context.Context, db *ReadDB, token, publicID string) bool {
 	if publicID != "" {
 		var active bool
 		return db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE public_id=? AND revoked=0)", publicID).Scan(&active) == nil && active

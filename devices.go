@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func cloneDevice(db *sql.DB, session sessionCheck) http.HandlerFunc {
+func cloneDevice(db *WriteDB, session sessionCheck) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
 		if !ok {
@@ -112,14 +112,14 @@ func cloneDevice(db *sql.DB, session sessionCheck) http.HandlerFunc {
 	}
 }
 
-func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/devices", func(w http.ResponseWriter, r *http.Request) {
 		_, username, _, ok := session(w, r)
 		if !ok {
 			return
 		}
 		var canRead, canReadLink bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.read','devices.link.read','devices.manage','displays.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.link.read','devices.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadLink)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.read','devices.link.read','devices.manage','displays.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.link.read','devices.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadLink)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -128,7 +128,7 @@ func registerDeviceHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query("SELECT id,name,revoked,language,public_id FROM devices ORDER BY id")
+		rows, err := readDB.Query("SELECT id,name,revoked,language,public_id FROM devices ORDER BY id")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return

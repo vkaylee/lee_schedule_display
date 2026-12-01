@@ -24,7 +24,7 @@ func TestConflictScanDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { db.Close() }()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = db.Exec(`INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'); INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'one','admin',0,'{"rule":{"Count":1,"Until":"0001-01-01T00:00:00Z"}}',1,1),(1,'two','admin',0,'{"rule":{"Count":1,"Until":"0001-01-01T00:00:00Z"}}',1,1); INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,200,200,300),(2,200,200,300)`)
@@ -32,7 +32,7 @@ func TestConflictScanDurable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err = scanConflicts(db, time.Unix(100, 0)); err != nil {
+		if err = scanConflicts(&WriteDB{db}, time.Unix(100, 0)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -47,13 +47,13 @@ func TestConflictScanDurable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = scanConflicts(db, time.Unix(100, 0)); err != nil {
+	if err = scanConflicts(&WriteDB{db}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("UPDATE series_occurrences SET canceled=1 WHERE series_id=2"); err != nil {
 		t.Fatal(err)
 	}
-	if err = scanConflicts(db, time.Unix(100, 0)); err != nil {
+	if err = scanConflicts(&WriteDB{db}, time.Unix(100, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.QueryRow("SELECT COUNT(*),SUM(active) FROM conflict_alerts").Scan(&total, &active); err != nil || total != 1 || active != 0 {
@@ -67,7 +67,7 @@ func TestConflictScanConcurrentAndAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -86,7 +86,7 @@ func TestConflictScanConcurrentAndAPI(t *testing.T) {
 	errs := make(chan error, 2)
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); errs <- scanConflicts(db, now) }()
+		go func() { defer wg.Done(); errs <- scanConflicts(&WriteDB{db}, now) }()
 	}
 	wg.Wait()
 	close(errs)
@@ -116,7 +116,7 @@ func TestConflictScanConcurrentAndAPI(t *testing.T) {
 	if w := request("POST", "/api/alerts/1/acknowledge", "csrf", true); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if err = scanConflicts(db, now); err != nil {
+	if err = scanConflicts(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	if w := request("GET", "/api/alerts", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), `"acknowledged":true`) {
@@ -135,7 +135,7 @@ func TestScanStatusAndCheckedThrough(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = db.Exec(`INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'); INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'a','admin',0,'{"rule":{"Count":1,"Until":"0001-01-01T00:00:00Z"}}',1,1),(1,'b','admin',0,'{"rule":{"Count":1,"Until":"0001-01-01T00:00:00Z"}}',1,1); INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,200,200,300),(2,200,200,300)`)
@@ -143,7 +143,7 @@ func TestScanStatusAndCheckedThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(100, 0).UTC()
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	var checked, last int64
@@ -162,7 +162,7 @@ func TestScanBoundaryAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -173,14 +173,14 @@ func TestScanBoundaryAndFailure(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,?,?,?),(2,?,?,?)", h, h, h+60, h, h, h+60); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	var count int
 	if err = db.QueryRow("SELECT COUNT(*) FROM conflict_alerts").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("boundary %d %v", count, err)
 	}
-	if err = runConflictScan(db, now.Add(time.Second)); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.QueryRow("SELECT COUNT(*) FROM conflict_alerts WHERE active=1").Scan(&count); err != nil || count != 1 {
@@ -192,7 +192,7 @@ func TestScanBoundaryAndFailure(t *testing.T) {
 	if _, err = db.Exec("DROP TABLE conflict_alerts"); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, now.Add(2*time.Second)); err == nil {
+	if err = runConflictScan(&WriteDB{db}, now.Add(2*time.Second)); err == nil {
 		t.Fatal("missing scan error")
 	}
 	var failed bool
@@ -208,14 +208,14 @@ func TestWorkerStartsAndRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	for _, instant := range []time.Time{time.Unix(1000, 0), time.Unix(2000, 0)} {
 		ctx, cancel := context.WithCancel(context.Background())
 		ticks := make(chan time.Time)
 		done := make(chan struct{})
-		go func() { defer close(done); conflictWorker(ctx, db, func() time.Time { return instant }, ticks) }()
+		go func() { defer close(done); conflictWorker(ctx, &WriteDB{db}, func() time.Time { return instant }, ticks) }()
 		deadline := time.After(3 * time.Second)
 		for {
 			var last sql.NullInt64
@@ -244,14 +244,14 @@ func TestScanDoesNotHideCoverageGap(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'); INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'a','admin',0,'{"rule":{"Count":1,"Until":"0001-01-01T00:00:00Z"}}',1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Unix(2000000000, 0)
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	var from, through int64
@@ -267,20 +267,20 @@ func TestOldFailureCannotOverrideNewSuccess(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room')"); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, time.Unix(900, 0)); err != nil {
+	if err = runConflictScan(&WriteDB{db}, time.Unix(900, 0)); err != nil {
 		t.Fatal(err)
 	}
 	var old int64
 	if err = db.QueryRow("UPDATE room_scan_status SET attempt=attempt+1 WHERE room_id=1 RETURNING attempt").Scan(&old); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, time.Unix(1000, 0)); err != nil {
+	if err = runConflictScan(&WriteDB{db}, time.Unix(1000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("UPDATE room_scan_status SET failed=1 WHERE room_id=1 AND attempt=?", old); err != nil {
@@ -299,7 +299,7 @@ func TestScanStatusAPIShowsLatestWindowAfterGap(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("z", 43)
@@ -311,10 +311,10 @@ func TestScanStatusAPIShowsLatestWindowAfterGap(t *testing.T) {
 	}
 	first := time.Now().UTC().AddDate(-3, 0, 0).Truncate(time.Second)
 	now := time.Now().UTC().Truncate(time.Second)
-	if err = runConflictScan(db, first); err != nil {
+	if err = runConflictScan(&WriteDB{db}, first); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("UPDATE room_scan_status SET failed=1 WHERE room_id=2"); err != nil {
@@ -335,7 +335,7 @@ func TestScanKeepsFutureSeriesConflictProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -348,16 +348,16 @@ func TestScanKeepsFutureSeriesConflictProtection(t *testing.T) {
 	start := time.Now().UTC().Truncate(time.Second).AddDate(8, 0, 0)
 	a := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 1, Duration: time.Hour}
 	b := booking{RoomID: 1, Title: "a", Organizer: "admin"}
-	if err = storeSeries(db, token, "csrf", b, a); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, a); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, time.Now().UTC()); err != nil {
+	if err = runConflictScan(&WriteDB{db}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	other := a
 	other.Start = start.AddDate(-2, 0, 0)
 	other.Count = 732
-	if err = storeSeries(db, token, "csrf", b, other); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, other); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("future conflict not rejected: %v", err)
 	}
 }
@@ -373,7 +373,7 @@ func TestConcurrentOlderFailureDoesNotOverrideSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if err = migrate(a); err != nil {
+	if err = migrate(&WriteDB{a}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = a.Exec("INSERT INTO rooms(name) VALUES('room')"); err != nil {
@@ -383,14 +383,14 @@ func TestConcurrentOlderFailureDoesNotOverrideSuccess(t *testing.T) {
 	resume := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- runConflictScanWith(a, time.Unix(1000, 0), func(db *sql.DB, now time.Time, attempt int64) error {
+		done <- runConflictScanWith(&WriteDB{a}, time.Unix(1000, 0), func(db *WriteDB, now time.Time, attempt int64) error {
 			close(failed)
 			<-resume
 			return errors.New("simulated scan error")
 		})
 	}()
 	<-failed
-	if err = runConflictScan(b, time.Unix(2000, 0)); err != nil {
+	if err = runConflictScan(&WriteDB{b}, time.Unix(2000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	close(resume)
@@ -415,7 +415,7 @@ func TestConflictScanRoomIsolationOnDSTFailure(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('NY'),('UTC'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -431,7 +431,7 @@ func TestConflictScanRoomIsolationOnDSTFailure(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id) VALUES(1,'bad','admin',0,?,1),(2,'good','admin',0,?,1)", string(a), string(b)); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, time.Now()); err == nil {
+	if err = runConflictScan(&WriteDB{db}, time.Now()); err == nil {
 		t.Fatal("expected room-local DST error")
 	}
 	var count int
@@ -447,11 +447,11 @@ func TestNewRoomCreationCoverageBeforeWorkerScan(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("z", 43)
@@ -460,7 +460,7 @@ func TestNewRoomCreationCoverageBeforeWorkerScan(t *testing.T) {
 	}
 	insertTestDisplay(t, db, 1, strings.Repeat("a", 32))
 	rule := recurrence.Rule{Start: now.Add(time.Hour), Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest(http.MethodGet, "https://example.test/api/display/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", nil)
@@ -484,7 +484,7 @@ func TestCheckpointESlidingWindowConflictAndDisplay(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -523,7 +523,7 @@ func TestCheckpointESlidingWindowConflictAndDisplay(t *testing.T) {
 	}
 	// Window slides forward 3 months: s2Start now enters [shifted, shifted+12m)
 	shifted := now.AddDate(0, 3, 0)
-	if err = runConflictScan(db, shifted); err != nil {
+	if err = runConflictScan(&WriteDB{db}, shifted); err != nil {
 		t.Fatal(err)
 	}
 	// Conflict alerts active, neither series auto-canceled
@@ -552,7 +552,7 @@ func TestRoomScanFailureDoesNotInvalidateOtherRoomCoverage(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -562,11 +562,11 @@ func TestRoomScanFailureDoesNotInvalidateOtherRoomCoverage(t *testing.T) {
 	}
 	for room := int64(1); room <= 2; room++ {
 		rule := recurrence.Rule{Start: now.Add(time.Hour), Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Duration: time.Hour}
-		if err = storeSeries(db, token, "csrf", booking{RoomID: room, Title: "s", Organizer: "admin"}, rule); err != nil {
+		if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: room, Title: "s", Organizer: "admin"}, rule); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("UPDATE room_scan_status SET failed=1 WHERE room_id=1"); err != nil {

@@ -150,7 +150,7 @@ func TestDisplayPublicPrivacyAndConfiguration(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
@@ -296,7 +296,7 @@ func TestPublicDisplayRoomVisibilityFlagsAndOccurrenceOverrides(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()

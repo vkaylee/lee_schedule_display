@@ -20,20 +20,20 @@ import (
 
 type sessionCheck func(http.ResponseWriter, *http.Request) (string, string, string, bool)
 
-func registerLDAPAdminHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerLDAPAdminHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/admin/ldap", func(w http.ResponseWriter, r *http.Request) {
 		token, username, _, ok := session(w, r)
 		if !ok {
 			return
 		}
 		var admin bool
-		if err := db.QueryRow("SELECT is_admin FROM users JOIN sessions ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires>? AND users.username=? AND users.active=1", tokenHash(token), time.Now().Unix(), username).Scan(&admin); err != nil || !admin {
+		if err := readDB.QueryRow("SELECT is_admin FROM users JOIN sessions ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires>? AND users.username=? AND users.active=1", tokenHash(token), time.Now().Unix(), username).Scan(&admin); err != nil || !admin {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		settings := currentLDAPSettings()
 		var configured bool
-		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM ldap_config WHERE id=1 AND url<>'')").Scan(&configured); err != nil {
+		if err := readDB.QueryRow("SELECT EXISTS(SELECT 1 FROM ldap_config WHERE id=1 AND url<>'')").Scan(&configured); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
@@ -46,7 +46,7 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Ha
 			return
 		}
 		var admin bool
-		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 || db.QueryRow("SELECT users.is_admin AND users.ldap_subject='' FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires>? AND users.active=1", tokenHash(token), time.Now().Unix()).Scan(&admin) != nil || !admin {
+		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 || readDB.QueryRow("SELECT users.is_admin AND users.ldap_subject='' FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires>? AND users.active=1", tokenHash(token), time.Now().Unix()).Scan(&admin) != nil || !admin {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -155,13 +155,13 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Ha
 	}))
 }
 
-func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
-	registerLDAPAdminHandlers(mux, db, post, session)
+func registerUserHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+	registerLDAPAdminHandlers(mux, db, readDB, post, session)
 	mux.HandleFunc("GET /api/users", func(w http.ResponseWriter, r *http.Request) {
 		if _, _, _, ok := session(w, r); !ok {
 			return
 		}
-		rows, err := db.Query("SELECT u.id, u.username, u.display_name, u.active, u.ldap_subject <> '', u.is_admin, COALESCE(r.id, 1), COALESCE(r.name, 'Viewer') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id ORDER BY u.id")
+		rows, err := readDB.Query("SELECT u.id, u.username, u.display_name, u.active, u.ldap_subject <> '', u.is_admin, COALESCE(r.id, 1), COALESCE(r.name, 'Viewer') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id ORDER BY u.id")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return

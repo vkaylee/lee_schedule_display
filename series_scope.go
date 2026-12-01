@@ -81,7 +81,7 @@ func truncateRuleBefore(rule recurrence.Rule, splitOrig int64) (recurrence.Rule,
 	return rule, nil
 }
 
-func registerSeriesScopeHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
+func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
 	mux.HandleFunc("POST /api/series/{id}/cancel", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
 		if !ok {
@@ -193,7 +193,7 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *sql.DB, post func(http.
 	}))
 }
 
-func cancelSeriesScope(db *sql.DB, token, csrf string, id, version int64, in seriesCancelInput) error {
+func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in seriesCancelInput) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -366,7 +366,7 @@ func seriesRuleChanges(oldRule, newRule recurrence.Rule) []auditFieldChange {
 	return out
 }
 
-func updateSeriesScope(db *sql.DB, token, csrf string, id int64, in seriesUpdateInput, rule recurrence.Rule) error {
+func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdateInput, rule recurrence.Rule) error {
 	if !validBookingMeta(in.RoomID, in.Title, in.Organizer) {
 		return errSeriesInvalid
 	}

@@ -21,7 +21,7 @@ func TestSeriesPreviewFindsAndRedactsConflictsWithoutWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -345,7 +345,7 @@ func previewTestDB(t *testing.T) (*sql.DB, string, http.Handler) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -374,7 +374,7 @@ func TestSeriesPreviewBoundsUnboundedHorizon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -412,7 +412,7 @@ func TestSeriesPreviewRequiresSessionAndCSRF(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {

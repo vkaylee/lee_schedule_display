@@ -16,7 +16,7 @@ func TestMovedUnboundedOccurrenceLimitsPublicRoomCoverage(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

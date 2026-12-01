@@ -43,7 +43,7 @@ func TestScheduleEventsRevokeStopsSessionStreamAndPayloadIsAnonymous(t *testing.
 	if _, err = reader.ReadString('\n'); err != nil {
 		t.Fatal(err)
 	}
-	publishScheduleChange(db)
+	publishScheduleChange(&WriteDB{db})
 	if line, err := reader.ReadString('\n'); err != nil || line != "event: schedule\n" {
 		t.Fatalf("event: %q %v", line, err)
 	}
@@ -56,7 +56,7 @@ func TestScheduleEventsRevokeStopsSessionStreamAndPayloadIsAnonymous(t *testing.
 	if _, err = db.Exec("DELETE FROM sessions WHERE token_hash=?", tokenHash(token)); err != nil {
 		t.Fatal(err)
 	}
-	publishScheduleChange(db)
+	publishScheduleChange(&WriteDB{db})
 	if _, err = reader.ReadString('\n'); err != io.EOF {
 		t.Fatalf("stream remained open: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestScheduleEventsDeviceRevocationStopsStream(t *testing.T) {
 	if _, err = db.Exec("UPDATE devices SET revoked=1 WHERE public_id=?", id); err != nil {
 		t.Fatal(err)
 	}
-	publishScheduleChange(db)
+	publishScheduleChange(&WriteDB{db})
 	if _, err = reader.ReadString('\n'); err != io.EOF {
 		t.Fatalf("stream remained open: %v", err)
 	}

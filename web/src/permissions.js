@@ -66,7 +66,7 @@ export function allowedWorkspaceViews(session) {
     views.push('overview');
   }
   if (session.is_admin) {
-    views.push('users', 'roles', 'token-lifetime');
+    views.push('users', 'roles', 'token-lifetime', 'database-pool');
   }
   return views;
 }

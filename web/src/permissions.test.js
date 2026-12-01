@@ -25,6 +25,7 @@ assert.deepEqual(allowedWorkspaceViews({ is_admin: true, permissions: [] }), [
   'users',
   'roles',
   'token-lifetime',
+  'database-pool',
 ]);
 assert.deepEqual(allowedWorkspaceViews({ is_admin: false, permissions: ['devices.read'] }), ['devices', 'overview']);
 assert.deepEqual(allowedWorkspaceViews({ is_admin: false, permissions: [] }), []);

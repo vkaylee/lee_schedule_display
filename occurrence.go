@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func mutateOccurrence(db *sql.DB, token, csrf string, series, original int64, b booking, cancel bool) error {
+func mutateOccurrence(db *WriteDB, token, csrf string, series, original int64, b booking, cancel bool) error {
 	if series <= 0 || original < 0 || b.Version < 1 {
 		return errSeriesInvalid
 	}

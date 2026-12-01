@@ -20,10 +20,10 @@ func TestUserManagement(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	h := handlerWithAuth(db, "https://example.test", netip.Addr{})
@@ -77,7 +77,7 @@ func TestUserManagement(t *testing.T) {
 	if w := request("GET", "/api/admin/ldap", "", cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), "service-secret") || !strings.Contains(w.Body.String(), `"configured":true`) {
 		t.Fatalf("LDAP settings leaked or missing status=%d body=%q", w.Code, w.Body.String())
 	}
-	if err := loadLDAPSettings(db); err != nil || currentLDAPSettings().bindPassword != "service-secret" {
+	if err := loadLDAPSettings(&ReadDB{db}); err != nil || currentLDAPSettings().bindPassword != "service-secret" {
 		t.Fatalf("LDAP settings reload failed: %v", err)
 	}
 	crossOrigin := httptest.NewRequest("PUT", "https://example.test/api/session/language", strings.NewReader(`{"language":"en"}`))
@@ -164,7 +164,7 @@ func TestConcurrentDisablePreservesLastAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO users (username, salt, password_hash) VALUES ('first', X'01', X'02'), ('second', X'01', X'02')"); err != nil {
@@ -216,10 +216,10 @@ func TestDisplayNameInSessionAndUsers(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "jdoe", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "jdoe", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE users SET display_name = ? WHERE username = ?`, "Jane Doe", "jdoe"); err != nil {

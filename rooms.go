@@ -18,14 +18,14 @@ type room struct {
 	ShowOrganizer bool   `json:"show_organizer"`
 }
 
-func registerRoomHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerRoomHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/rooms", func(w http.ResponseWriter, r *http.Request) {
 		_, username, _, ok := session(w, r)
 		if !ok {
 			return
 		}
 		var allowed bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('rooms.read','rooms.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('rooms.read','rooms.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -34,7 +34,7 @@ func registerRoomHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query("SELECT id, name, active, show_title, show_organizer FROM rooms ORDER BY id")
+		rows, err := readDB.Query("SELECT id, name, active, show_title, show_organizer FROM rooms ORDER BY id")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return

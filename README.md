@@ -88,4 +88,4 @@ go build -o schedule-display .
 ./schedule-display
 ```
 
-Bước build frontend bắt buộc trước `go test` hoặc `go build` trên checkout mới. Đặt `DATABASE_PATH` để chọn đường dẫn SQLite; mặc định `schedule.db`. API kiểm tra trạng thái: `GET /api/health`.
+Bước build frontend bắt buộc trước `go test` hoặc `go build` trên checkout mới. Đặt `DATABASE_PATH` để chọn đường dẫn SQLite; mặc định `schedule.db`. `DB_MAX_READ_CONNS` đặt giới hạn kết nối đọc (số nguyên dương, mặc định `3`); pool ghi tối đa 1 kết nối. Thay đổi cần khởi động lại. SQLite dùng WAL; database in-memory không được hỗ trợ. API kiểm tra trạng thái: `GET /api/health`.

@@ -17,7 +17,7 @@ func TestPublicDisplayPerRoomPrivacy(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	c := defaultDisplayConfig()

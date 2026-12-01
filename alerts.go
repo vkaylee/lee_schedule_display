@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-func scanConflicts(db *sql.DB, now time.Time) error { return scanConflictsAttempt(db, now, 0) }
+func scanConflicts(db *WriteDB, now time.Time) error { return scanConflictsAttempt(db, now, 0) }
 
-func scanConflictRoom(db *sql.DB, now time.Time, room int64, attempt int64) error {
+func scanConflictRoom(db *WriteDB, now time.Time, room int64, attempt int64) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -54,7 +54,7 @@ func scanConflictRoom(db *sql.DB, now time.Time, room int64, attempt int64) erro
 	return tx.Commit()
 }
 
-func scanConflictsAttempt(db *sql.DB, now time.Time, attempt int64) error {
+func scanConflictsAttempt(db *WriteDB, now time.Time, attempt int64) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func scanConflictsAttempt(db *sql.DB, now time.Time, attempt int64) error {
 	return tx.Commit()
 }
 
-func runConflictScan(db *sql.DB, now time.Time) error {
+func runConflictScan(db *WriteDB, now time.Time) error {
 	var attempt int64
 	if err := db.QueryRow("UPDATE conflict_scan_status SET attempt=attempt+1 WHERE id=1 RETURNING attempt").Scan(&attempt); err != nil {
 		return err
@@ -164,7 +164,7 @@ func runConflictScan(db *sql.DB, now time.Time) error {
 	return nil
 }
 
-func runConflictScanWith(db *sql.DB, now time.Time, scan func(*sql.DB, time.Time, int64) error) error {
+func runConflictScanWith(db *WriteDB, now time.Time, scan func(*WriteDB, time.Time, int64) error) error {
 	var attempt int64
 	if err := db.QueryRow("UPDATE conflict_scan_status SET attempt=attempt+1 WHERE id=1 RETURNING attempt").Scan(&attempt); err != nil {
 		return err
@@ -178,7 +178,7 @@ func runConflictScanWith(db *sql.DB, now time.Time, scan func(*sql.DB, time.Time
 	return err
 }
 
-func conflictWorker(ctx context.Context, db *sql.DB, clock func() time.Time, ticks <-chan time.Time) {
+func conflictWorker(ctx context.Context, db *WriteDB, clock func() time.Time, ticks <-chan time.Time) {
 	for {
 		if err := runConflictScan(db, clock()); err != nil {
 			log.Printf("conflict scan failed: %v", err)
@@ -194,14 +194,14 @@ func conflictWorker(ctx context.Context, db *sql.DB, clock func() time.Time, tic
 	}
 }
 
-func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerAlertHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	readSession := func(w http.ResponseWriter, r *http.Request) bool {
 		_, username, _, ok := session(w, r)
 		if !ok {
 			return false
 		}
 		var allowed bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('alerts.read','alerts.acknowledge')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('alerts.read','alerts.acknowledge')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return false
@@ -219,12 +219,12 @@ func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 		}
 		var last, from, through sql.NullInt64
 		var failed bool
-		if err := db.QueryRow("SELECT last_success,failed,checked_from,checked_through FROM conflict_scan_status WHERE id=1").Scan(&last, &failed, &from, &through); err != nil {
+		if err := readDB.QueryRow("SELECT last_success,failed,checked_from,checked_through FROM conflict_scan_status WHERE id=1").Scan(&last, &failed, &from, &through); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		stale := !last.Valid || time.Now().Unix() < last.Int64 || time.Now().Unix()-last.Int64 > 7200
-		rows, err := db.Query(`SELECT r.id,r.name,s.last_success,s.checked_from,s.checked_through,s.failed FROM rooms r LEFT JOIN room_scan_status s ON s.room_id=r.id ORDER BY r.name,r.id`)
+		rows, err := readDB.Query(`SELECT r.id,r.name,s.last_success,s.checked_from,s.checked_through,s.failed FROM rooms r LEFT JOIN room_scan_status s ON s.room_id=r.id ORDER BY r.name,r.id`)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -289,7 +289,7 @@ func registerAlertHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 		if !readSession(w, r) {
 			return
 		}
-		rows, err := db.Query(`SELECT ca.id,ca.series_a,ca.original_a,ca.series_b,ca.original_b,ca.acknowledged,
+		rows, err := readDB.Query(`SELECT ca.id,ca.series_a,ca.original_a,ca.series_b,ca.original_b,ca.acknowledged,
 			COALESCE(oa.room_id,sa.room_id),r.name,
 			oa.starts,oa.ends,CASE WHEN sa.private=1 AND oa.title IS NULL THEN '' ELSE COALESCE(oa.title,sa.title) END,CASE WHEN sa.private=1 AND oa.organizer IS NULL THEN '' ELSE COALESCE(oa.organizer,sa.organizer) END,COALESCE(oa.private,sa.private),oa.version,
 			ob.starts,ob.ends,CASE WHEN sb.private=1 AND ob.title IS NULL THEN '' ELSE COALESCE(ob.title,sb.title) END,CASE WHEN sb.private=1 AND ob.organizer IS NULL THEN '' ELSE COALESCE(ob.organizer,sb.organizer) END,COALESCE(ob.private,sb.private),ob.version

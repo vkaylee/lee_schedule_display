@@ -131,7 +131,7 @@ type bookingAuditEntry struct {
 	CreatedAt        int64              `json:"created_at"`
 }
 
-func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/bookings/audit", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, username, _, ok := session(w, r)
@@ -139,7 +139,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			return
 		}
 		var canRead, canReadPrivate bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -162,7 +162,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				return
 			}
 			var priv bool
-			err = db.QueryRow("SELECT private FROM bookings WHERE id=?", bookingID).Scan(&priv)
+			err = readDB.QueryRow("SELECT private FROM bookings WHERE id=?", bookingID).Scan(&priv)
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "not found", http.StatusNotFound)
 				return
@@ -183,7 +183,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 				return
 			}
 			var priv bool
-			err = db.QueryRow("SELECT private FROM booking_series WHERE id=?", seriesID).Scan(&priv)
+			err = readDB.QueryRow("SELECT private FROM booking_series WHERE id=?", seriesID).Scan(&priv)
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "not found", http.StatusNotFound)
 				return
@@ -205,11 +205,11 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 		var rows *sql.Rows
 		switch {
 		case bookingID > 0:
-			rows, err = db.Query(bookingAuditSQL+` WHERE a.booking_id=? ORDER BY a.created_at DESC, a.id DESC`, bookingID)
+			rows, err = readDB.Query(bookingAuditSQL+` WHERE a.booking_id=? ORDER BY a.created_at DESC, a.id DESC`, bookingID)
 		case seriesID > 0:
-			rows, err = db.Query(`SELECT * FROM (`+seriesAuditSQL+` WHERE a.series_id=? UNION ALL `+occurrenceAuditSQL+` WHERE a.series_id=?) ORDER BY created_at DESC, id DESC`, seriesID, seriesID)
+			rows, err = readDB.Query(`SELECT * FROM (`+seriesAuditSQL+` WHERE a.series_id=? UNION ALL `+occurrenceAuditSQL+` WHERE a.series_id=?) ORDER BY created_at DESC, id DESC`, seriesID, seriesID)
 		default:
-			rows, err = db.Query(`SELECT * FROM (`+bookingAuditSQL+` UNION ALL `+seriesAuditSQL+` UNION ALL `+occurrenceAuditSQL+`) ORDER BY created_at DESC, id DESC LIMIT 100`)
+			rows, err = readDB.Query(`SELECT * FROM (`+bookingAuditSQL+` UNION ALL `+seriesAuditSQL+` UNION ALL `+occurrenceAuditSQL+`) ORDER BY created_at DESC, id DESC LIMIT 100`)
 		}
 		if err != nil {
 			http.Error(w, "internal error", 500)
@@ -249,7 +249,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			return
 		}
 		var canRead, canReadPrivate bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -258,7 +258,7 @@ func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query(`SELECT b.id,b.room_id,b.title,b.organizer,b.private,b.starts,b.ends,b.canceled,b.version,COALESCE(u.username,''),COALESCE(u.display_name,''),COALESCE(la.action,''),COALESCE(la.created_at,0),COALESCE(lu.username,''),COALESCE(lu.display_name,'') FROM bookings b LEFT JOIN booking_audit a ON a.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action='create' ORDER BY id LIMIT 1) LEFT JOIN users u ON u.id=a.actor_id LEFT JOIN booking_audit la ON la.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action!='create' ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users lu ON lu.id=la.actor_id ORDER BY b.starts,b.id`)
+		rows, err := readDB.Query(`SELECT b.id,b.room_id,b.title,b.organizer,b.private,b.starts,b.ends,b.canceled,b.version,COALESCE(u.username,''),COALESCE(u.display_name,''),COALESCE(la.action,''),COALESCE(la.created_at,0),COALESCE(lu.username,''),COALESCE(lu.display_name,'') FROM bookings b LEFT JOIN booking_audit a ON a.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action='create' ORDER BY id LIMIT 1) LEFT JOIN users u ON u.id=a.actor_id LEFT JOIN booking_audit la ON la.id=(SELECT id FROM booking_audit WHERE booking_id=b.id AND action!='create' ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users lu ON lu.id=la.actor_id ORDER BY b.starts,b.id`)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return

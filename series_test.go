@@ -22,7 +22,7 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'),('long series room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -37,7 +37,7 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 	b := booking{RoomID: 1, Title: "meeting", Organizer: "admin", Private: true}
 	selfOverlap := rule
 	selfOverlap.Duration = 25 * time.Hour
-	if err = storeSeries(db, token, "csrf", b, selfOverlap); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, selfOverlap); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("self conflict: %v", err)
 	}
 	loc, err := time.LoadLocation("America/New_York")
@@ -45,13 +45,13 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := recurrence.Rule{Start: time.Date(2024, 3, 9, 7, 30, 0, 0, time.UTC), Location: loc, Frequency: recurrence.Daily, Interval: 1, Count: 4, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", b, dst); !errors.Is(err, recurrence.ErrLocalTime) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, dst); !errors.Is(err, recurrence.ErrLocalTime) {
 		t.Fatalf("DST gap: %v", err)
 	}
 	if _, err = db.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'x','x',0,?,?)", start.Add(24*time.Hour).Unix(), start.Add(25*time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
-	if err = storeSeries(db, token, "csrf", b, rule); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, rule); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("conflict: %v", err)
 	}
 	var count int
@@ -61,13 +61,13 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 	if _, err = db.Exec("DELETE FROM bookings"); err != nil {
 		t.Fatal(err)
 	}
-	if err = storeSeries(db, token, "wrong", b, rule); !errors.Is(err, errSeriesUnauthorized) {
+	if err = storeSeries(&WriteDB{db}, token, "wrong", b, rule); !errors.Is(err, errSeriesUnauthorized) {
 		t.Fatalf("invalid session: %v", err)
 	}
-	if err = storeSeries(db, token, "csrf", b, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, rule); err != nil {
 		t.Fatal(err)
 	}
-	if err = storeSeries(db, token, "csrf", b, rule); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, rule); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("duplicate: %v", err)
 	}
 	if err = db.QueryRow("SELECT COUNT(*) FROM series_occurrences").Scan(&count); err != nil || count != 3 {
@@ -189,7 +189,7 @@ func TestSeriesConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("x", 43)
@@ -205,7 +205,7 @@ func TestSeriesConcurrent(t *testing.T) {
 	results := make(chan error, 2)
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
-		wg.Go(func() { <-start; results <- storeSeries(db, token, "csrf", b, rule) })
+		wg.Go(func() { <-start; results <- storeSeries(&WriteDB{db}, token, "csrf", b, rule) })
 	}
 	close(start)
 	wg.Wait()
@@ -231,7 +231,7 @@ func TestSeriesConcurrent(t *testing.T) {
 	codes := make(chan int, 2)
 	wg.Go(func() {
 		<-start
-		err := storeSeries(db, token, "csrf", b, rule)
+		err := storeSeries(&WriteDB{db}, token, "csrf", b, rule)
 		if err == nil {
 			codes <- 201
 		} else if errors.Is(err, errSeriesConflict) {

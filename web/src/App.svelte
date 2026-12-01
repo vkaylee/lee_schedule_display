@@ -11,6 +11,7 @@
   import Bookings from './Bookings.svelte';
   import Devices from './Devices.svelte';
   import Roles from './Roles.svelte';
+  import DatabaseStats from './DatabaseStats.svelte';
   import PublicDisplay from './PublicDisplay.svelte';
   import { translate } from './i18n.js';
   import { countScheduleStatus } from './bookings-view.js';
@@ -634,6 +635,7 @@
       {#if session.is_admin}<a href="#users" aria-current={activeView === 'users' ? 'page' : undefined}><Icon name="users" /><span>{t('Tài khoản', 'Accounts')}</span></a>{/if}
       {#if session.is_admin}<a href="#roles" aria-current={activeView === 'roles' ? 'page' : undefined}><Icon name="shield" /><span>{t('Vai trò', 'Roles')}</span></a>{/if}
       {#if session.is_admin}<a href="#token-lifetime" aria-current={activeView === 'token-lifetime' ? 'page' : undefined}><Icon name="clock" /><span>{t('Thời hạn token', 'Token lifetime')}</span></a>{/if}
+      {#if session.is_admin}<a href="#database-pool" aria-current={activeView === 'database-pool' ? 'page' : undefined}><Icon name="database" /><span>{t('Pool cơ sở dữ liệu', 'Database pool')}</span></a>{/if}
     </nav>
 
     {#if error}
@@ -763,6 +765,10 @@
 
       {#if session.is_admin && activeView === 'roles'}
         <Roles csrf={session.csrf_token} language={session.language} />
+      {/if}
+
+      {#if session.is_admin && activeView === 'database-pool'}
+        <DatabaseStats language={session.language} />
       {/if}
 
       {#if session.is_admin && activeView === 'token-lifetime'}

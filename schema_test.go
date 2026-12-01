@@ -25,13 +25,13 @@ func TestTokenLifetimeMigrationPreservesConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	fsys := fstest.MapFS{"00001_initial_schema.sql": {Data: sql1}, "00002_token_lifetime.sql": {Data: sql2}}
-	if err := migrateContextWithFS(context.Background(), db, fsys); err != nil {
+	if err := migrateContextWithFS(context.Background(), &WriteDB{db}, fsys); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("UPDATE token_lifetime_config SET access_minutes=42, refresh_hours=24 WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	var access, refresh int
@@ -46,7 +46,7 @@ func TestTokenLifetimeMigrationPreservesConfig(t *testing.T) {
 			t.Fatalf("accepted invalid update: %s", query)
 		}
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatalf("repeat migration: %v", err)
 	}
 }
@@ -63,7 +63,7 @@ func TestFreshSchemaAndRejectExistingDatabases(t *testing.T) {
 			if _, err = db.Exec(`CREATE TABLE existing (value TEXT); INSERT INTO existing VALUES('keep'); PRAGMA user_version=` + strconv.Itoa(version)); err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(db); err == nil {
+			if err = migrate(&WriteDB{db}); err == nil {
 				t.Fatal("existing database accepted")
 			}
 			var value string
@@ -82,13 +82,13 @@ func TestFreshSchemaAndRejectExistingDatabases(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO devices(name,public_id) VALUES('screen','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err != nil {
 		t.Fatal(err)
 	}
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	var count, version, legacy, gooseVersion int
@@ -113,13 +113,13 @@ func TestCurrentSchemaRejectsForeignKeyViolations(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(X'03',999,'csrf',1234)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(db); err == nil {
+	if err := migrate(&WriteDB{db}); err == nil {
 		t.Fatal("migration accepted a foreign key violation")
 	}
 	var count int
@@ -141,7 +141,7 @@ func TestMigrationEdgeCasesAndFailureModes(t *testing.T) {
 INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1),(1,1); PRAGMA user_version=23;`); err != nil {
 			t.Fatal(err)
 		}
-		if err := migrate(db); err == nil {
+		if err := migrate(&WriteDB{db}); err == nil {
 			t.Fatal("expected conflicting version state to be rejected")
 		}
 	})
@@ -158,7 +158,7 @@ INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1),(1,1); PRAGMA us
 INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1);`); err != nil {
 			t.Fatal(err)
 		}
-		if err := migrate(db); err != nil {
+		if err := migrate(&WriteDB{db}); err != nil {
 			t.Fatalf("expected recovery from fresh v0 goose table, got: %v", err)
 		}
 		var gooseVer int
@@ -180,7 +180,7 @@ INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1);
 CREATE TABLE users (id INTEGER PRIMARY KEY);`); err != nil {
 			t.Fatal(err)
 		}
-		if err := migrate(db); err == nil {
+		if err := migrate(&WriteDB{db}); err == nil {
 			t.Fatal("expected partial goose state with user tables to be rejected")
 		}
 	})
@@ -199,7 +199,7 @@ CREATE TABLE users (id INTEGER PRIMARY KEY);`); err != nil {
 				db.Close()
 				t.Fatal(err)
 			}
-			if err := migrate(db); err == nil {
+			if err := migrate(&WriteDB{db}); err == nil {
 				db.Close()
 				t.Fatal("expected invalid goose_db_version state to be rejected")
 			}
@@ -215,13 +215,13 @@ CREATE TABLE users (id INTEGER PRIMARY KEY);`); err != nil {
 		}
 		defer db.Close()
 		db.SetMaxOpenConns(1)
-		if err := migrate(db); err != nil {
+		if err := migrate(&WriteDB{db}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO goose_db_version(version_id,is_applied) VALUES(99,1)`); err != nil {
 			t.Fatal(err)
 		}
-		if err := migrate(db); err == nil {
+		if err := migrate(&WriteDB{db}); err == nil {
 			t.Fatal("expected future goose version to be rejected")
 		}
 	})
@@ -234,7 +234,7 @@ CREATE TABLE users (id INTEGER PRIMARY KEY);`); err != nil {
 		}
 		defer db.Close()
 		db.SetMaxOpenConns(1)
-		if err := migrate(db); err != nil {
+		if err := migrate(&WriteDB{db}); err != nil {
 			t.Fatal(err)
 		}
 		sql1, err := embeddedMigrations.ReadFile("migrations/00001_initial_schema.sql")
@@ -278,7 +278,7 @@ CREATE TABLE temp_added (id INTEGER PRIMARY KEY);
 INVALID SQL STATEMENT HERE;
 `)},
 		}
-		if err := migrateContextWithFS(context.Background(), db, fsys); err == nil {
+		if err := migrateContextWithFS(context.Background(), &WriteDB{db}, fsys); err == nil {
 			t.Fatal("expected failing goose migration error")
 		}
 		var gooseVer, addedTables int

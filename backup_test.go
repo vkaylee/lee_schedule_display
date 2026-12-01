@@ -52,7 +52,7 @@ func TestBackupRestoreBookingAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("a", 43)

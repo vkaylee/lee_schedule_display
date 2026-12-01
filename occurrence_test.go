@@ -22,7 +22,7 @@ func TestOccurrenceMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -34,14 +34,14 @@ func TestOccurrenceMutation(t *testing.T) {
 	}
 	start := time.Now().UTC().Truncate(time.Second).AddDate(2, 0, 0)
 	rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 3, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "meeting", Organizer: "admin"}, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "meeting", Organizer: "admin"}, rule); err != nil {
 		t.Fatal(err)
 	}
 	move := booking{RoomID: 1, Title: "moved", Organizer: "admin", Starts: start.Add(3 * time.Hour).Unix(), Ends: start.Add(4 * time.Hour).Unix(), Version: 1}
-	if err = mutateOccurrence(db, token, "csrf", 1, start.Unix(), move, false); err != nil {
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Unix(), move, false); err != nil {
 		t.Fatal(err)
 	}
-	if err = mutateOccurrence(db, token, "csrf", 1, start.Unix(), move, false); !errors.Is(err, errSeriesConflict) {
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Unix(), move, false); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("stale version: %v", err)
 	}
 	var original, actual, version int64
@@ -51,10 +51,10 @@ func TestOccurrenceMutation(t *testing.T) {
 	move.Version = 2
 	move.Starts = start.Add(24 * time.Hour).Unix()
 	move.Ends = move.Starts + 3600
-	if err = mutateOccurrence(db, token, "csrf", 1, start.Unix(), move, false); !errors.Is(err, errSeriesConflict) {
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Unix(), move, false); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("conflict: %v", err)
 	}
-	if err = mutateOccurrence(db, token, "csrf", 1, start.Unix(), booking{Version: 2}, true); err != nil {
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Unix(), booking{Version: 2}, true); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -63,7 +63,7 @@ func TestOccurrenceMutation(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results <- mutateOccurrence(db, token, "csrf", 1, start.Add(24*time.Hour).Unix(), booking{Version: 1}, true)
+			results <- mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Add(24*time.Hour).Unix(), booking{Version: 1}, true)
 		}()
 	}
 	wg.Wait()
@@ -94,7 +94,7 @@ func TestOccurrenceAPIAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { db.Close() }()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name,show_title,show_organizer) VALUES('one',1,1),('two',1,1); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -107,7 +107,7 @@ func TestOccurrenceAPIAndRestart(t *testing.T) {
 	insertTestDisplay(t, db, 2, strings.Repeat("a", 32))
 	start := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 2, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
 		t.Fatal(err)
 	}
 	h := handlerWithAuth(db, "https://example.test", netip.Addr{})
@@ -139,7 +139,7 @@ func TestOccurrenceAPIAndRestart(t *testing.T) {
 		t.Fatalf("booking conflict %d %s", w.Code, w.Body.String())
 	}
 	conflicting := recurrence.Rule{Start: time.Unix(moved, 0), Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 1, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 2, Title: "x", Organizer: "x"}, conflicting); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 2, Title: "x", Organizer: "x"}, conflicting); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("series conflict %v", err)
 	}
 	if err = db.Close(); err != nil {
@@ -191,7 +191,7 @@ func TestOccurrenceConcurrentMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	if err = migrate(first); err != nil {
+	if err = migrate(&WriteDB{first}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = first.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -203,17 +203,17 @@ func TestOccurrenceConcurrentMoves(t *testing.T) {
 	}
 	start := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 2, Duration: time.Hour}
-	if err = storeSeries(first, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
+	if err = storeSeries(&WriteDB{first}, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
 		t.Fatal(err)
 	}
 	moved := start.Add(3 * time.Hour).Unix()
 	b := booking{RoomID: 1, Title: "move", Organizer: "admin", Starts: moved, Ends: moved + 3600, Version: 1}
 	gate := make(chan struct{})
 	results := make(chan error, 2)
-	go func() { <-gate; results <- mutateOccurrence(first, token, "csrf", 1, start.Unix(), b, false) }()
+	go func() { <-gate; results <- mutateOccurrence(&WriteDB{first}, token, "csrf", 1, start.Unix(), b, false) }()
 	go func() {
 		<-gate
-		results <- mutateOccurrence(second, token, "csrf", 1, start.Add(24*time.Hour).Unix(), b, false)
+		results <- mutateOccurrence(&WriteDB{second}, token, "csrf", 1, start.Add(24*time.Hour).Unix(), b, false)
 	}()
 	close(gate)
 	success, conflicts := 0, 0
@@ -247,7 +247,7 @@ func TestOccurrenceRacesBookingAndSeries(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer second.Close()
-			if err = migrate(first); err != nil {
+			if err = migrate(&WriteDB{first}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = first.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -259,7 +259,7 @@ func TestOccurrenceRacesBookingAndSeries(t *testing.T) {
 			}
 			start := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 			rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 1, Duration: time.Hour}
-			if err = storeSeries(first, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
+			if err = storeSeries(&WriteDB{first}, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule); err != nil {
 				t.Fatal(err)
 			}
 			moved := start.Add(3 * time.Hour).Unix()
@@ -268,7 +268,7 @@ func TestOccurrenceRacesBookingAndSeries(t *testing.T) {
 			results := make(chan bool, 2)
 			go func() {
 				<-gate
-				err := mutateOccurrence(first, token, "csrf", 1, start.Unix(), b, false)
+				err := mutateOccurrence(&WriteDB{first}, token, "csrf", 1, start.Unix(), b, false)
 				if err != nil && !errors.Is(err, errSeriesConflict) {
 					t.Errorf("move: %v", err)
 				}
@@ -279,7 +279,7 @@ func TestOccurrenceRacesBookingAndSeries(t *testing.T) {
 				if kind == "series" {
 					r := rule
 					r.Start = time.Unix(moved, 0)
-					err := storeSeries(second, token, "csrf", booking{RoomID: 1, Title: "other", Organizer: "admin"}, r)
+					err := storeSeries(&WriteDB{second}, token, "csrf", booking{RoomID: 1, Title: "other", Organizer: "admin"}, r)
 					if err != nil && !errors.Is(err, errSeriesConflict) {
 						t.Errorf("series: %v", err)
 					}
@@ -319,7 +319,7 @@ func TestOccurrenceMovesAcrossHorizon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { db.Close() }()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -331,7 +331,7 @@ func TestOccurrenceMovesAcrossHorizon(t *testing.T) {
 	}
 	start := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 2, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "s", Organizer: "admin"}, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "s", Organizer: "admin"}, rule); err != nil {
 		t.Fatal(err)
 	}
 	insertTestDisplay(t, db, 1, strings.Repeat("a", 32))
@@ -349,7 +349,7 @@ func TestOccurrenceMovesAcrossHorizon(t *testing.T) {
 	}
 	far := start.AddDate(2, 0, 0)
 	b := booking{RoomID: 1, Title: "move", Organizer: "admin", Starts: far.Unix(), Ends: far.Add(time.Hour).Unix(), Version: 1}
-	if err = mutateOccurrence(db, token, "csrf", 1, start.Unix(), b, false); err != nil {
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Unix(), b, false); err != nil {
 		t.Fatal(err)
 	}
 	check(far.Unix(), start.Unix())
@@ -364,13 +364,13 @@ func TestOccurrenceMovesAcrossHorizon(t *testing.T) {
 	r := rule
 	r.Start = far
 	r.Count = 1
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "other", Organizer: "admin"}, r); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "other", Organizer: "admin"}, r); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("far conflict %v", err)
 	}
 	b.Version = 2
 	b.Starts = start.Add(4 * time.Hour).Unix()
 	b.Ends = b.Starts + 3600
-	if err = mutateOccurrence(db, token, "csrf", 1, start.Unix(), b, false); err != nil {
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, start.Unix(), b, false); err != nil {
 		t.Fatal(err)
 	}
 	check(b.Starts, far.Unix())
@@ -382,7 +382,7 @@ func TestOccurrenceMovesAcrossHorizon(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(b.Starts, far.Unix())
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "other", Organizer: "admin"}, r); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "other", Organizer: "admin"}, r); err != nil {
 		t.Fatalf("vacated far slot %v", err)
 	}
 }
@@ -396,13 +396,13 @@ func TestRejectCurrentMissingSchema(t *testing.T) {
 			}
 			defer db.Close()
 			db.SetMaxOpenConns(1)
-			if err = migrate(db); err != nil {
+			if err = migrate(&WriteDB{db}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = db.Exec(statement); err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(db); err == nil {
+			if err = migrate(&WriteDB{db}); err == nil {
 				t.Fatal("missing v13 schema accepted")
 			}
 		})
@@ -423,13 +423,13 @@ func TestRejectCurrentDamagedSeriesAndIndex(t *testing.T) {
 			}
 			defer db.Close()
 			db.SetMaxOpenConns(1)
-			if err = migrate(db); err != nil {
+			if err = migrate(&WriteDB{db}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = db.Exec(statement); err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(db); err == nil {
+			if err = migrate(&WriteDB{db}); err == nil {
 				t.Fatal("damaged schema accepted")
 			}
 		})
@@ -445,7 +445,7 @@ func TestRejectOccurrenceMissingDefaults(t *testing.T) {
 			}
 			defer db.Close()
 			db.SetMaxOpenConns(1)
-			if err = migrate(db); err != nil {
+			if err = migrate(&WriteDB{db}); err != nil {
 				t.Fatal(err)
 			}
 			var schema string
@@ -460,7 +460,7 @@ func TestRejectOccurrenceMissingDefaults(t *testing.T) {
 			if _, err = db.Exec("DROP TABLE series_occurrences; ALTER TABLE replacement_occurrences RENAME TO series_occurrences"); err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(db); err == nil {
+			if err = migrate(&WriteDB{db}); err == nil {
 				t.Fatal("missing default accepted")
 			}
 		})

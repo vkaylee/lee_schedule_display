@@ -19,7 +19,7 @@ func TestAlertsIncludeContextAndRedactPrivateSeries(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -40,7 +40,7 @@ INSERT INTO series_occurrences(series_id,original_starts,starts,ends,version) VA
 	(2,?,?,?,3)`, at, at, at+1800, at, at, at+1800); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 	h := handlerWithTimezone(db, "https://example.test", netip.Addr{}, time.UTC)
@@ -88,7 +88,7 @@ func TestPublicDisplayMarksActiveConflictUnknownAndRecoversImmediately(t *testin
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -116,7 +116,7 @@ INSERT INTO sessions VALUES(?,1,'csrf',?)`, tokenHash(token), now.Add(time.Hour)
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err = runConflictScan(db, now); err != nil {
+	if err = runConflictScan(&WriteDB{db}, now); err != nil {
 		t.Fatal(err)
 	}
 

@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/go-ldap/ldap/v3"
-	"github.com/pressly/goose/v3"
 	"io"
 	"io/fs"
 	"log"
@@ -73,7 +72,7 @@ func validateLDAPSettings(rawURL, bindDN, bindPassword, baseDN string) (ldapSett
 	return ldapSettings{url: rawURL, bindDN: bindDN, bindPassword: bindPassword, baseDN: baseDN, tlsConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}}, nil
 }
 
-func loadLDAPSettings(db *sql.DB) error {
+func loadLDAPSettings(db *ReadDB) error {
 	var settings ldapSettings
 	err := db.QueryRow("SELECT url, bind_dn, bind_password, base_dn FROM ldap_config WHERE id=1").Scan(&settings.url, &settings.bindDN, &settings.bindPassword, &settings.baseDN)
 	if err == sql.ErrNoRows {
@@ -200,15 +199,15 @@ var embeddedMigrations embed.FS
 
 const gooseVersionTable = "goose_db_version"
 
-func migrate(db *sql.DB) error {
+func migrate(db *WriteDB) error {
 	return migrateContext(context.Background(), db)
 }
 
-func migrateContext(ctx context.Context, db *sql.DB) error {
+func migrateContext(ctx context.Context, db *WriteDB) error {
 	return migrateContextWithFS(ctx, db, nil)
 }
 
-func migrateContextWithFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
+func migrateContextWithFS(ctx context.Context, db *WriteDB, fsys fs.FS) error {
 	if fsys == nil {
 		sub, err := fs.Sub(embeddedMigrations, "migrations")
 		if err != nil {
@@ -240,14 +239,7 @@ func migrateContextWithFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 		log.Printf("database migration: initializing fresh database with goose")
 	}
 
-	provider, err := goose.NewProvider(
-		goose.DialectSQLite3,
-		db,
-		fsys,
-		goose.WithTableName(gooseVersionTable),
-		goose.WithDisableGlobalRegistry(true),
-		goose.WithLogger(goose.NopLogger()),
-	)
+	provider, err := db.gooseProvider(fsys, gooseVersionTable)
 	if err != nil {
 		return err
 	}
@@ -280,7 +272,7 @@ type dbMigrationState struct {
 	gooseMaxApplied int64
 }
 
-func inspectDatabaseState(ctx context.Context, db *sql.DB) (dbMigrationState, error) {
+func inspectDatabaseState(ctx context.Context, db *WriteDB) (dbMigrationState, error) {
 	var state dbMigrationState
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -314,7 +306,7 @@ func inspectDatabaseState(ctx context.Context, db *sql.DB) (dbMigrationState, er
 	return state, nil
 }
 
-func verifyPostMigration(ctx context.Context, db *sql.DB, version int64) error {
+func verifyPostMigration(ctx context.Context, db *WriteDB, version int64) error {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -425,7 +417,7 @@ func verifyForeignKeys(ctx context.Context, tx *sql.Tx) error {
 	return rows.Close()
 }
 
-func bootstrap(db *sql.DB, username, password string) error {
+func bootstrap(db *WriteDB, username, password string) error {
 	if username == "" || len(username) > 128 || strings.TrimSpace(username) != username || len(password) < 12 || len(password) > 1024 {
 		return errors.New("invalid username or password; password must have 12–1024 bytes")
 	}
@@ -452,7 +444,7 @@ func bootstrap(db *sql.DB, username, password string) error {
 }
 
 // resetDevAccount is only called with explicitly configured development credentials.
-func resetDevAccount(db *sql.DB, dev bool, username, password string) error {
+func resetDevAccount(db *WriteDB, dev bool, username, password string) error {
 	if !dev {
 		return nil
 	}
@@ -495,7 +487,7 @@ type tokenLifetime struct {
 	RefreshHours  int `json:"refresh_hours"`
 }
 
-func loadTokenLifetime(db *sql.DB) (tokenLifetime, error) {
+func loadTokenLifetime(db *ReadDB) (tokenLifetime, error) {
 	var lifetime tokenLifetime
 	err := db.QueryRow("SELECT access_minutes, refresh_hours FROM token_lifetime_config WHERE id=1").Scan(&lifetime.AccessMinutes, &lifetime.RefreshHours)
 	return lifetime, err
@@ -521,7 +513,7 @@ func setTokenCookie(w http.ResponseWriter, name, value string, secure, httpOnly 
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: httpOnly, Secure: secure, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: maxAge})
 }
 
-func cleanupExpiredSessions(ctx context.Context, db *sql.DB, now time.Time) error {
+func cleanupExpiredSessions(ctx context.Context, db *WriteDB, now time.Time) error {
 	if _, err := db.ExecContext(ctx, "DELETE FROM refresh_sessions WHERE refresh_expires<=?", now.Unix()); err != nil {
 		return err
 	}
@@ -563,7 +555,7 @@ func (l *loginLimit) allow(host string) bool {
 	return true
 }
 
-func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
+func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
 	limit := &loginLimit{attempts: make(map[string][]time.Time)}
 	cookieName := "__Host-session"
 	refreshCookieName := "__Host-refresh"
@@ -631,14 +623,14 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		var salt, hash []byte
 		var isAdmin bool
 		var subject string
-		err = db.QueryRow("SELECT id, salt, password_hash, is_admin, ldap_subject FROM users WHERE username = ? AND active = 1", input.Username).Scan(&id, &salt, &hash, &isAdmin, &subject)
+		err = readDB.QueryRow("SELECT id, salt, password_hash, is_admin, ldap_subject FROM users WHERE username = ? AND active = 1", input.Username).Scan(&id, &salt, &hash, &isAdmin, &subject)
 		if err != nil && err != sql.ErrNoRows {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		if err == sql.ErrNoRows {
 			var localExists int
-			if db.QueryRow("SELECT EXISTS(SELECT 1 FROM users WHERE username=? AND ldap_subject='')", input.Username).Scan(&localExists) != nil {
+			if readDB.QueryRow("SELECT EXISTS(SELECT 1 FROM users WHERE username=? AND ldap_subject='')", input.Username).Scan(&localExists) != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}
@@ -664,7 +656,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				http.Error(w, "invalid credentials", 401)
 				return
 			}
-			if err := db.QueryRow("SELECT id,is_admin FROM users WHERE username=? AND ldap_subject=? AND active=1", input.Username, subject).Scan(&id, &isAdmin); err != nil {
+			if err := readDB.QueryRow("SELECT id,is_admin FROM users WHERE username=? AND ldap_subject=? AND active=1", input.Username, subject).Scan(&id, &isAdmin); err != nil {
 				http.Error(w, "invalid credentials", 401)
 				return
 			}
@@ -713,7 +705,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			http.Error(w, "internal error", 500)
 			return
 		}
-		lifetime, err := loadTokenLifetime(db)
+		lifetime, err := loadTokenLifetime(readDB)
 		if err != nil || !validTokenLifetime(lifetime) {
 			http.Error(w, "internal error", 500)
 			return
@@ -748,11 +740,11 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		setTokenCookie(w, refreshCookieName, refresh, secureCookie, true, refreshExpires, int(time.Until(refreshExpires).Seconds()))
 		setTokenCookie(w, refreshCookieName+"-csrf", csrf, secureCookie, false, refreshExpires, int(time.Until(refreshExpires).Seconds()))
 		var language, displayName string
-		if err := db.QueryRow("SELECT language, display_name FROM users WHERE id = ?", id).Scan(&language, &displayName); err != nil {
+		if err := readDB.QueryRow("SELECT language, display_name FROM users WHERE id = ?", id).Scan(&language, &displayName); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
-		roleID, roleName, perms, err := loadUserAccess(db, id)
+		roleID, roleName, perms, err := loadUserAccess(readDB, id)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -779,7 +771,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		c := cookies[0]
 		var username, csrf, subject string
 		var isAdmin bool
-		err := db.QueryRow("SELECT users.username, sessions.csrf, users.ldap_subject, users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(c.Value), tokenHash(c.Value), tokenHash(c.Value), time.Now().Unix()).Scan(&username, &csrf, &subject, &isAdmin)
+		err := readDB.QueryRow("SELECT users.username, sessions.csrf, users.ldap_subject, users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(c.Value), tokenHash(c.Value), tokenHash(c.Value), time.Now().Unix()).Scan(&username, &csrf, &subject, &isAdmin)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "unauthorized", 401)
 			return "", "", "", false
@@ -832,7 +824,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		lifetime, err := loadTokenLifetime(db)
+		lifetime, err := loadTokenLifetime(readDB)
 		if err != nil || !validTokenLifetime(lifetime) {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -921,11 +913,11 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			return
 		}
 		var admin bool
-		if err := db.QueryRow("SELECT users.is_admin FROM users JOIN sessions ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(token), tokenHash(token), time.Now().Unix()).Scan(&admin); err != nil || !admin {
+		if err := readDB.QueryRow("SELECT users.is_admin FROM users JOIN sessions ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>? AND users.active=1", tokenHash(token), tokenHash(token), time.Now().Unix()).Scan(&admin); err != nil || !admin {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		lifetime, err := loadTokenLifetime(db)
+		lifetime, err := loadTokenLifetime(readDB)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -968,11 +960,11 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		var userID int64
 		var language, displayName string
 		var isAdmin bool
-		if err := db.QueryRow("SELECT id, language, is_admin, display_name FROM users WHERE username = ? AND active = 1", username).Scan(&userID, &language, &isAdmin, &displayName); err != nil {
+		if err := readDB.QueryRow("SELECT id, language, is_admin, display_name FROM users WHERE username = ? AND active = 1", username).Scan(&userID, &language, &isAdmin, &displayName); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
-		roleID, roleName, perms, err := loadUserAccess(db, userID)
+		roleID, roleName, perms, err := loadUserAccess(readDB, userID)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -1024,7 +1016,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		if len(accessCookies) == 1 && len(accessCookies[0].Value) == 43 {
 			var csrf string
 			accessHash := tokenHash(accessCookies[0].Value)
-			if err := db.QueryRow("SELECT sessions.csrf FROM sessions LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>?", accessHash, accessHash, time.Now().Unix()).Scan(&csrf); err == nil {
+			if err := readDB.QueryRow("SELECT sessions.csrf FROM sessions LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?) AND sessions.expires>?", accessHash, accessHash, time.Now().Unix()).Scan(&csrf); err == nil {
 				if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
 					http.Error(w, "forbidden", 403)
 					return
@@ -1109,16 +1101,17 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		clearTokenCookies(w, secureCookie)
 		w.WriteHeader(204)
 	}))
-	registerUserHandlers(mux, db, post, session)
-	registerRoleHandlers(mux, db, post, session)
-	registerRoomHandlers(mux, db, post, session)
-	registerBookingHandlers(mux, db, post, session)
-	registerSeriesHandlers(mux, db, post, session, timezone)
-	registerAlertHandlers(mux, db, post, session)
-	registerDeviceHandlers(mux, db, post, session)
-	registerDisplayHandlers(mux, db, post, session)
-	mux.HandleFunc("GET /api/session/events", scheduleStream(db, session))
-	mux.HandleFunc("GET /api/display/{id}/events", scheduleStream(db, session))
+	registerUserHandlersWithReadPool(mux, db, readDB, post, session)
+	registerRoleHandlers(mux, db, readDB, post, session)
+	registerRoomHandlersWithReadPool(mux, db, readDB, post, session)
+	registerBookingHandlersWithReadPool(mux, db, readDB, post, session)
+	registerSeriesHandlersWithReadPool(mux, db, readDB, post, session, timezone)
+	registerAlertHandlersWithReadPool(mux, db, readDB, post, session)
+	registerDeviceHandlersWithReadPool(mux, db, readDB, post, session)
+	registerDisplayHandlersWithReadPool(mux, db, readDB, post, session)
+	mux.HandleFunc("GET /api/admin/database/events", databaseStatsStream(readDB, db, session))
+	mux.HandleFunc("GET /api/session/events", scheduleStream(db, readDB, session))
+	mux.HandleFunc("GET /api/display/{id}/events", scheduleStream(db, readDB, session))
 	return mux
 }
 

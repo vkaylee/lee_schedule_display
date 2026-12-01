@@ -1,9 +1,6 @@
 package main
 
-import (
-	"database/sql"
-	"sort"
-)
+import "sort"
 
 var allPermissions = []string{
 	"alerts.acknowledge",
@@ -57,7 +54,7 @@ func expandPermissions(raw []string) []string {
 	return out
 }
 
-func loadUserAccess(db *sql.DB, userID int64) (int64, string, []string, error) {
+func loadUserAccess(db *ReadDB, userID int64) (int64, string, []string, error) {
 	var isAdmin bool
 	var roleID int64
 	var roleName string
@@ -100,6 +97,7 @@ func routeAllowed(pattern string, isAdmin bool) bool {
 		"POST /api/admin/ldap/test",
 		"PUT /api/admin/ldap",
 		"GET /api/admin/rbac-audit",
+		"GET /api/admin/database/events",
 		"GET /api/users",
 		"POST /api/users",
 		"POST /api/users/{id}/disable",

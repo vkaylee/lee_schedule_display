@@ -141,10 +141,10 @@ func TestAuthenticationOverLocalHTTP(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -185,10 +185,10 @@ func TestTokenLifetimeConfigurationAndRefresh(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject) VALUES('member',X'01',X'02',0,'example.test/member')"); err != nil {
@@ -361,10 +361,10 @@ func TestExpiredAccessStillAllowsRefreshAfterSessionCheck(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
@@ -417,10 +417,10 @@ func TestSQLiteForeignKeysEnabledAfterReconnect(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(3)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	connections := make([]*sql.Conn, 0, 3)
@@ -476,10 +476,10 @@ func TestConcurrentRefreshWithMultipleConnections(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(4)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
@@ -572,14 +572,14 @@ func TestLegacySessionLogoutAndGooseMigration(t *testing.T) {
 INSERT INTO goose_db_version(version_id,is_applied) VALUES(0,1),(1,1);`); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("l", 43)
 	if _, err := db.Exec("INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(?,1,'legacy-csrf',?)", tokenHash(token), time.Now().Add(time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	var refreshCount int
@@ -605,10 +605,10 @@ func TestLogoutWorksWithExpiredAccessAndLiveRefresh(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
@@ -657,10 +657,10 @@ func TestExpiredRefreshCleanupPreservesLiveSessions(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -688,7 +688,7 @@ func TestExpiredRefreshCleanupPreservesLiveSessions(t *testing.T) {
 			if _, err := db.Exec("INSERT INTO refresh_sessions(session_hash,refresh_hash,access_hash,csrf,refresh_expires) VALUES(?,?,?,'csrf',?)", tokenHash(token), tokenHash(strings.Repeat("b", 43)), tokenHash(token), tc.refresh.Unix()); err != nil {
 				t.Fatal(err)
 			}
-			if err := cleanupExpiredSessions(context.Background(), db, now); err != nil {
+			if err := cleanupExpiredSessions(context.Background(), &WriteDB{db}, now); err != nil {
 				t.Fatal(err)
 			}
 			var sCount, rCount int
@@ -725,13 +725,13 @@ func TestAuthentication(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "admin", "long-password-123"); err != nil {
+	if err := bootstrap(&WriteDB{db}, "admin", "long-password-123"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bootstrap(db, "other", "long-password-123"); err == nil {
+	if err := bootstrap(&WriteDB{db}, "other", "long-password-123"); err == nil {
 		t.Fatal("second bootstrap succeeded")
 	}
 	h := authHandler(db, "https://example.test", netip.Addr{}, time.UTC)
@@ -807,7 +807,7 @@ func TestAuthentication(t *testing.T) {
 	if w := request("POST", "/api/login", `{}`, "https://evil.test", nil, ""); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -56,7 +56,7 @@ func txAdminActor(tx *sql.Tx, token, csrf string) (int64, int, error) {
 	return actor, 0, nil
 }
 
-func requireAdminRead(db *sql.DB, username string) (int, bool) {
+func requireAdminRead(db *ReadDB, username string) (int, bool) {
 	var isAdmin bool
 	err := db.QueryRow("SELECT is_admin FROM users WHERE username=? AND active=1", username).Scan(&isAdmin)
 	if err != nil {
@@ -68,17 +68,17 @@ func requireAdminRead(db *sql.DB, username string) (int, bool) {
 	return 0, true
 }
 
-func registerRoleHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerRoleHandlers(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	mux.HandleFunc("GET /api/roles", func(w http.ResponseWriter, r *http.Request) {
 		_, username, _, ok := session(w, r)
 		if !ok {
 			return
 		}
-		if status, allowed := requireAdminRead(db, username); !allowed {
+		if status, allowed := requireAdminRead(readDB, username); !allowed {
 			http.Error(w, http.StatusText(status), status)
 			return
 		}
-		rows, err := db.Query(`SELECT r.id, r.name, (SELECT COUNT(*) FROM user_roles ur WHERE ur.role_id=r.id) FROM roles r ORDER BY r.id`)
+		rows, err := readDB.Query(`SELECT r.id, r.name, (SELECT COUNT(*) FROM user_roles ur WHERE ur.role_id=r.id) FROM roles r ORDER BY r.id`)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -101,7 +101,7 @@ func registerRoleHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		permRows, err := db.Query("SELECT role_id, permission FROM role_permissions ORDER BY role_id, permission")
+		permRows, err := readDB.Query("SELECT role_id, permission FROM role_permissions ORDER BY role_id, permission")
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -456,11 +456,11 @@ func registerRoleHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 		if !ok {
 			return
 		}
-		if status, allowed := requireAdminRead(db, username); !allowed {
+		if status, allowed := requireAdminRead(readDB, username); !allowed {
 			http.Error(w, http.StatusText(status), status)
 			return
 		}
-		rows, err := db.Query(`SELECT a.id, u.username, a.action, COALESCE(a.target_role_id, 0), COALESCE(a.target_user_id, 0), a.detail, a.created_at FROM rbac_audit a JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 100`)
+		rows, err := readDB.Query(`SELECT a.id, u.username, a.action, COALESCE(a.target_role_id, 0), COALESCE(a.target_user_id, 0), a.detail, a.created_at FROM rbac_audit a JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 100`)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return

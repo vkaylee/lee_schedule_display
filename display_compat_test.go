@@ -15,7 +15,7 @@ func TestDisplayHasNoLegacyContract(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO devices(name,public_id) VALUES('panel','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`); err != nil {

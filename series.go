@@ -53,12 +53,12 @@ func seriesCreatePayloadHash(b booking, encodedRule []byte, exceptions []seriesE
 	return sum[:], nil
 }
 
-func storeSeries(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule) error {
+func storeSeries(db *WriteDB, token, csrf string, b booking, rule recurrence.Rule) error {
 	_, _, err := storeSeriesWithOptions(db, token, csrf, b, rule, seriesCreateOptions{})
 	return err
 }
 
-func storeSeriesWithOptions(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule, opts seriesCreateOptions) (seriesPreviewResult, bool, error) {
+func storeSeriesWithOptions(db *WriteDB, token, csrf string, b booking, rule recurrence.Rule, opts seriesCreateOptions) (seriesPreviewResult, bool, error) {
 	if err := validateSeriesInputCore(b, rule); err != nil {
 		return seriesPreviewResult{}, false, err
 	}
@@ -283,7 +283,7 @@ type seriesInput struct {
 	IdempotencyKey string                 `json:"idempotency_key"`
 }
 
-func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
+func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
 	mux.HandleFunc("GET /api/series", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, username, _, ok := session(w, r)
@@ -291,7 +291,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			return
 		}
 		var canRead, canReadPrivate bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -300,7 +300,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		rows, err := db.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,COALESCE(u.username,''),COALESCE(u.display_name,''),COALESCE(sa.action,''),COALESCE(sa.created_at,0),COALESCE(su.username,''),COALESCE(su.display_name,''),o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.title IS NULL,o.organizer IS NULL,COALESCE(oa.action,''),COALESCE(oa.created_at,0),COALESCE(ou.username,''),COALESCE(ou.display_name,'') FROM booking_series s LEFT JOIN users u ON u.id=s.actor_id LEFT JOIN series_audit sa ON sa.id=(SELECT id FROM series_audit WHERE series_id=s.id AND action!='create' ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users su ON su.id=sa.actor_id JOIN series_occurrences o ON o.series_id=s.id LEFT JOIN occurrence_audit oa ON oa.id=(SELECT id FROM occurrence_audit WHERE series_id=s.id AND original_starts=o.original_starts ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users ou ON ou.id=oa.actor_id ORDER BY s.id,o.starts")
+		rows, err := readDB.Query("SELECT s.id,s.room_id,s.title,s.organizer,s.private,s.rule,COALESCE(s.checked_through,0),s.version,s.canceled,COALESCE(u.username,''),COALESCE(u.display_name,''),COALESCE(sa.action,''),COALESCE(sa.created_at,0),COALESCE(su.username,''),COALESCE(su.display_name,''),o.starts,o.ends,o.original_starts,o.version,o.canceled,o.skipped,COALESCE(o.room_id,s.room_id),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.title IS NULL,o.organizer IS NULL,COALESCE(oa.action,''),COALESCE(oa.created_at,0),COALESCE(ou.username,''),COALESCE(ou.display_name,'') FROM booking_series s LEFT JOIN users u ON u.id=s.actor_id LEFT JOIN series_audit sa ON sa.id=(SELECT id FROM series_audit WHERE series_id=s.id AND action!='create' ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users su ON su.id=sa.actor_id JOIN series_occurrences o ON o.series_id=s.id LEFT JOIN occurrence_audit oa ON oa.id=(SELECT id FROM occurrence_audit WHERE series_id=s.id AND original_starts=o.original_starts ORDER BY created_at DESC, id DESC LIMIT 1) LEFT JOIN users ou ON ou.id=oa.actor_id ORDER BY s.id,o.starts")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -446,7 +446,7 @@ func registerSeriesHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handl
 	mux.HandleFunc("POST /api/series/{id}/occurrences/{original}", mutate(false))
 	mux.HandleFunc("POST /api/series/{id}/occurrences/{original}/cancel", mutate(true))
 	registerSeriesScopeHandlers(mux, db, post, session, zone)
-	registerSeriesPreview(mux, db, post, session, zone)
+	registerSeriesPreview(mux, db, readDB, post, session, zone)
 	mux.HandleFunc("POST /api/series", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
 		if !ok {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"encoding/json"
 	"io/fs"
@@ -21,13 +20,9 @@ import (
 //go:embed all:web/dist
 var assets embed.FS
 
-func handler() http.Handler { return handlerWithAuth(nil, "", netip.Addr{}) }
+func handler() http.Handler { return handlerWithDatabasePools(nil, nil, "", netip.Addr{}, time.UTC) }
 
-func handlerWithAuth(db *sql.DB, origin string, trustedProxy netip.Addr) http.Handler {
-	return handlerWithTimezone(db, origin, trustedProxy, time.UTC)
-}
-
-func handlerWithTimezone(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
+func handlerWithDatabasePools(writeDB *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
 	dist, err := fs.Sub(assets, "web/dist")
 	if err != nil {
 		panic(err)
@@ -45,8 +40,8 @@ func handlerWithTimezone(db *sql.DB, origin string, trustedProxy netip.Addr, tim
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"timezone": timezone.String()})
 	})
-	if db != nil {
-		auth := authHandler(db, origin, trustedProxy, timezone)
+	if writeDB.valid() && readDB.valid() {
+		auth := authHandlerWithReadPool(writeDB, readDB, origin, trustedProxy, timezone)
 		mux.Handle("/api/login", auth)
 		mux.Handle("/api/logout", auth)
 		mux.Handle("/api/session", auth)
@@ -59,6 +54,7 @@ func handlerWithTimezone(db *sql.DB, origin string, trustedProxy netip.Addr, tim
 		mux.Handle("/api/admin/ldap/test", auth)
 		mux.Handle("/api/admin/token-lifetime", auth)
 		mux.Handle("/api/admin/rbac-audit", auth)
+		mux.Handle("/api/admin/database/*", auth)
 		mux.Handle("/api/roles", auth)
 		mux.Handle("/api/roles/*", auth)
 		mux.Handle("/api/rooms", auth)
@@ -134,17 +130,20 @@ func main() {
 	if path == "" {
 		path = "schedule.db"
 	}
-	db, err := sql.Open("sqlite", sqliteDSN(path))
+	readLimit, err := databaseReadLimit(os.Getenv("DB_MAX_READ_CONNS"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer db.Close()
-	// ponytail: one process serializes SQLite writes; use a shared busy timeout for multi-process deployments.
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil {
+	readDB, writeDB, err := openDatabasePools(path, readLimit)
+	if err != nil {
 		log.Fatal(err)
 	}
-	if err := migrate(db); err != nil {
+	defer writeDB.Close()
+	defer readDB.Close()
+	if err := writeDB.Ping(); err != nil {
+		log.Fatal(err)
+	}
+	if err := migrate(writeDB); err != nil {
 		log.Fatal(err)
 	}
 	if len(os.Args) > 1 {
@@ -152,7 +151,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := bootstrap(db, os.Args[2], password); err != nil {
+		if err := bootstrap(writeDB, os.Args[2], password); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -165,10 +164,10 @@ func main() {
 	if !validOrigin(origin, dev) {
 		log.Fatal("APP_ORIGIN must be HTTPS or HTTP on localhost; private-network HTTP requires ENV_DEV=true")
 	}
-	if err := resetDevAccount(db, dev, os.Getenv("DEV_USERNAME"), os.Getenv("DEV_PASSWORD")); err != nil {
+	if err := resetDevAccount(writeDB, dev, os.Getenv("DEV_USERNAME"), os.Getenv("DEV_PASSWORD")); err != nil {
 		log.Fatal(err)
 	}
-	if err := loadLDAPSettings(db); err != nil {
+	if err := loadLDAPSettings(readDB); err != nil {
 		log.Fatal(err)
 	}
 	var trustedProxy netip.Addr
@@ -188,20 +187,20 @@ func main() {
 	}
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
-	go conflictWorker(context.Background(), db, func() time.Time { return time.Now().In(timezone) }, ticker.C)
+	go conflictWorker(context.Background(), writeDB, func() time.Time { return time.Now().In(timezone) }, ticker.C)
 	go func() {
 		cleanupTicker := time.NewTicker(time.Hour)
 		defer cleanupTicker.Stop()
 		for range cleanupTicker.C {
-			if err := cleanupExpiredSessions(context.Background(), db, time.Now()); err != nil {
+			if err := cleanupExpiredSessions(context.Background(), writeDB, time.Now()); err != nil {
 				log.Printf("session cleanup failed: %v", err)
 			}
 		}
 	}()
-	if err := cleanupExpiredSessions(context.Background(), db, time.Now()); err != nil {
+	if err := cleanupExpiredSessions(context.Background(), writeDB, time.Now()); err != nil {
 		log.Printf("session cleanup failed: %v", err)
 	}
-	server := newServer(handlerWithTimezone(db, origin, trustedProxy, timezone))
+	server := newServer(handlerWithDatabasePools(writeDB, readDB, origin, trustedProxy, timezone))
 	if addr := os.Getenv("LISTEN_ADDR"); addr != "" {
 		server.Addr = addr
 	}

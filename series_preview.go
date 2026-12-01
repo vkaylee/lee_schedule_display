@@ -387,11 +387,11 @@ func buildPreviewResultTx(tx *sql.Tx, b booking, w seriesWindow, resolved []reso
 	return result, nil
 }
 
-func previewSeries(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule) (seriesPreviewResult, error) {
+func previewSeries(db *WriteDB, token, csrf string, b booking, rule recurrence.Rule) (seriesPreviewResult, error) {
 	return previewSeriesWithExceptions(db, token, csrf, b, rule, nil)
 }
 
-func previewSeriesWithExceptions(db *sql.DB, token, csrf string, b booking, rule recurrence.Rule, exceptions []seriesExceptionInput) (seriesPreviewResult, error) {
+func previewSeriesWithExceptions(db *WriteDB, token, csrf string, b booking, rule recurrence.Rule, exceptions []seriesExceptionInput) (seriesPreviewResult, error) {
 	if err := validateSeriesInputCore(b, rule); err != nil {
 		return seriesPreviewResult{}, err
 	}
@@ -433,7 +433,7 @@ func previewSeriesWithExceptions(db *sql.DB, token, csrf string, b booking, rule
 	return buildPreviewResultTx(tx, b, w, resolved, scanUnhealthy)
 }
 
-func registerSeriesPreview(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
+func registerSeriesPreview(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, zone *time.Location) {
 	mux.HandleFunc("POST /api/series/preview", post(func(w http.ResponseWriter, r *http.Request) {
 		token, username, csrf, ok := session(w, r)
 		if !ok {
@@ -444,7 +444,7 @@ func registerSeriesPreview(mux *http.ServeMux, db *sql.DB, post func(http.Handle
 			return
 		}
 		var allowed bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return

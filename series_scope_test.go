@@ -23,7 +23,7 @@ func setupSeriesScopeTest(t *testing.T, loc *time.Location) (*sql.DB, http.Handl
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('Room A'),('Room B'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -64,7 +64,7 @@ func TestCurrentSeriesSchema(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	var version, gooseVersion int
@@ -86,13 +86,13 @@ func TestCurrentSeriesSchema(t *testing.T) {
 			}
 			defer d2.Close()
 			d2.SetMaxOpenConns(1)
-			if err = migrate(d2); err != nil {
+			if err = migrate(&WriteDB{d2}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = d2.Exec(stmt); err != nil {
 				t.Fatal(err)
 			}
-			if err = migrate(d2); err == nil {
+			if err = migrate(&WriteDB{d2}); err == nil {
 				t.Fatal("expected fail-closed migration error")
 			}
 		})
@@ -116,7 +116,7 @@ func TestCanceledSeriesExcludedEverywhere(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'Other','admin',0,'{"rule":{"Count":1,"Until":"0001-01-01T00:00:00Z"}}',1,1); INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(2,?,?,?)`, start.Unix(), start.Unix(), start.Unix()+1800); err != nil {
 		t.Fatal(err)
 	}
-	if err := runConflictScan(db, time.Now().UTC()); err != nil {
+	if err := runConflictScan(&WriteDB{db}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	var activeAlerts int
@@ -164,7 +164,7 @@ func TestCanceledSeriesExcludedEverywhere(t *testing.T) {
 		t.Fatalf("unexpected display payload after cancel: %s (%v)", dispRec.Body.String(), err)
 	}
 	// Re-run conflict scan: alerts deactivated and no materialization coverage remains
-	if err := runConflictScan(db, time.Now().UTC()); err != nil {
+	if err := runConflictScan(&WriteDB{db}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow("SELECT COUNT(*) FROM conflict_alerts WHERE active=1").Scan(&activeAlerts); err != nil || activeAlerts != 0 {
@@ -429,7 +429,7 @@ func TestSeriesSplitUnboundedAndRollbackOnConflict(t *testing.T) {
 		t.Fatalf("expected coverage cleared for truncated old series, got %d", cov)
 	}
 	// Materialize another year forward: old series 1 must NOT generate occurrences on or after day3!
-	if err := materializeUnbounded(db, start, start.AddDate(1, 0, 10)); err != nil {
+	if err := materializeUnbounded(&WriteDB{db}, start, start.AddDate(1, 0, 10)); err != nil {
 		t.Fatal(err)
 	}
 	var oldAfter int
@@ -507,7 +507,7 @@ func TestCancelFromWeeklyUnboundedSeries(t *testing.T) {
 	if canceled.Code != http.StatusNoContent {
 		t.Fatalf("cancel from: %d %s", canceled.Code, canceled.Body.String())
 	}
-	if err := runConflictScan(db, cancelFrom); err != nil {
+	if err := runConflictScan(&WriteDB{db}, cancelFrom); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.Query("SELECT starts,ends FROM series_occurrences WHERE series_id=1 AND canceled=0 ORDER BY starts")
@@ -561,7 +561,7 @@ func TestUnboundedPastStartAndFarPrefixSplitConflict(t *testing.T) {
 	}, nil); r.Code != 201 {
 		t.Fatalf("create past inf: %d %s", r.Code, r.Body.String())
 	}
-	if err := materializeUnbounded(db, pastStart, now.AddDate(1, 0, 0)); err != nil {
+	if err := materializeUnbounded(&WriteDB{db}, pastStart, now.AddDate(1, 0, 0)); err != nil {
 		t.Fatal(err)
 	}
 	// Update all keeping pastStart: past occurrences [pastStart, now) must NOT be deleted

@@ -24,7 +24,7 @@ func TestFarSeriesDisplayAndPolicy(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("s", 43)
@@ -38,7 +38,7 @@ func TestFarSeriesDisplayAndPolicy(t *testing.T) {
 	start := time.Now().UTC().Truncate(time.Second).AddDate(2, 0, 0)
 	rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 2, Duration: time.Hour}
 	b := booking{RoomID: 1, Title: "series", Organizer: "admin"}
-	if err = storeSeries(db, token, "csrf", b, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, rule); err != nil {
 		t.Fatal(err)
 	}
 	h := handlerWithAuth(db, "https://example.test", netip.Addr{})
@@ -58,7 +58,7 @@ func TestFarSeriesDisplayAndPolicy(t *testing.T) {
 	other := rule
 	other.Start = start.Add(-400 * 24 * time.Hour)
 	other.Count = 401
-	if err = storeSeries(db, token, "csrf", b, other); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, other); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("existing horizon: %v", err)
 	}
 	var count int
@@ -76,7 +76,7 @@ func TestSeriesProtectsExistingHorizon(t *testing.T) {
 			}
 			defer db.Close()
 			db.SetMaxOpenConns(1)
-			if err = migrate(db); err != nil {
+			if err = migrate(&WriteDB{db}); err != nil {
 				t.Fatal(err)
 			}
 			token := strings.Repeat("q", 43)
@@ -93,10 +93,10 @@ func TestSeriesProtectsExistingHorizon(t *testing.T) {
 				a, b = b, a
 			}
 			booking := booking{RoomID: 1, Title: "series", Organizer: "admin"}
-			if err = storeSeries(db, token, "csrf", booking, a); err != nil {
+			if err = storeSeries(&WriteDB{db}, token, "csrf", booking, a); err != nil {
 				t.Fatal(err)
 			}
-			if err = storeSeries(db, token, "csrf", booking, b); !errors.Is(err, errSeriesConflict) {
+			if err = storeSeries(&WriteDB{db}, token, "csrf", booking, b); !errors.Is(err, errSeriesConflict) {
 				t.Fatalf("existing or new horizon must be protected: %v", err)
 			}
 			var n int
@@ -121,7 +121,7 @@ func TestExistingHorizonBoundary(t *testing.T) {
 				}
 				defer db.Close()
 				db.SetMaxOpenConns(1)
-				if err = migrate(db); err != nil {
+				if err = migrate(&WriteDB{db}); err != nil {
 					t.Fatal(err)
 				}
 				token := strings.Repeat("k", 43)
@@ -140,10 +140,10 @@ func TestExistingHorizonBoundary(t *testing.T) {
 					original, incoming = incoming, original
 				}
 				booking := booking{RoomID: 1, Title: "series", Organizer: "admin"}
-				if err = storeSeries(db, token, "csrf", booking, original); err != nil {
+				if err = storeSeries(&WriteDB{db}, token, "csrf", booking, original); err != nil {
 					t.Fatal(err)
 				}
-				err = storeSeries(db, token, "csrf", booking, incoming)
+				err = storeSeries(&WriteDB{db}, token, "csrf", booking, incoming)
 				wantConflict := tc.conflict
 				if wantConflict && !errors.Is(err, errSeriesConflict) || !wantConflict && err != nil {
 					t.Fatalf("conflict=%t error=%v", wantConflict, err)
@@ -160,7 +160,7 @@ func TestExistingHorizonConservativeBeforeWindow(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("v", 43)
@@ -174,10 +174,10 @@ func TestExistingHorizonConservativeBeforeWindow(t *testing.T) {
 	oldStart := now.Add(-800 * 24 * time.Hour)
 	old := recurrence.Rule{Start: oldStart, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 1, Duration: time.Hour}
 	b := booking{RoomID: 1, Title: "series", Organizer: "admin"}
-	if err = storeSeries(db, token, "csrf", b, old); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, old); err != nil {
 		t.Fatal(err)
 	}
-	if err = storeSeries(db, token, "csrf", b, old); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, old); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("conservative rejection before both windows: %v", err)
 	}
 }
@@ -189,7 +189,7 @@ func TestPastSeriesAnchorAndFarSingle(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("p", 43)
@@ -207,14 +207,14 @@ func TestPastSeriesAnchorAndFarSingle(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := booking{RoomID: 1, Title: "series", Organizer: "admin"}
-	if err = storeSeries(db, token, "csrf", b, rule); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, rule); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("far single conflict: %v", err)
 	}
 	if _, err = db.Exec("DELETE FROM bookings"); err != nil {
 		t.Fatal(err)
 	}
 	before := time.Now().UTC().Truncate(time.Second).AddDate(1, 0, 0)
-	if err = storeSeries(db, token, "csrf", b, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", b, rule); err != nil {
 		t.Fatal(err)
 	}
 	after := time.Now().UTC().Truncate(time.Second).AddDate(1, 0, 0)
@@ -239,7 +239,7 @@ func TestSeriesHorizonBoundaries(t *testing.T) {
 			}
 			defer db.Close()
 			db.SetMaxOpenConns(1)
-			if err = migrate(db); err != nil {
+			if err = migrate(&WriteDB{db}); err != nil {
 				t.Fatal(err)
 			}
 			token := strings.Repeat("h", 43)
@@ -256,7 +256,7 @@ func TestSeriesHorizonBoundaries(t *testing.T) {
 				t.Fatal(err)
 			}
 			rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 364, Count: 2, Duration: 48 * time.Hour}
-			err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "new", Organizer: "admin"}, rule)
+			err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "new", Organizer: "admin"}, rule)
 			if tc.conflict && !errors.Is(err, errSeriesConflict) || !tc.conflict && err != nil {
 				t.Fatalf("conflict=%v error=%v", tc.conflict, err)
 			}
@@ -271,7 +271,7 @@ func TestFarSeriesDSTEndFailsAtomically(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	loc, err := time.LoadLocation("America/New_York")
@@ -279,7 +279,7 @@ func TestFarSeriesDSTEndFailsAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := recurrence.Rule{Start: time.Date(2028, 3, 10, 2, 30, 0, 0, loc), Location: loc, Frequency: recurrence.Monthly, Interval: 1, MonthDay: 10, Count: 25, Duration: time.Hour}
-	err = storeSeries(db, "token", "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule)
+	err = storeSeries(&WriteDB{db}, "token", "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule)
 	if !errors.Is(err, recurrence.ErrLocalTime) {
 		t.Fatalf("expected DST gap at final occurrence: %v", err)
 	}
@@ -295,7 +295,7 @@ func BenchmarkStoreLongSeries(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		b.Fatal(err)
 	}
 	token := strings.Repeat("b", 43)
@@ -309,7 +309,7 @@ func BenchmarkStoreLongSeries(b *testing.B) {
 	booking := booking{RoomID: 1, Title: "series", Organizer: "admin"}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err = storeSeries(db, token, "csrf", booking, rule); err != nil {
+		if err = storeSeries(&WriteDB{db}, token, "csrf", booking, rule); err != nil {
 			b.Fatal(err)
 		}
 		b.StopTimer()
@@ -326,7 +326,7 @@ func TestFarSeriesAndSingleCompete(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("x", 43)
@@ -345,7 +345,7 @@ func TestFarSeriesAndSingleCompete(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		<-begin
-		err := storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule)
+		err := storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "series", Organizer: "admin"}, rule)
 		if err == nil {
 			codes <- 201
 		} else if errors.Is(err, errSeriesConflict) {
@@ -391,7 +391,7 @@ func TestUnboundedMaterializationShiftAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -409,17 +409,17 @@ func TestUnboundedMaterializationShiftAndRollback(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'s','admin',0,?,1,0)", string(encoded)); err != nil {
 		t.Fatal(err)
 	}
-	if err = materializeUnbounded(db, start, start.AddDate(1, 0, 0)); err != nil {
+	if err = materializeUnbounded(&WriteDB{db}, start, start.AddDate(1, 0, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err = materializeUnbounded(db, start.AddDate(0, 0, 1), start.AddDate(1, 0, 1)); err != nil {
+	if err = materializeUnbounded(&WriteDB{db}, start.AddDate(0, 0, 1), start.AddDate(1, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
 	var count int
 	if err = db.QueryRow("SELECT COUNT(*) FROM series_occurrences").Scan(&count); err != nil || count < 365 {
 		t.Fatalf("count=%d %v", count, err)
 	}
-	if err = materializeUnbounded(db, time.Date(2400, 12, 31, 0, 0, 0, 0, time.UTC), time.Date(2402, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+	if err = materializeUnbounded(&WriteDB{db}, time.Date(2400, 12, 31, 0, 0, 0, 0, time.UTC), time.Date(2402, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
 		t.Fatal("out of range accepted")
 	}
 }
@@ -429,7 +429,7 @@ func TestUnboundedSeriesAPIFutureBookingConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -467,7 +467,7 @@ func TestMaterializeUnboundedDSTFailureRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -486,7 +486,7 @@ func TestMaterializeUnboundedDSTFailureRollsBack(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id) VALUES(1,'s','admin',0,?,1)", string(encoded)); err != nil {
 		t.Fatal(err)
 	}
-	if err = materializeUnbounded(db, start, start.Add(72*time.Hour)); !errors.Is(err, recurrence.ErrLocalTime) {
+	if err = materializeUnbounded(&WriteDB{db}, start, start.Add(72*time.Hour)); !errors.Is(err, recurrence.ErrLocalTime) {
 		t.Fatalf("DST error %v", err)
 	}
 	var count int
@@ -501,7 +501,7 @@ func TestUnboundedDisplayRequiresCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -534,7 +534,7 @@ func TestUnboundedBookingExpansionAtFarTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -572,7 +572,7 @@ func TestUnboundedBookingDSTFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -624,7 +624,7 @@ func TestConcurrentUnboundedBooking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if err = migrate(a); err != nil {
+	if err = migrate(&WriteDB{a}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = a.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -679,7 +679,7 @@ func TestDisplayReadSnapshotDuringMaterialization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if err = migrate(a); err != nil {
+	if err = migrate(&WriteDB{a}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = a.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -703,7 +703,7 @@ func TestDisplayReadSnapshotDuringMaterialization(t *testing.T) {
 	if err = tx.QueryRow("SELECT COUNT(*) FROM series_occurrences").Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
-	if err = materializeUnbounded(b, start, start.AddDate(1, 0, 0)); err != nil {
+	if err = materializeUnbounded(&WriteDB{b}, start, start.AddDate(1, 0, 0)); err != nil {
 		t.Fatal(err)
 	}
 	coverage, err := displayCoverage(tx, 1, start.Unix())
@@ -719,7 +719,7 @@ func TestMaterializationCoverageSurvivesRestartAndGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { db.Close() }()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -735,7 +735,7 @@ func TestMaterializationCoverageSurvivesRestartAndGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := start.AddDate(1, 0, 0)
-	if err = materializeUnbounded(db, start, end); err != nil {
+	if err = materializeUnbounded(&WriteDB{db}, start, end); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -762,7 +762,7 @@ func TestFiniteSeriesConflictsWithUnboundedAtFutureHorizon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -784,7 +784,7 @@ func TestFiniteSeriesConflictsWithUnboundedAtFutureHorizon(t *testing.T) {
 	finite := infinite
 	finite.Start = start.AddDate(5, 0, 0)
 	finite.Count = 1
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "finite", Organizer: "admin"}, finite); !errors.Is(err, errSeriesConflict) {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "finite", Organizer: "admin"}, finite); !errors.Is(err, errSeriesConflict) {
 		t.Fatalf("finite conflict %v", err)
 	}
 }
@@ -796,7 +796,7 @@ func TestDisplayCoverageIsScopedToRoomAndMovedExceptions(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('one'),('two'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -844,7 +844,7 @@ func TestUnboundedDSTOtherRoomDoesNotBlockBooking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('one'),('two'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -886,7 +886,7 @@ func TestMovedExceptionFromOtherRoomBlocksBooking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('one'),('two'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -931,7 +931,7 @@ func TestFutureUnboundedDisplayCoverageRoomScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('one'),('two'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {

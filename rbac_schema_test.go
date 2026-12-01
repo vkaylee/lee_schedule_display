@@ -15,7 +15,7 @@ func TestRBACForeignKeyConstraints(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash,is_admin) VALUES ('viewer',X'01',X'02',0)`); err != nil {
@@ -55,13 +55,13 @@ func TestRBACMigrationPreservesUsersAndDefaultsToViewer(t *testing.T) {
 		}
 		old[name] = &fstest.MapFile{Data: data}
 	}
-	if err := migrateContextWithFS(context.Background(), db, old); err != nil {
+	if err := migrateContextWithFS(context.Background(), &WriteDB{db}, old); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash,is_admin) VALUES ('admin',X'01',X'02',1),('reader',X'01',X'02',0)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -81,7 +81,7 @@ func TestRBACMigrationPreservesUsersAndDefaultsToViewer(t *testing.T) {
 	if err := db.QueryRow(`SELECT r.name FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.username='new'`).Scan(&role); err != nil || role != "Viewer" {
 		t.Fatalf("default role=%q err=%v", role, err)
 	}
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatalf("repeat migration: %v", err)
 	}
 }

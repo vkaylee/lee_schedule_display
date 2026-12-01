@@ -19,7 +19,7 @@ func TestKioskScheduleLimitHasSafeHorizon(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO rooms(name) VALUES('room')"); err != nil {
@@ -67,7 +67,7 @@ func TestCloneDeviceCopiesConfigAndDropsUnavailableRooms(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()
@@ -156,7 +156,7 @@ func TestDeviceRoomPrivacyAndRevocation(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'); INSERT INTO rooms(name,show_title,show_organizer) VALUES('one',1,1),('two',1,1)`); err != nil {

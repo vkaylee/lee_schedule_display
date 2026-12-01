@@ -39,7 +39,7 @@ func trustedDisplayCoverage(query interface{ QueryRow(string, ...any) *sql.Row }
 	return cutoff, nil
 }
 
-func materializeUnbounded(db *sql.DB, from, to time.Time) error {
+func materializeUnbounded(db *WriteDB, from, to time.Time) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err

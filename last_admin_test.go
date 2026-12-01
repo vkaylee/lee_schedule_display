@@ -18,7 +18,7 @@ func TestConcurrentLDAPAdminRevocationsPreserveLastAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject) VALUES ('first',X'01',X'02',1,'first-subject'),('second',X'01',X'02',1,'second-subject')`); err != nil {
@@ -78,7 +78,7 @@ func TestRevokeLastLDAPAdmin(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject) VALUES ('ldap-admin',X'01',X'02',1,'ldap-subject'),('viewer',X'01',X'02',0,'')`); err != nil {

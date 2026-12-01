@@ -181,7 +181,7 @@ func validDisplayConfig(c displayConfig) bool {
 	return true
 }
 
-func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
 	idOf := func(r *http.Request) (int64, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if id <= 0 {
@@ -196,7 +196,7 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			return
 		}
 		var allowed bool
-		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.read','devices.link.read','devices.manage','displays.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
+		err := readDB.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('devices.read','devices.link.read','devices.manage','displays.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&allowed)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -211,7 +211,7 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			return
 		}
 		var raw string
-		err = db.QueryRow("SELECT display_config FROM devices WHERE id=? AND revoked=0", id).Scan(&raw)
+		err = readDB.QueryRow("SELECT display_config FROM devices WHERE id=? AND revoked=0", id).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -340,7 +340,7 @@ func registerDisplayHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Hand
 			http.NotFound(w, r)
 			return
 		}
-		tx, err := db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+		tx, err := readDB.BeginTx(r.Context())
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return

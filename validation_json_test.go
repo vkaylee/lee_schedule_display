@@ -20,7 +20,7 @@ func TestValidationAndStrictJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
@@ -32,7 +32,7 @@ func TestValidationAndStrictJSON(t *testing.T) {
 	}
 	start := time.Now().UTC().Truncate(time.Second).AddDate(0, 0, 14)
 	rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 2, Duration: time.Hour}
-	if err = storeSeries(db, token, "csrf", booking{RoomID: 1, Title: "seed", Organizer: "admin"}, rule); err != nil {
+	if err = storeSeries(&WriteDB{db}, token, "csrf", booking{RoomID: 1, Title: "seed", Organizer: "admin"}, rule); err != nil {
 		t.Fatal(err)
 	}
 	h := handlerWithTimezone(db, "https://example.test", netip.Addr{}, time.UTC)

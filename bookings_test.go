@@ -21,7 +21,7 @@ func TestBookingConflictConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = migrate(db); err != nil {
+	if err = migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'),('admin2',X'03',X'04'); INSERT INTO rooms(name) VALUES('room')"); err != nil {
@@ -126,7 +126,7 @@ func TestBookingAndSeriesCreatedBy(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,display_name,salt,password_hash) VALUES ('jdoe','Jane Doe',X'01',X'02'),('editor','Editor Two',X'03',X'04'); INSERT INTO rooms(name) VALUES ('Room A');`); err != nil {
@@ -197,7 +197,7 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,display_name,salt,password_hash) VALUES ('alice','Alice A',X'01',X'02'),('bob','Bob B',X'03',X'04'); INSERT INTO rooms(name) VALUES ('Boardroom'),('Focus Room');`); err != nil {

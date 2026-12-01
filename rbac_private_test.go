@@ -18,7 +18,7 @@ func TestPrivateBookingReadsFollowCurrentPermission(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash,is_admin,display_name) VALUES ('viewer',X'01',X'02',0,''),('admin',X'01',X'02',1,''),('secret_booker',X'01',X'02',0,'Secret Booker');
