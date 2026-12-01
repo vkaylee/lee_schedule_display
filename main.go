@@ -23,6 +23,10 @@ var assets embed.FS
 func handler() http.Handler { return handlerWithDatabasePools(nil, nil, "", netip.Addr{}, time.UTC) }
 
 func handlerWithDatabasePools(writeDB *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
+	return handlerWithDatabasePoolsSetup(writeDB, readDB, origin, trustedProxy, timezone, nil)
+}
+
+func handlerWithDatabasePoolsSetup(writeDB *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location, setup *setupState) http.Handler {
 	dist, err := fs.Sub(assets, "web/dist")
 	if err != nil {
 		panic(err)
@@ -41,7 +45,9 @@ func handlerWithDatabasePools(writeDB *WriteDB, readDB *ReadDB, origin string, t
 		_ = json.NewEncoder(w).Encode(map[string]string{"timezone": timezone.String()})
 	})
 	if writeDB.valid() && readDB.valid() {
-		auth := authHandlerWithReadPool(writeDB, readDB, origin, trustedProxy, timezone)
+		auth := authHandlerWithSetup(writeDB, readDB, origin, trustedProxy, timezone, setup)
+		mux.Handle("/api/setup/status", auth)
+		mux.Handle("/api/setup", auth)
 		mux.Handle("/api/login", auth)
 		mux.Handle("/api/logout", auth)
 		mux.Handle("/api/session", auth)
@@ -193,7 +199,14 @@ func main() {
 	if err := cleanupExpiredSessions(context.Background(), writeDB, time.Now()); err != nil {
 		log.Printf("session cleanup failed: %v", err)
 	}
-	server := newServer(handlerWithDatabasePools(writeDB, readDB, origin, trustedProxy, timezone))
+	setup, setupToken, err := initSetupState(readDB)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if setupToken != "" {
+		log.Printf("SETUP REQUIRED: open %s/setup and use one-time setup token: %s", origin, setupToken)
+	}
+	server := newServer(handlerWithDatabasePoolsSetup(writeDB, readDB, origin, trustedProxy, timezone, setup))
 	if addr := os.Getenv("LISTEN_ADDR"); addr != "" {
 		server.Addr = addr
 	}

@@ -282,7 +282,6 @@ button, a, select, input, textarea {
 
 .ui-auth-card {
   width: min(100%, 27.5rem);
-  overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
@@ -292,10 +291,20 @@ button, a, select, input, textarea {
 .ui-auth-top {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.9rem 1.75rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 1.25rem 0.65rem 1.75rem;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
   background: var(--bg-header);
   color: var(--ink-on-header);
+  font-size: 0.85rem;
+}
+
+.ui-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.12em;

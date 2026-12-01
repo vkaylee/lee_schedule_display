@@ -66,7 +66,17 @@ docker compose -p schedule-prod -f docker-compose.prod.example.yml up -d
 
 Compose giữ SQLite trong volume `schedule_data`, chỉ chạy một instance và chỉ mở cổng trên loopback. Cấu hình reverse proxy HTTPS trên host, chuyển tiếp đến `127.0.0.1:8080`; bảo đảm proxy hỗ trợ SSE như hướng dẫn ở trên. Thay `APP_PORT` nếu cổng đã được dùng. `APP_ORIGIN` phải là origin HTTPS thực tế; đổi `APP_TIMEZONE` trước khi tạo lịch. Bảo vệ volume và bản sao lưu như secret. Không dùng `docker compose down -v` vì sẽ xóa dữ liệu.
 
-Tạo admin lần đầu khi container đang chạy:
+Tạo admin lần đầu qua giao diện web khi chưa có tài khoản nào:
+
+1. Khởi động container và xem mã thiết lập một lần trong log (`SETUP REQUIRED: open .../setup and use one-time setup token: ...`):
+
+```sh
+docker compose -p schedule-prod -f docker-compose.prod.example.yml logs app
+```
+
+2. Mở `/setup` trên trình duyệt, nhập mã thiết lập, tên đăng nhập và mật khẩu (12–1024 byte) để tạo tài khoản quản trị đầu tiên (`is_admin=1`). Sau khi tạo thành công, mã thiết lập bị hủy ngay lập tức và `/setup` tự khóa.
+
+Hoặc tạo admin lần đầu bằng CLI khi container đang chạy:
 
 ```sh
 stty -echo

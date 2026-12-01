@@ -13,18 +13,28 @@
   import Roles from './Roles.svelte';
   import DatabaseStats from './DatabaseStats.svelte';
   import PublicDisplay from './PublicDisplay.svelte';
-  import { translate } from './i18n.js';
+  import { loadInitialLanguage, normalizeLanguage, saveLanguagePreference, translate } from './i18n.js';
   import { countScheduleStatus } from './bookings-view.js';
   import { hasPermission, resolveActiveView } from './permissions.js';
   const displayMatch = window.location.pathname.match(/^\/display\/([0-9a-f]{32})$/);
 
+  let uiLanguage = loadInitialLanguage();
+  let activeLanguage;
   let t;
-  // eslint-disable-next-line svelte/no-reactive-functions -- legacy Svelte invalidates template {t(...)} calls when session.language changes
-  $: t = (vi, en) => translate(vi, en, session?.language || 'vi');
-  $: if (typeof document !== 'undefined') document.documentElement.lang = session?.language || 'vi';
+  $: activeLanguage = session?.language || uiLanguage;
+  // eslint-disable-next-line svelte/no-reactive-functions -- legacy Svelte invalidates template {t(...)} calls when activeLanguage changes
+  $: t = (vi, en) => translate(vi, en, activeLanguage);
+  $: if (typeof document !== 'undefined') document.documentElement.lang = activeLanguage;
   let username = '';
   let password = '';
   let showPassword = false;
+  let needsSetup = false;
+  let setupToken = '';
+  let setupUsername = '';
+  let setupPassword = '';
+  let setupPasswordConfirm = '';
+  let showSetupPassword = false;
+  let setupNotice = '';
   let session = null;
   let loading = true;
   let busy = false;
@@ -160,6 +170,11 @@
         if (response.ok) {
           session = await response.json();
           setCsrfToken(session.csrf_token);
+          const refreshedLang = normalizeLanguage(session.language);
+          if (refreshedLang) {
+            uiLanguage = refreshedLang;
+            saveLanguagePreference(refreshedLang);
+          }
           overview = null;
           if (!session.is_admin) {
             users = [];
@@ -458,12 +473,35 @@
     try {
       const response = await apiFetch('/api/session', { cache: 'no-store' });
       if (response.ok) {
+        needsSetup = false;
+        setupNotice = '';
         session = await response.json();
         setCsrfToken(session.csrf_token);
+        const serverLang = normalizeLanguage(session.language);
+        if (serverLang) {
+          uiLanguage = serverLang;
+          saveLanguagePreference(serverLang);
+        }
         if (session.is_admin) await Promise.all([loadUsers(), loadRoles()]);
         else { users = []; roles = []; }
+        if (window.location.pathname === '/setup') window.history.replaceState(null, '', '/');
+      } else if (response.status === 401) {
+        const setupResponse = await fetch('/api/setup/status', { cache: 'no-store' });
+        if (setupResponse.ok) {
+          const status = await setupResponse.json();
+          needsSetup = Boolean(status.needs_setup);
+          if (needsSetup && window.location.pathname !== '/setup') {
+            window.history.replaceState(null, '', '/setup');
+          } else if (!needsSetup && window.location.pathname === '/setup') {
+            window.history.replaceState(null, '', '/');
+          }
+        } else {
+          needsSetup = false;
+          error = ['Không thể kiểm tra trạng thái khởi tạo. Vui lòng thử lại.', 'Could not check setup status. Please try again.'];
+        }
+      } else {
+        error = ['Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.', 'Could not check your session. Please try again.'];
       }
-      else if (response.status !== 401) error = ['Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.', 'Could not check your session. Please try again.'];
     } catch {
       error = ['Không thể kết nối máy chủ. Vui lòng thử lại.', 'Could not connect to the server. Please try again.'];
     } finally {
@@ -471,10 +509,67 @@
     }
   }
 
+  async function submitSetup(event) {
+    event.preventDefault();
+    const token = setupToken.trim();
+    const adminUsername = setupUsername.trim();
+    if (!token || !adminUsername || !setupPassword) return;
+    error = '';
+    setupNotice = '';
+    if (setupPassword !== setupPasswordConfirm) {
+      error = ['Mật khẩu xác nhận không khớp.', 'Passwords do not match.'];
+      return;
+    }
+    const passwordBytes = new TextEncoder().encode(setupPassword).length;
+    if (passwordBytes < 12 || passwordBytes > 1024) {
+      error = ['Mật khẩu phải dài 12–1024 byte.', 'Password must be 12–1024 bytes.'];
+      return;
+    }
+    busy = true;
+    try {
+      const response = await fetch('/api/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, username: adminUsername, password: setupPassword }),
+      });
+      if (response.status === 201) {
+        needsSetup = false;
+        username = adminUsername;
+        setupToken = '';
+        setupUsername = '';
+        setupPassword = '';
+        setupPasswordConfirm = '';
+        showSetupPassword = false;
+        setupNotice = ['Đã tạo tài khoản quản trị đầu tiên. Vui lòng đăng nhập.', 'First administrator account created. Please sign in.'];
+        if (window.location.pathname === '/setup') window.history.replaceState(null, '', '/');
+      } else if (response.status === 401) {
+        error = ['Mã thiết lập không hợp lệ.', 'Invalid setup token.'];
+      } else if (response.status === 400) {
+        error = ['Tên đăng nhập hoặc mật khẩu không hợp lệ (mật khẩu 12–1024 byte).', 'Invalid username or password (password must be 12–1024 bytes).'];
+      } else if (response.status === 409) {
+        needsSetup = false;
+        setupToken = '';
+        setupPassword = '';
+        setupPasswordConfirm = '';
+        if (window.location.pathname === '/setup') window.history.replaceState(null, '', '/');
+        error = ['Hệ thống đã được thiết lập trước đó. Vui lòng đăng nhập.', 'Setup has already been completed. Please sign in.'];
+      } else if (response.status === 429) {
+        error = ['Quá nhiều lần thử. Vui lòng thử lại sau.', 'Too many attempts. Please try again later.'];
+      } else {
+        error = ['Không thể hoàn tất thiết lập. Vui lòng thử lại.', 'Could not complete setup. Please try again.'];
+      }
+    } catch {
+      error = ['Không thể kết nối máy chủ. Vui lòng thử lại.', 'Could not connect to the server. Please try again.'];
+    } finally {
+      busy = false;
+    }
+  }
+
   async function login(event) {
     event.preventDefault();
     busy = true;
     error = '';
+    setupNotice = '';
     try {
       const response = await fetch('/api/login', {
         method: 'POST',
@@ -482,8 +577,28 @@
         body: JSON.stringify({ username, password }),
       });
       if (response.ok) {
-        session = await response.json();
-        setCsrfToken(session.csrf_token);
+        let nextSession = await response.json();
+        setCsrfToken(nextSession.csrf_token);
+        if (uiLanguage && uiLanguage !== nextSession.language) {
+          try {
+            const langResponse = await apiFetch('/api/session/language', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': nextSession.csrf_token },
+              body: JSON.stringify({ language: uiLanguage }),
+            });
+            if (langResponse.ok) {
+              nextSession = { ...nextSession, language: uiLanguage };
+            }
+          } catch {
+            // Keep server session language if syncing pre-auth choice fails.
+          }
+        }
+        const resolvedLang = normalizeLanguage(nextSession.language);
+        if (resolvedLang) {
+          uiLanguage = resolvedLang;
+          saveLanguagePreference(resolvedLang);
+        }
+        session = nextSession;
         password = '';
         showPassword = false;
         if (session.is_admin) await Promise.all([loadUsers(), loadRoles()]);
@@ -503,17 +618,27 @@
   }
 
   async function changeLanguage(language) {
-    if (!language || language === session.language) return;
+    const next = normalizeLanguage(language);
+    if (!next) return;
+    if (!session) {
+      if (next === uiLanguage) return;
+      uiLanguage = next;
+      saveLanguagePreference(next);
+      return;
+    }
+    if (next === session.language) return;
     busy = true;
     error = '';
     try {
       const response = await apiFetch('/api/session/language', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf_token },
-        body: JSON.stringify({ language }),
+        body: JSON.stringify({ language: next }),
       });
       if (!response.ok) throw new Error();
-      session = { ...session, language };
+      session = { ...session, language: next };
+      uiLanguage = next;
+      saveLanguagePreference(next);
     } catch {
       error = ['Không thể lưu ngôn ngữ. Vui lòng thử lại.', 'Could not save language. Please try again.'];
     } finally { busy = false; }
@@ -550,7 +675,7 @@
   if (!displayMatch) onMount(loadSession);
 </script>
 
-<ConfirmDialog bind:this={confirmDialog} language={session?.language || 'vi'} />
+<ConfirmDialog bind:this={confirmDialog} language={activeLanguage} />
 
 <svelte:head><title>{t('Quản lý lịch phòng họp', 'Meeting room schedule management')}</title></svelte:head>
 
@@ -560,8 +685,18 @@
   <main class="ui-auth-page">
     <div class="ui-auth-card">
       <div class="ui-auth-top">
-        <Icon name="brand" class="brand-mark" />
-        <span>SCHEDULE DISPLAY</span>
+        <span class="ui-auth-brand">
+          <Icon name="brand" class="brand-mark" />
+          <span>SCHEDULE DISPLAY</span>
+        </span>
+        <LanguageMenu
+          id="auth-language"
+          value={uiLanguage}
+          label={t('Ngôn ngữ', 'Language')}
+          align="right"
+          disabled={busy}
+          onchange={changeLanguage}
+        />
       </div>
       <div class="ui-auth-body">
         {#if loading}
@@ -570,9 +705,30 @@
             <span class="ui-spinner" aria-hidden="true"></span>
             <span>{t('Đang kiểm tra phiên đăng nhập…', 'Checking session…')}</span>
           </p>
+        {:else if needsSetup}
+          <h1>{t('Thiết lập quản trị ban đầu', 'Initial administrator setup')}</h1>
+          <p class="ui-auth-subtitle">{t('Nhập mã thiết lập một lần từ log máy chủ để tạo tài khoản quản trị đầu tiên.', 'Enter the one-time setup token from server logs to create the first administrator account.')}</p>
+          {#if error}<Banner kind="error" text={t(...error)} />{/if}
+          <form onsubmit={submitSetup}>
+            <label for="setup-token">{t('Mã thiết lập', 'Setup token')}</label>
+            <input id="setup-token" name="token" autocomplete="off" bind:value={setupToken} required maxlength="128" />
+            <label for="setup-username">{t('Tên đăng nhập', 'Username')}</label>
+            <input id="setup-username" name="username" autocomplete="username" bind:value={setupUsername} required maxlength="128" />
+            <label for="setup-password">{t('Mật khẩu', 'Password')}</label>
+            <div class="ui-pw-wrap">
+              <input id="setup-password" name="password" type={showSetupPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={setupPassword} required minlength="12" maxlength="1024" />
+              <button type="button" class="ui-pw-toggle" aria-label={showSetupPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showSetupPassword} onclick={() => showSetupPassword = !showSetupPassword}>
+                <Icon name={showSetupPassword ? 'eye-off' : 'eye'} />
+              </button>
+            </div>
+            <label for="setup-password-confirm">{t('Xác nhận mật khẩu', 'Confirm password')}</label>
+            <input id="setup-password-confirm" name="password_confirm" type={showSetupPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={setupPasswordConfirm} required minlength="12" maxlength="1024" />
+            <button type="submit" disabled={busy}>{busy ? t('Đang tạo quản trị viên…', 'Creating administrator…') : t('Tạo quản trị viên', 'Create administrator')}</button>
+          </form>
         {:else}
           <h1>{t('Đăng nhập quản trị', 'Administrator login')}</h1>
           <p class="ui-auth-subtitle">{t('Đăng nhập để quản lý lịch phòng họp.', 'Sign in to manage room schedules.')}</p>
+          {#if setupNotice}<Banner kind="success" text={t(...setupNotice)} />{/if}
           {#if error}<Banner kind="error" text={t(...error)} />{/if}
           <form onsubmit={login}>
             <label for="username">{t('Tên đăng nhập', 'Username')}</label>

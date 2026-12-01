@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -814,5 +815,147 @@ func TestAuthentication(t *testing.T) {
 	}
 	if err := migrate(&WriteDB{db}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInitialWebSetup(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	writeDB := &WriteDB{db}
+	readDB := &ReadDB{db}
+	if err := migrate(writeDB); err != nil {
+		t.Fatal(err)
+	}
+	setup, token, err := initSetupState(readDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token == "" {
+		t.Fatal("expected non-empty setup token on empty users table")
+	}
+	h := handlerWithDatabasePoolsSetup(writeDB, readDB, "https://example.test", netip.Addr{}, time.UTC, setup)
+	request := func(method, path, body, origin string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
+		r.RemoteAddr = "192.0.2.50:1234"
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	checkNeedsSetup := func(want bool) {
+		t.Helper()
+		w := request("GET", "/api/setup/status", "", "", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("Cache-Control = %q, want no-store", w.Header().Get("Cache-Control"))
+		}
+		var status struct {
+			NeedsSetup bool `json:"needs_setup"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil {
+			t.Fatal(err)
+		}
+		if status.NeedsSetup != want {
+			t.Fatalf("needs_setup = %v, want %v", status.NeedsSetup, want)
+		}
+	}
+
+	checkNeedsSetup(true)
+
+	if w := request("POST", "/api/setup", `{}`, "https://evil.test", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("wrong origin status = %d, want 403", w.Code)
+	}
+	if w := request("POST", "/api/setup", `{"token":"wrong-token","username":"admin","password":"long-password-123"}`, "https://example.test", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong token status = %d, want 401", w.Code)
+	}
+	if w := request("POST", "/api/setup", fmt.Sprintf(`{"token":%q,"username":"admin","password":"short"}`, token), "https://example.test", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("short password status = %d, want 400", w.Code)
+	}
+	checkNeedsSetup(true)
+
+	w := request("POST", "/api/setup", fmt.Sprintf(`{"token":%q,"username":"superadmin","password":"long-password-123"}`, token), "https://example.test", nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("valid setup status = %d %s, want 201", w.Code, w.Body.String())
+	}
+	checkNeedsSetup(false)
+
+	if w := request("POST", "/api/setup", fmt.Sprintf(`{"token":%q,"username":"other","password":"long-password-123"}`, token), "https://example.test", nil); w.Code != http.StatusConflict {
+		t.Fatalf("second setup status = %d, want 409", w.Code)
+	}
+
+	loginResp := request("POST", "/api/login", `{"username":"superadmin","password":"long-password-123"}`, "https://example.test", nil)
+	if loginResp.Code != http.StatusOK {
+		t.Fatalf("login after setup = %d %s", loginResp.Code, loginResp.Body.String())
+	}
+	var sessionBody struct {
+		IsAdmin bool `json:"is_admin"`
+	}
+	if err := json.Unmarshal(loginResp.Body.Bytes(), &sessionBody); err != nil || !sessionBody.IsAdmin {
+		t.Fatalf("expected is_admin=true, got %s (%v)", loginResp.Body.String(), err)
+	}
+	if w := request("GET", "/api/users", "", "", loginResp.Result().Cookies()); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/users = %d, want 200", w.Code)
+	}
+
+	_, tokenAfter, err := initSetupState(readDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tokenAfter != "" {
+		t.Fatalf("expected empty setup token when users exist, got %q", tokenAfter)
+	}
+}
+
+func TestSetupRateLimitAndCLIBootstrapRace(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	writeDB := &WriteDB{db}
+	readDB := &ReadDB{db}
+	if err := migrate(writeDB); err != nil {
+		t.Fatal(err)
+	}
+	h := authHandlerWithReadPool(writeDB, readDB, "https://example.test", netip.Addr{}, time.UTC)
+	for i := 0; i < 5; i++ {
+		r := httptest.NewRequest("POST", "https://example.test/api/setup", strings.NewReader(`{"token":"bad","username":"admin","password":"long-password-123"}`))
+		r.RemoteAddr = "192.0.2.99:1234"
+		r.Header.Set("Origin", "https://example.test")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d, want 401", i, w.Code)
+		}
+	}
+	r := httptest.NewRequest("POST", "https://example.test/api/setup", strings.NewReader(`{"token":"bad","username":"admin","password":"long-password-123"}`))
+	r.RemoteAddr = "192.0.2.99:1234"
+	r.Header.Set("Origin", "https://example.test")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("rate-limited setup status = %d, want 429", w.Code)
+	}
+
+	if err := bootstrap(writeDB, "cliadmin", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	statusReq := httptest.NewRequest("GET", "https://example.test/api/setup/status", nil)
+	statusRes := httptest.NewRecorder()
+	h.ServeHTTP(statusRes, statusReq)
+	if statusRes.Code != http.StatusOK || !strings.Contains(statusRes.Body.String(), `"needs_setup":false`) {
+		t.Fatalf("expected needs_setup=false after CLI bootstrap, got %d %s", statusRes.Code, statusRes.Body.String())
 	}
 }

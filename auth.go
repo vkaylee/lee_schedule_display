@@ -555,7 +555,71 @@ func (l *loginLimit) allow(host string) bool {
 	return true
 }
 
+type setupState struct {
+	mu    sync.Mutex
+	token string
+}
+
+func initSetupState(readDB *ReadDB) (*setupState, string, error) {
+	state := &setupState{}
+	if !readDB.valid() {
+		return state, "", nil
+	}
+	var hasUsers bool
+	if err := readDB.QueryRow("SELECT EXISTS(SELECT 1 FROM users)").Scan(&hasUsers); err != nil {
+		return nil, "", err
+	}
+	if hasUsers {
+		return state, "", nil
+	}
+	token, err := randomToken()
+	if err != nil {
+		return nil, "", err
+	}
+	state.token = token
+	return state, token, nil
+}
+
+func clientRateLimitKey(r *http.Request, trustedProxy netip.Addr) (string, bool) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return "", false
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || peer.Zone() != "" {
+		return "", false
+	}
+	client := peer.Unmap()
+	if trustedProxy.IsValid() && client == trustedProxy.Unmap() {
+		values := r.Header.Values("X-Real-IP")
+		if len(values) != 1 {
+			return "", false
+		}
+		client, err = netip.ParseAddr(values[0])
+		if err != nil || client.Zone() != "" {
+			return "", false
+		}
+		client = client.Unmap()
+	}
+	// ponytail: /64 groups common IPv6 subnets; add a deployment-specific policy if prefixes vary.
+	if client.Is6() {
+		client = netip.PrefixFrom(client, 64).Masked().Addr()
+	}
+	return client.String(), true
+}
+
 func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location) http.Handler {
+	return authHandlerWithSetup(db, readDB, origin, trustedProxy, timezone, nil)
+}
+
+func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location, setup *setupState) http.Handler {
+	if setup == nil {
+		var err error
+		setup, _, err = initSetupState(readDB)
+		if err != nil {
+			setup = &setupState{}
+		}
+	}
 	limit := &loginLimit{attempts: make(map[string][]time.Time)}
 	cookieName := "__Host-session"
 	refreshCookieName := "__Host-refresh"
@@ -576,36 +640,93 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 			next(w, r)
 		}
 	}
+	mux.HandleFunc("GET /api/setup/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !readDB.valid() {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		setup.mu.Lock()
+		hasToken := setup.token != ""
+		setup.mu.Unlock()
+		needsSetup := false
+		if hasToken {
+			var hasUsers bool
+			if err := readDB.QueryRow("SELECT EXISTS(SELECT 1 FROM users)").Scan(&hasUsers); err != nil {
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			if hasUsers {
+				setup.mu.Lock()
+				setup.token = ""
+				setup.mu.Unlock()
+			} else {
+				needsSetup = true
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"needs_setup": needsSetup})
+	})
+	mux.HandleFunc("POST /api/setup", post(func(w http.ResponseWriter, r *http.Request) {
+		clientKey, ok := clientRateLimitKey(r, trustedProxy)
+		if !ok {
+			http.Error(w, "invalid client address", http.StatusBadRequest)
+			return
+		}
+		if !limit.allow(clientKey) {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		var input struct {
+			Token    string `json:"token"`
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if !decodeStrictJSON(w, r, 4096, &input) {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		setup.mu.Lock()
+		defer setup.mu.Unlock()
+		if setup.token == "" {
+			http.Error(w, "setup already completed", http.StatusConflict)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(setup.token), []byte(input.Token)) != 1 {
+			http.Error(w, "invalid setup token", http.StatusUnauthorized)
+			return
+		}
+		if !db.valid() {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if err := bootstrap(db, input.Username, input.Password); err != nil {
+			if err.Error() == "bootstrap already completed" {
+				setup.token = ""
+				http.Error(w, "setup already completed", http.StatusConflict)
+				return
+			}
+			if isSQLiteBusy(err) {
+				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if strings.HasPrefix(err.Error(), "invalid username or password") {
+				http.Error(w, "invalid username or password; password must have 12–1024 bytes", http.StatusBadRequest)
+				return
+			}
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		setup.token = ""
+		w.WriteHeader(http.StatusCreated)
+	}))
 	mux.HandleFunc("POST /api/login", post(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
+		clientKey, ok := clientRateLimitKey(r, trustedProxy)
+		if !ok {
 			http.Error(w, "invalid client address", http.StatusBadRequest)
 			return
 		}
-		peer, err := netip.ParseAddr(host)
-		if err != nil || peer.Zone() != "" {
-			http.Error(w, "invalid client address", http.StatusBadRequest)
-			return
-		}
-		client := peer.Unmap()
-		if trustedProxy.IsValid() && client == trustedProxy.Unmap() {
-			values := r.Header.Values("X-Real-IP")
-			if len(values) != 1 {
-				http.Error(w, "invalid client address", http.StatusBadRequest)
-				return
-			}
-			client, err = netip.ParseAddr(values[0])
-			if err != nil || client.Zone() != "" {
-				http.Error(w, "invalid client address", http.StatusBadRequest)
-				return
-			}
-			client = client.Unmap()
-		}
-		// ponytail: /64 groups common IPv6 subnets; add a deployment-specific policy if prefixes vary.
-		if client.Is6() {
-			client = netip.PrefixFrom(client, 64).Masked().Addr()
-		}
-		if !limit.allow(client.String()) {
+		if !limit.allow(clientKey) {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return
 		}
@@ -623,7 +744,7 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 		var salt, hash []byte
 		var isAdmin bool
 		var subject string
-		err = readDB.QueryRow("SELECT id, salt, password_hash, is_admin, ldap_subject FROM users WHERE username = ? AND active = 1", input.Username).Scan(&id, &salt, &hash, &isAdmin, &subject)
+		err := readDB.QueryRow("SELECT id, salt, password_hash, is_admin, ldap_subject FROM users WHERE username = ? AND active = 1", input.Username).Scan(&id, &salt, &hash, &isAdmin, &subject)
 		if err != nil && err != sql.ErrNoRows {
 			http.Error(w, "internal error", 500)
 			return

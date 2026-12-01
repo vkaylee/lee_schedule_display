@@ -13,6 +13,7 @@
     value = 'vi',
     label = 'Language',
     surface = 'header',
+    align = '',
     disabled = false,
     onchange,
   } = $props();
@@ -96,7 +97,7 @@
 
 <svelte:window onpointerdown={handleWindowPointerDown} />
 
-<div class="lang-menu" class:is-light={surface === 'light'} bind:this={rootEl}>
+<div class="lang-menu" class:is-light={surface === 'light'} class:is-right={align === 'right'} bind:this={rootEl}>
   <button
     bind:this={triggerEl}
     {id}
@@ -377,7 +378,7 @@
   }
 
   @media (max-width: 480px) {
-    .lang-listbox {
+    .lang-menu:not(.is-right) .lang-listbox {
       left: 0;
       right: auto;
       transform-origin: top left;

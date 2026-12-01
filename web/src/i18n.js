@@ -278,8 +278,73 @@ const zhCN = {
   'Canceled by': '取消人',
   'Skipped by': '跳过人',
   'Common resolutions': '常用分辨率',
-  'Auto grid:': '自动网格：'
+  'Auto grid:': '自动网格：',
+  'Could not check setup status. Please try again.': '无法检查初始化状态，请重试。',
+  'Initial administrator setup': '初始管理员设置',
+  'Enter the one-time setup token from server logs to create the first administrator account.': '输入服务器日志中的一次性设置令牌以创建第一个管理员账户。',
+  'Setup token': '设置令牌',
+  'Confirm password': '确认密码',
+  'Creating administrator…': '正在创建管理员…',
+  'Create administrator': '创建管理员',
+  'Passwords do not match.': '两次输入的密码不一致。',
+  'Password must be 12–1024 bytes.': '密码长度必须为 12–1024 字节。',
+  'First administrator account created. Please sign in.': '已创建第一个管理员账户，请登录。',
+  'Invalid setup token.': '设置令牌无效。',
+  'Invalid username or password (password must be 12–1024 bytes).': '用户名或密码无效（密码须为 12–1024 字节）。',
+  'Setup has already been completed. Please sign in.': '系统已完成初始化，请登录。',
+  'Too many attempts. Please try again later.': '尝试次数过多，请稍后重试。',
+  'Could not complete setup. Please try again.': '无法完成初始化，请重试。'
 };
+
+export const LANGUAGE_STORAGE_KEY = 'schedule_display_language';
+
+export function normalizeLanguage(code) {
+  if (typeof code !== 'string') return null;
+  const tag = code.trim().toLowerCase().replace(/_/g, '-');
+  if (!tag) return null;
+  if (tag === 'vi' || tag.startsWith('vi-')) return 'vi';
+  if (tag === 'en' || tag.startsWith('en-')) return 'en';
+  if (tag === 'zh' || tag.startsWith('zh-')) return 'zh-CN';
+  return null;
+}
+
+export function detectBrowserLanguage(nav = typeof navigator !== 'undefined' ? navigator : null) {
+  if (!nav) return 'en';
+  const candidates = [];
+  if (Array.isArray(nav.languages)) candidates.push(...nav.languages);
+  if (typeof nav.language === 'string') candidates.push(nav.language);
+  for (const candidate of candidates) {
+    const matched = normalizeLanguage(candidate);
+    if (matched) return matched;
+  }
+  return 'en';
+}
+
+export function loadInitialLanguage(
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  nav = typeof navigator !== 'undefined' ? navigator : null
+) {
+  try {
+    const stored = normalizeLanguage(storage?.getItem(LANGUAGE_STORAGE_KEY));
+    if (stored) return stored;
+  } catch {
+    // Ignore storage access errors (e.g., disabled cookies/storage).
+  }
+  return detectBrowserLanguage(nav);
+}
+
+export function saveLanguagePreference(
+  language,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+) {
+  const normalized = normalizeLanguage(language);
+  if (!normalized) return;
+  try {
+    storage?.setItem(LANGUAGE_STORAGE_KEY, normalized);
+  } catch {
+    // Ignore storage write errors (e.g., private mode quota).
+  }
+}
 
 export function translate(vi, en, language) {
   if (language === 'en') return en;
