@@ -6,6 +6,7 @@ require (
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/pressly/goose/v3 v3.30.2
+	golang.org/x/text v0.44.0
 	modernc.org/sqlite v1.64.0
 )
 

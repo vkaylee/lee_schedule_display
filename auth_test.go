@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func TestProxyLoginLimit(t *testing.T) {
+func TestProxySetupLimit(t *testing.T) {
 	proxy := netip.MustParseAddr("192.0.2.10")
 	for _, tc := range []struct {
 		name, remote string
@@ -33,7 +33,7 @@ func TestProxyLoginLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := authHandler(nil, "https://example.test", tc.trusted, time.UTC)
-			r := httptest.NewRequest("POST", "/api/login", strings.NewReader("{}"))
+			r := httptest.NewRequest("POST", "/api/setup", strings.NewReader("{}"))
 			r.RemoteAddr = tc.remote
 			r.Header.Set("Origin", "https://example.test")
 			for _, v := range tc.headers {
@@ -52,15 +52,15 @@ func TestProxyLoginLimit(t *testing.T) {
 		clients      []string
 		want         []int
 	}{
-		{"proxy clients", "192.0.2.10:123", proxy, []string{"198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.2"}, []int{400, 400, 400, 400, 400, 429, 400}},
-		{"ipv6 clients", "[2001:db8::10]:123", netip.MustParseAddr("2001:db8::10"), []string{"2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4", "2001:db8::5", "2001:db8::6", "2001:db8:0:1::1"}, []int{400, 400, 400, 400, 400, 429, 400}},
-		{"spoof", "192.0.2.11:123", proxy, []string{"198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5", "198.51.100.6"}, []int{400, 400, 400, 400, 400, 429}},
-		{"default", "192.0.2.10:123", netip.Addr{}, []string{"198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5", "198.51.100.6"}, []int{400, 400, 400, 400, 400, 429}},
+		{"proxy clients", "192.0.2.10:123", proxy, []string{"198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.1", "198.51.100.2"}, []int{409, 409, 409, 409, 409, 429, 409}},
+		{"ipv6 clients", "[2001:db8::10]:123", netip.MustParseAddr("2001:db8::10"), []string{"2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4", "2001:db8::5", "2001:db8::6", "2001:db8:0:1::1"}, []int{409, 409, 409, 409, 409, 429, 409}},
+		{"spoof", "192.0.2.11:123", proxy, []string{"198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5", "198.51.100.6"}, []int{409, 409, 409, 409, 409, 429}},
+		{"default", "192.0.2.10:123", netip.Addr{}, []string{"198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5", "198.51.100.6"}, []int{409, 409, 409, 409, 409, 429}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := authHandler(nil, "https://example.test", tc.trusted, time.UTC)
 			for i, client := range tc.clients {
-				r := httptest.NewRequest("POST", "/api/login", strings.NewReader("{}"))
+				r := httptest.NewRequest("POST", "/api/setup", strings.NewReader("{}"))
 				r.RemoteAddr = tc.remote
 				r.Header.Set("Origin", "https://example.test")
 				r.Header.Set("X-Real-IP", client)
@@ -112,6 +112,111 @@ func TestLoginLimitConcurrent(t *testing.T) {
 	wg.Wait()
 	if allowed.Load() != 5 {
 		t.Fatalf("allowed %d requests, want 5", allowed.Load())
+	}
+}
+
+func TestFailedLoginLimitWindowsAndReset(t *testing.T) {
+	limit := newFailedLoginLimit(2)
+	now := time.Now()
+	ip := "192.0.2.1"
+	for i := 0; i < 3; i++ {
+		limit.recordFailure(ip, "alice", now.Add(time.Duration(i)*time.Second))
+	}
+	if !limit.blocked(ip, "alice", now.Add(3*time.Second)) {
+		t.Fatal("fourth attempt should be blocked after three failures")
+	}
+	if limit.blocked(ip, "bob", now.Add(3*time.Second)) || limit.blocked("192.0.2.2", "alice", now.Add(3*time.Second)) {
+		t.Fatal("different identity must have independent limit")
+	}
+	limit.reset(ip, "alice")
+	if limit.blocked(ip, "alice", now.Add(3*time.Second)) {
+		t.Fatal("successful login should reset identity failures")
+	}
+}
+
+func TestFailedLoginLimitLongWindowAndNormalization(t *testing.T) {
+	limit := newFailedLoginLimit(2)
+	now := time.Now()
+	for i := 0; i < 2; i++ {
+		limit.recordFailure("192.0.2.1", " Alice ", now.Add(time.Duration(i)*30*time.Second))
+	}
+	if limit.blocked("192.0.2.1", "Alice", now.Add(31*time.Second)) {
+		t.Fatal("trimmed username must share failure bucket")
+	}
+	limit.reset("192.0.2.1", "Alice")
+	for i := 0; i < 10; i++ {
+		limit.recordFailure("192.0.2.1", "é", now.Add(time.Duration(i)*31*time.Second))
+	}
+	if !limit.blocked("192.0.2.1", "é", now.Add(5*time.Minute)) {
+		t.Fatal("canonically equivalent usernames must share bucket and 15-minute limit")
+	}
+	if limit.blocked("192.0.2.1", "é", now.Add(16*time.Minute)) {
+		t.Fatal("expired failures should no longer block")
+	}
+}
+
+func TestFailedLoginLimitCleanupAndCapacity(t *testing.T) {
+	limit := newFailedLoginLimit(1)
+	now := time.Now()
+	limit.recordFailure("192.0.2.1", "alice", now)
+	limit.cleanup(now.Add(14 * time.Minute))
+	if len(limit.attempts) != 1 {
+		t.Fatal("cleanup removed an active bucket")
+	}
+	limit.cleanup(now.Add(15 * time.Minute))
+	if len(limit.attempts) != 0 {
+		t.Fatal("cleanup retained expired bucket")
+	}
+	limit.recordFailure("192.0.2.1", "alice", now.Add(16*time.Minute))
+	limit.recordFailure("192.0.2.1", "bob", now.Add(16*time.Minute))
+	if len(limit.attempts) != 1 {
+		t.Fatal("capacity should reject new identity instead of growing map")
+	}
+	if !limit.blocked("192.0.2.1", "bob", now.Add(16*time.Minute)) {
+		t.Fatal("new identity should fail closed while at capacity")
+	}
+}
+
+func TestFailedLoginLimitConcurrent(t *testing.T) {
+	limit := newFailedLoginLimit(10)
+	var recorded atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Go(func() {
+			if limit.recordFailure("192.0.2.1", "alice", time.Now()) {
+				recorded.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if recorded.Load() != 3 {
+		t.Fatalf("recorded %d failures, want short-window cap 3", recorded.Load())
+	}
+}
+
+func TestFailedLoginLimitJanitor(t *testing.T) {
+	limit := newFailedLoginLimit(2)
+	now := time.Now()
+	limit.recordFailure("192.0.2.1", "alice", now)
+	ticks := make(chan time.Time)
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		limit.runJanitor(ctx, ticks)
+		close(done)
+	}()
+	ticks <- now.Add(15 * time.Minute)
+	close(ticks)
+	<-done
+	cancel()
+	if len(limit.attempts) != 0 {
+		t.Fatal("janitor did not clean expired bucket")
+	}
+}
+
+func TestNormalizeLoginUsername(t *testing.T) {
+	if got := normalizeLoginUsername("  é  "); got != "é" {
+		t.Fatalf("normalized username = %q, want NFC-trimmed %q", got, "é")
 	}
 }
 
@@ -802,10 +907,17 @@ func TestAuthentication(t *testing.T) {
 	if w := request("GET", "/api/session", "", "", cookie, ""); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
+	w = request("POST", "/api/login", `{"username":"admin","password":"long-password-123"}`, "https://example.test", nil, "")
+	if w.Code != 200 {
+		t.Fatalf("successful login should reset identity, got %d", w.Code)
+	}
 	for i := 0; i < 3; i++ {
 		if w := request("POST", "/api/login", `{"username":"admin","password":"wrong"}`, "https://example.test", nil, ""); w.Code != 401 {
 			t.Fatal(w.Code)
 		}
+	}
+	if w := request("POST", "/api/login", `{"username":"other","password":"wrong"}`, "https://example.test", nil, ""); w.Code != 401 {
+		t.Fatalf("different username should have independent bucket, got %d", w.Code)
 	}
 	if w := request("POST", "/api/login", `{"username":"admin","password":"wrong"}`, "https://example.test", nil, ""); w.Code != 429 {
 		t.Fatal(w.Code)

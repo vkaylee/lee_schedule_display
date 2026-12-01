@@ -27,6 +27,10 @@ func handlerWithDatabasePools(writeDB *WriteDB, readDB *ReadDB, origin string, t
 }
 
 func handlerWithDatabasePoolsSetup(writeDB *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location, setup *setupState) http.Handler {
+	return handlerWithRateLimits(writeDB, readDB, origin, trustedProxy, timezone, setup, newFailedLoginLimit(maxFailedLoginBuckets))
+}
+
+func handlerWithRateLimits(writeDB *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location, setup *setupState, failedLoginLimit *failedLoginLimit) http.Handler {
 	dist, err := fs.Sub(assets, "web/dist")
 	if err != nil {
 		panic(err)
@@ -45,7 +49,7 @@ func handlerWithDatabasePoolsSetup(writeDB *WriteDB, readDB *ReadDB, origin stri
 		_ = json.NewEncoder(w).Encode(map[string]string{"timezone": timezone.String()})
 	})
 	if writeDB.valid() && readDB.valid() {
-		auth := authHandlerWithSetup(writeDB, readDB, origin, trustedProxy, timezone, setup)
+		auth := authHandlerWithLimits(writeDB, readDB, origin, trustedProxy, timezone, setup, failedLoginLimit)
 		mux.Handle("/api/setup/status", auth)
 		mux.Handle("/api/setup", auth)
 		mux.Handle("/api/login", auth)
@@ -206,7 +210,11 @@ func main() {
 	if setupToken != "" {
 		log.Printf("SETUP REQUIRED: open %s/setup and use one-time setup token: %s", origin, setupToken)
 	}
-	server := newServer(handlerWithDatabasePoolsSetup(writeDB, readDB, origin, trustedProxy, timezone, setup))
+	failedLoginLimit := newFailedLoginLimit(maxFailedLoginBuckets)
+	loginLimitTicker := time.NewTicker(time.Minute)
+	defer loginLimitTicker.Stop()
+	go failedLoginLimit.runJanitor(context.Background(), loginLimitTicker.C)
+	server := newServer(handlerWithRateLimits(writeDB, readDB, origin, trustedProxy, timezone, setup, failedLoginLimit))
 	if addr := os.Getenv("LISTEN_ADDR"); addr != "" {
 		server.Addr = addr
 	}

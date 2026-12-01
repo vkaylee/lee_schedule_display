@@ -25,6 +25,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const passwordIterations = 600000
@@ -527,6 +530,12 @@ func clearTokenCookies(w http.ResponseWriter, secure bool) {
 	}
 }
 
+const (
+	maxFailedLoginBuckets  = 10000
+	failedLoginShortWindow = time.Minute
+	failedLoginLongWindow  = 15 * time.Minute
+)
+
 type loginLimit struct {
 	mu       sync.Mutex
 	attempts map[string][]time.Time
@@ -553,6 +562,110 @@ func (l *loginLimit) allow(host string) bool {
 	}
 	l.attempts[host] = append(keep, now)
 	return true
+}
+
+type loginIdentity struct{ ip, username string }
+
+type failedLoginLimit struct {
+	mu       sync.Mutex
+	attempts map[loginIdentity][]time.Time
+	capacity int
+}
+
+func newFailedLoginLimit(capacity int) *failedLoginLimit {
+	if capacity <= 0 {
+		capacity = maxFailedLoginBuckets
+	}
+	return &failedLoginLimit{attempts: make(map[loginIdentity][]time.Time), capacity: capacity}
+}
+
+func normalizeLoginUsername(username string) string {
+	return norm.NFC.String(strings.TrimSpace(username))
+}
+
+func (l *failedLoginLimit) blocked(ip, username string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := loginIdentity{ip, normalizeLoginUsername(username)}
+	times := l.pruneIdentity(key, now)
+	if len(times) == 0 {
+		return len(l.attempts) >= l.capacity
+	}
+	minute, window := 0, 0
+	for _, t := range times {
+		if now.Sub(t) < failedLoginShortWindow {
+			minute++
+		}
+		if now.Sub(t) < failedLoginLongWindow {
+			window++
+		}
+	}
+	return minute >= 3 || window >= 10
+}
+
+func (l *failedLoginLimit) recordFailure(ip, username string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := loginIdentity{ip, normalizeLoginUsername(username)}
+	times := l.pruneIdentity(key, now)
+	if len(times) == 0 && len(l.attempts) >= l.capacity {
+		return false
+	}
+	minute := 0
+	for _, t := range times {
+		if now.Sub(t) < failedLoginShortWindow {
+			minute++
+		}
+	}
+	if minute >= 3 || len(times) >= 10 {
+		return false
+	}
+	l.attempts[key] = append(times, now)
+	return true
+}
+
+func (l *failedLoginLimit) reset(ip, username string) {
+	l.mu.Lock()
+	delete(l.attempts, loginIdentity{ip, normalizeLoginUsername(username)})
+	l.mu.Unlock()
+}
+
+func (l *failedLoginLimit) pruneIdentity(key loginIdentity, now time.Time) []time.Time {
+	times := l.attempts[key]
+	keep := times[:0]
+	for _, t := range times {
+		if now.Sub(t) < failedLoginLongWindow {
+			keep = append(keep, t)
+		}
+	}
+	if len(keep) == 0 {
+		delete(l.attempts, key)
+		return nil
+	}
+	l.attempts[key] = keep
+	return keep
+}
+
+func (l *failedLoginLimit) cleanup(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for key := range l.attempts {
+		l.pruneIdentity(key, now)
+	}
+}
+
+func (l *failedLoginLimit) runJanitor(ctx context.Context, ticks <-chan time.Time) {
+	for {
+		select {
+		case now, ok := <-ticks:
+			if !ok {
+				return
+			}
+			l.cleanup(now)
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 type setupState struct {
@@ -613,6 +726,10 @@ func authHandlerWithReadPool(db *WriteDB, readDB *ReadDB, origin string, trusted
 }
 
 func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location, setup *setupState) http.Handler {
+	return authHandlerWithLimits(db, readDB, origin, trustedProxy, timezone, setup, newFailedLoginLimit(maxFailedLoginBuckets))
+}
+
+func authHandlerWithLimits(db *WriteDB, readDB *ReadDB, origin string, trustedProxy netip.Addr, timezone *time.Location, setup *setupState, failedLoginLimit *failedLoginLimit) http.Handler {
 	if setup == nil {
 		var err error
 		setup, _, err = initSetupState(readDB)
@@ -620,7 +737,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 			setup = &setupState{}
 		}
 	}
-	limit := &loginLimit{attempts: make(map[string][]time.Time)}
+	setupLimit := &loginLimit{attempts: make(map[string][]time.Time)}
 	cookieName := "__Host-session"
 	refreshCookieName := "__Host-refresh"
 	secureCookie := true
@@ -673,7 +790,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 			http.Error(w, "invalid client address", http.StatusBadRequest)
 			return
 		}
-		if !limit.allow(clientKey) {
+		if !setupLimit.allow(clientKey) {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return
 		}
@@ -726,19 +843,22 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 			http.Error(w, "invalid client address", http.StatusBadRequest)
 			return
 		}
-		if !limit.allow(clientKey) {
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
-			return
-		}
 		var input struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || input.Username == "" || len(input.Username) > 128 || len(input.Password) > 1024 {
+		if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || input.Username == "" || len(input.Username) > 128 || len(input.Password) > 1024 || !utf8.ValidString(input.Username) {
 			http.Error(w, "invalid request", 400)
 			return
+		}
+		if failedLoginLimit.blocked(clientKey, input.Username, time.Now()) {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		recordLoginFailure := func() {
+			failedLoginLimit.recordFailure(clientKey, input.Username, time.Now())
 		}
 		var id int64
 		var salt, hash []byte
@@ -756,6 +876,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 				return
 			}
 			if localExists != 0 {
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
@@ -765,6 +886,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 				return
 			}
 			if !valid {
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
@@ -774,10 +896,12 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 				return
 			}
 			if n, _ := result.RowsAffected(); n == 0 {
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
 			if err := readDB.QueryRow("SELECT id,is_admin FROM users WHERE username=? AND ldap_subject=? AND active=1", input.Username, subject).Scan(&id, &isAdmin); err != nil {
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
@@ -789,6 +913,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 				return
 			}
 			if subtle.ConstantTimeCompare(hash, candidate) != 1 {
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
@@ -800,6 +925,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 			}
 			if !valid {
 				_, _ = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
@@ -809,6 +935,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 				return
 			}
 			if !authenticated || subject2 != subject {
+				recordLoginFailure()
 				http.Error(w, "invalid credentials", http.StatusUnauthorized)
 				return
 			}
@@ -845,6 +972,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 			return
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			recordLoginFailure()
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
@@ -870,6 +998,7 @@ func authHandlerWithSetup(db *WriteDB, readDB *ReadDB, origin string, trustedPro
 			http.Error(w, "internal error", 500)
 			return
 		}
+		failedLoginLimit.reset(clientKey, input.Username)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"username":     input.Username,
