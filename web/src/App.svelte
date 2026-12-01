@@ -10,9 +10,11 @@
   import Rooms from './Rooms.svelte';
   import Bookings from './Bookings.svelte';
   import Devices from './Devices.svelte';
+  import Roles from './Roles.svelte';
   import PublicDisplay from './PublicDisplay.svelte';
   import { translate } from './i18n.js';
   import { countScheduleStatus } from './bookings-view.js';
+  import { hasPermission, resolveActiveView } from './permissions.js';
   const displayMatch = window.location.pathname.match(/^\/display\/([0-9a-f]{32})$/);
 
   let t;
@@ -28,6 +30,7 @@
   let users = [];
   let usersLoading = false;
   let usersError = '';
+  let roles = [];
   let ldap = { url: '', bind_dn: '', base_dn: '', bind_password: '' };
   let ldapConfigured = false;
   let ldapLoading = false;
@@ -49,25 +52,53 @@
   let resetPassword = '';
   let showResetPassword = false;
   let resetPasswordError = '';
-  const views = ['bookings', 'rooms', 'devices', 'overview', 'users', 'token-lifetime'];
-  const parseViewFromHash = (hash = window.location.hash) => {
-    const view = hash.slice(1).split('/')[0];
-    return views.includes(view) ? view : 'bookings';
-  };
-  let activeView = parseViewFromHash();
+  let activeView = 'bookings';
   let overview = null;
   let overviewError = false;
   let overviewLoading = false;
   let overviewRequest = 0;
 
+  $: canReadBookings = hasPermission(session, 'bookings.read');
+  $: canManageBookings = hasPermission(session, 'bookings.manage');
+  $: canReadRooms = hasPermission(session, 'rooms.read');
+  $: canManageRooms = hasPermission(session, 'rooms.manage');
+  $: canReadDevices = hasPermission(session, 'devices.read');
+  $: canManageDevices = hasPermission(session, 'devices.manage');
+  $: canManageDisplays = hasPermission(session, 'displays.manage');
+  $: canReadAlerts = hasPermission(session, 'alerts.read');
+  $: canAckAlerts = hasPermission(session, 'alerts.acknowledge');
+  $: hasAnyWorkspaceRead = canReadBookings || canReadRooms || canReadDevices;
+  $: if (session) {
+    activeView = resolveActiveView(session, window.location.hash);
+  }
+
   async function loadOverview() {
+    if (!hasAnyWorkspaceRead) {
+      overview = null;
+      return;
+    }
     const request = ++overviewRequest;
     overviewLoading = true;
     overviewError = false;
     try {
-      const responses = await Promise.all(['/api/rooms', '/api/bookings', '/api/series', '/api/devices'].map(url => apiFetch(url, { cache: 'no-store' })));
+      const [rRes, bRes, sRes, dRes] = await Promise.all([
+        canReadRooms ? apiFetch('/api/rooms', { cache: 'no-store' }) : Promise.resolve(null),
+        canReadBookings ? apiFetch('/api/bookings', { cache: 'no-store' }) : Promise.resolve(null),
+        canReadBookings ? apiFetch('/api/series', { cache: 'no-store' }) : Promise.resolve(null),
+        canReadDevices ? apiFetch('/api/devices', { cache: 'no-store' }) : Promise.resolve(null),
+      ]);
+      const responses = [rRes, bRes, sRes, dRes].filter(Boolean);
+      if (responses.some(response => response.status === 403)) {
+        if (request === overviewRequest) overview = null;
+        return;
+      }
       if (responses.some(response => !response.ok)) throw new Error();
-      const [rooms, bookings, series, devices] = await Promise.all(responses.map(response => response.json()));
+      const [rooms, bookings, series, devices] = await Promise.all([
+        rRes ? rRes.json() : Promise.resolve(null),
+        bRes ? bRes.json() : Promise.resolve(null),
+        sRes ? sRes.json() : Promise.resolve(null),
+        dRes ? dRes.json() : Promise.resolve(null),
+      ]);
       if (request === overviewRequest) overview = { rooms, bookings, series, devices };
     } catch {
       if (request === overviewRequest) overviewError = true;
@@ -76,16 +107,26 @@
     }
   }
 
-  $: if (session && activeView === 'overview') loadOverview();
+  $: if (session && activeView === 'overview' && hasAnyWorkspaceRead) loadOverview();
   $: if (session?.is_admin && activeView === 'token-lifetime') loadTokenLifetime();
-  $: scheduleCounts = overview ? countScheduleStatus(overview.bookings, overview.series, Math.floor(Date.now() / 1000)) : { live: 0, upcoming: 0 };
+  $: scheduleCounts = overview?.bookings && overview?.series ? countScheduleStatus(overview.bookings, overview.series, Math.floor(Date.now() / 1000)) : { live: 0, upcoming: 0 };
 
   onMount(() => {
     const syncView = () => {
-      activeView = parseViewFromHash();
+      activeView = resolveActiveView(session, window.location.hash);
+    };
+    const syncRoles = () => {
+      if (session?.is_admin) {
+        loadRoles();
+        loadUsers();
+      }
     };
     window.addEventListener('hashchange', syncView);
-    return () => window.removeEventListener('hashchange', syncView);
+    window.addEventListener('roles-changed', syncRoles);
+    return () => {
+      window.removeEventListener('hashchange', syncView);
+      window.removeEventListener('roles-changed', syncRoles);
+    };
   });
 
   onMount(() => {
@@ -97,6 +138,8 @@
       session = null;
       setCsrfToken('');
       users = [];
+      roles = [];
+      overview = null;
       usersError = '';
       error = ['Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'Your session expired. Please sign in again.'];
     };
@@ -106,15 +149,37 @@
     const rejectMutation = () => {
       notice = ['Phiên hết hạn trước khi xác nhận thay đổi. Kiểm tra dữ liệu hiện tại trước khi thử lại.', 'Session expired before the change was confirmed. Check current data before trying again.'];
     };
+    let refreshingPermissions = false;
+    const handleForbidden = async () => {
+      if (!session || refreshingPermissions) return;
+      refreshingPermissions = true;
+      try {
+        const response = await fetch('/api/session', { cache: 'no-store' });
+        if (response.ok) {
+          session = await response.json();
+          setCsrfToken(session.csrf_token);
+          overview = null;
+          if (!session.is_admin) {
+            users = [];
+            roles = [];
+          }
+          notice = ['Quyền truy cập đã thay đổi. Giao diện đã được cập nhật.', 'Your permissions changed. The workspace has been updated.'];
+        }
+      } finally {
+        refreshingPermissions = false;
+      }
+    };
     document.addEventListener('session-csrf', updateCsrf);
     document.addEventListener('session-expired', expireSession);
     document.addEventListener('session-refresh-error', failRefresh);
     document.addEventListener('session-mutation-unauthorized', rejectMutation);
+    document.addEventListener('session-forbidden', handleForbidden);
     return () => {
       document.removeEventListener('session-csrf', updateCsrf);
       document.removeEventListener('session-expired', expireSession);
       document.removeEventListener('session-refresh-error', failRefresh);
       document.removeEventListener('session-mutation-unauthorized', rejectMutation);
+      document.removeEventListener('session-forbidden', handleForbidden);
     };
   });
 
@@ -229,7 +294,26 @@
     }
   }
 
+  async function loadRoles() {
+    if (!session?.is_admin) {
+      roles = [];
+      return;
+    }
+    const currentSession = session;
+    try {
+      const response = await apiFetch('/api/roles', { cache: 'no-store' });
+      if (!response.ok) return;
+      const result = await response.json();
+      if (session === currentSession) roles = result;
+    } catch {}
+  }
+
   async function loadUsers() {
+    if (!session?.is_admin) {
+      users = [];
+      usersLoading = false;
+      return;
+    }
     const currentSession = session;
     usersLoading = true;
     usersError = '';
@@ -327,6 +411,16 @@
     }
   }
 
+  async function assignUserRole(user, roleId) {
+    const nextRoleId = Number(roleId);
+    if (!nextRoleId || nextRoleId === user.role_id) return;
+    if (await updateUser(`/api/users/${encodeURIComponent(user.id)}/role`, { role_id: nextRoleId })) {
+      notice = ['Đã cập nhật vai trò tài khoản.', 'Account role updated.'];
+      await Promise.all([loadUsers(), loadRoles()]);
+      window.dispatchEvent(new Event('roles-changed'));
+    }
+  }
+
   async function disableUser(user) {
     if (!await confirmDialog.ask(t(`Vô hiệu hóa tài khoản "${user.username}"? Tài khoản này sẽ không thể đăng nhập.`, `Disable account "${user.username}"? This account will no longer be able to sign in.`))) return;
     if (await updateUser(`/api/users/${encodeURIComponent(user.id)}/disable`)) {
@@ -362,7 +456,8 @@
       if (response.ok) {
         session = await response.json();
         setCsrfToken(session.csrf_token);
-        await loadUsers();
+        if (session.is_admin) await Promise.all([loadUsers(), loadRoles()]);
+        else { users = []; roles = []; }
       }
       else if (response.status !== 401) error = ['Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.', 'Could not check your session. Please try again.'];
     } catch {
@@ -387,7 +482,8 @@
         setCsrfToken(session.csrf_token);
         password = '';
         showPassword = false;
-        await loadUsers();
+        if (session.is_admin) await Promise.all([loadUsers(), loadRoles()]);
+        else { users = []; roles = []; }
       } else if (response.status === 401) {
         error = ['Tên đăng nhập hoặc mật khẩu không đúng.', 'Invalid username or password.'];
       } else if (response.status === 429) {
@@ -428,6 +524,8 @@
         session = null;
         setCsrfToken('');
         users = [];
+        roles = [];
+        overview = null;
         usersError = '';
         notice = '';
         clearCreateUser();
@@ -524,11 +622,12 @@
     <h1 class="sr-only">{t('Lịch phòng họp', 'Meeting rooms')}</h1>
 
     <nav class="workspace-nav" aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
-      <a href="#bookings" aria-current={activeView === 'bookings' ? 'page' : undefined}><Icon name="calendar" /><span>{t('Lịch phòng', 'Bookings')}</span></a>
-      <a href="#rooms" aria-current={activeView === 'rooms' ? 'page' : undefined}><Icon name="rooms" /><span>{t('Phòng', 'Rooms')}</span></a>
-      <a href="#devices" aria-current={activeView === 'devices' ? 'page' : undefined}><Icon name="monitor" /><span>{t('Thiết bị', 'Devices')}</span></a>
-      <a href="#overview" aria-current={activeView === 'overview' ? 'page' : undefined}><Icon name="overview" /><span>{t('Tổng quan', 'Overview')}</span></a>
-      <a href="#users" aria-current={activeView === 'users' ? 'page' : undefined}><Icon name="users" /><span>{t('Tài khoản', 'Accounts')}</span></a>
+      {#if canReadBookings}<a href="#bookings" aria-current={activeView === 'bookings' ? 'page' : undefined}><Icon name="calendar" /><span>{t('Lịch phòng', 'Bookings')}</span></a>{/if}
+      {#if canReadRooms}<a href="#rooms" aria-current={activeView === 'rooms' ? 'page' : undefined}><Icon name="rooms" /><span>{t('Phòng', 'Rooms')}</span></a>{/if}
+      {#if canReadDevices}<a href="#devices" aria-current={activeView === 'devices' ? 'page' : undefined}><Icon name="monitor" /><span>{t('Thiết bị', 'Devices')}</span></a>{/if}
+      {#if hasAnyWorkspaceRead}<a href="#overview" aria-current={activeView === 'overview' ? 'page' : undefined}><Icon name="overview" /><span>{t('Tổng quan', 'Overview')}</span></a>{/if}
+      {#if session.is_admin}<a href="#users" aria-current={activeView === 'users' ? 'page' : undefined}><Icon name="users" /><span>{t('Tài khoản', 'Accounts')}</span></a>{/if}
+      {#if session.is_admin}<a href="#roles" aria-current={activeView === 'roles' ? 'page' : undefined}><Icon name="shield" /><span>{t('Vai trò', 'Roles')}</span></a>{/if}
       {#if session.is_admin}<a href="#token-lifetime" aria-current={activeView === 'token-lifetime' ? 'page' : undefined}><Icon name="clock" /><span>{t('Thời hạn token', 'Token lifetime')}</span></a>{/if}
     </nav>
 
@@ -539,7 +638,14 @@
     {/if}
 
     <div class="workspace-content">
-      {#if activeView === 'overview'}
+      {#if !activeView}
+        <div class="ui-empty">
+          <strong>{t('Tài khoản chưa được cấp quyền xem mục nào.', 'Your account does not have permission to view any sections.')}</strong>
+          <p>{t('Liên hệ quản trị viên hệ thống để được cấp vai trò phù hợp.', 'Contact a system administrator to assign an appropriate role.')}</p>
+        </div>
+      {/if}
+
+      {#if hasAnyWorkspaceRead && activeView === 'overview'}
         <section class="overview" aria-labelledby="overview-heading">
           <div class="section-head">
             <div>
@@ -573,60 +679,86 @@
 
           {#if overview && !overviewError}
             <div class="overview-grid">
-              <article class="kpi-card">
-                <div class="kpi-top">
-                  <p class="overview-label">{t('PHÒNG HOẠT ĐỘNG', 'ACTIVE ROOMS')}</p>
-                  <span class="kpi-icon" aria-hidden="true"><Icon name="rooms" /></span>
-                </div>
-                <strong>{overview.rooms.filter(room => room.active).length}</strong>
-                <p>{t('Phòng sẵn sàng quản lý', 'Rooms available to manage')}</p>
-                <a href="#rooms">{t('Quản lý phòng', 'Manage rooms')} <span aria-hidden="true">→</span></a>
-              </article>
+              {#if canReadRooms && overview.rooms}
+                <article class="kpi-card">
+                  <div class="kpi-top">
+                    <p class="overview-label">{t('PHÒNG HOẠT ĐỘNG', 'ACTIVE ROOMS')}</p>
+                    <span class="kpi-icon" aria-hidden="true"><Icon name="rooms" /></span>
+                  </div>
+                  <strong>{overview.rooms.filter(room => room.active).length}</strong>
+                  <p>{t('Phòng sẵn sàng quản lý', 'Rooms available to manage')}</p>
+                  <a href="#rooms">{t('Quản lý phòng', 'Manage rooms')} <span aria-hidden="true">→</span></a>
+                </article>
+              {/if}
 
-              <article class="kpi-card">
-                <div class="kpi-top">
-                  <p class="overview-label">{t('LỊCH SẮP TỚI', 'UPCOMING BOOKINGS')}</p>
-                  <span class="kpi-icon" aria-hidden="true"><Icon name="calendar" /></span>
-                </div>
-                <strong>{scheduleCounts.upcoming}</strong>
-                <p>
-                  {#if scheduleCounts.live > 0}
-                    {scheduleCounts.live} {t('đang diễn ra', 'happening now')} · {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
-                  {:else}
-                    {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
-                  {/if}
-                </p>
-                <a href="#bookings">{t('Xem lịch phòng', 'View bookings')} <span aria-hidden="true">→</span></a>
-              </article>
+              {#if canReadBookings && overview.bookings && overview.series}
+                <article class="kpi-card">
+                  <div class="kpi-top">
+                    <p class="overview-label">{t('LỊCH SẮP TỚI', 'UPCOMING BOOKINGS')}</p>
+                    <span class="kpi-icon" aria-hidden="true"><Icon name="calendar" /></span>
+                  </div>
+                  <strong>{scheduleCounts.upcoming}</strong>
+                  <p>
+                    {#if scheduleCounts.live > 0}
+                      {scheduleCounts.live} {t('đang diễn ra', 'happening now')} · {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
+                    {:else}
+                      {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
+                    {/if}
+                  </p>
+                  <a href="#bookings">{t('Xem lịch phòng', 'View bookings')} <span aria-hidden="true">→</span></a>
+                </article>
+              {/if}
 
-              <article class="kpi-card">
-                <div class="kpi-top">
-                  <p class="overview-label">{t('THIẾT BỊ HOẠT ĐỘNG', 'ACTIVE DEVICES')}</p>
-                  <span class="kpi-icon" aria-hidden="true"><Icon name="monitor" /></span>
-                </div>
-                <strong>{overview.devices.filter(device => !device.revoked).length}</strong>
-                <p>{t('Thiết bị chưa bị thu hồi', 'Devices not revoked')}</p>
-                <a href="#devices">{t('Quản lý thiết bị', 'Manage devices')} <span aria-hidden="true">→</span></a>
-              </article>
+              {#if canReadDevices && overview.devices}
+                <article class="kpi-card">
+                  <div class="kpi-top">
+                    <p class="overview-label">{t('THIẾT BỊ HOẠT ĐỘNG', 'ACTIVE DEVICES')}</p>
+                    <span class="kpi-icon" aria-hidden="true"><Icon name="monitor" /></span>
+                  </div>
+                  <strong>{overview.devices.filter(device => !device.revoked).length}</strong>
+                  <p>{t('Thiết bị chưa bị thu hồi', 'Devices not revoked')}</p>
+                  <a href="#devices">{t('Quản lý thiết bị', 'Manage devices')} <span aria-hidden="true">→</span></a>
+                </article>
+              {/if}
             </div>
 
-            <div class="overview-next">
-              <div>
-                <h3>{t('Bắt đầu từ đâu?', 'Where to start?')}</h3>
-                <p>{overview.rooms.some(room => room.active) ? t('Tạo lịch cho phòng hoặc thiết lập màn hình hiển thị.', 'Create a booking or set up a room display.') : t('Tạo phòng đầu tiên, sau đó thêm lịch và thiết bị hiển thị.', 'Create your first room, then add bookings and displays.')}</p>
+            {#if canManageBookings || canManageRooms}
+              {@const hasActiveRooms = overview.rooms ? overview.rooms.some(room => room.active) : true}
+              <div class="overview-next">
+                <div>
+                  <h3>{t('Bắt đầu từ đâu?', 'Where to start?')}</h3>
+                  <p>{hasActiveRooms ? t('Tạo lịch cho phòng hoặc thiết lập màn hình hiển thị.', 'Create a booking or set up a room display.') : t('Tạo phòng đầu tiên, sau đó thêm lịch và thiết bị hiển thị.', 'Create your first room, then add bookings and displays.')}</p>
+                </div>
+                {#if canManageBookings && hasActiveRooms}
+                  <a class="overview-action" href="#bookings/new">
+                    <span>{t('Tạo lịch', 'Create booking')}</span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                {:else if canManageRooms}
+                  <a class="overview-action" href="#rooms">
+                    <span>{t('Tạo phòng', 'Create room')}</span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                {/if}
               </div>
-              <a class="overview-action" href={overview.rooms.some(room => room.active) ? '#bookings/new' : '#rooms'}>
-                <span>{overview.rooms.some(room => room.active) ? t('Tạo lịch', 'Create booking') : t('Tạo phòng', 'Create room')}</span>
-                <span aria-hidden="true">→</span>
-              </a>
-            </div>
+            {/if}
           {/if}
         </section>
       {/if}
 
-      <div class="view" hidden={activeView !== 'rooms'}><Rooms csrf={session.csrf_token} language={session.language} /></div>
-      <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} defaultOrganizer={session.username} /></div>
-      <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} /></div>
+      {#if canReadRooms}
+        <div class="view" hidden={activeView !== 'rooms'}><Rooms csrf={session.csrf_token} language={session.language} canManage={canManageRooms} /></div>
+      {/if}
+      {#if canReadBookings}
+        <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} defaultOrganizer={session.username} canReadRooms={canReadRooms} canManage={canManageBookings} canReadAlerts={canReadAlerts} canAckAlerts={canAckAlerts} /></div>
+      {/if}
+      {#if canReadDevices}
+        <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} canReadRooms={canReadRooms} canManageDevices={canManageDevices} canManageDisplays={canManageDisplays} /></div>
+      {/if}
+
+      {#if session.is_admin && activeView === 'roles'}
+        <Roles csrf={session.csrf_token} language={session.language} />
+      {/if}
 
       {#if session.is_admin && activeView === 'token-lifetime'}
         <section class="token-lifetime" aria-labelledby="token-lifetime-heading">
@@ -680,6 +812,7 @@
         </Modal>
       {/if}
 
+      {#if session.is_admin}
       <section hidden={activeView !== 'users'} aria-labelledby="users-heading">
         <div class="section-head">
           <div>
@@ -688,7 +821,7 @@
             <p>{t('Quản lý quyền truy cập và mật khẩu đăng nhập.', 'Manage access and login passwords.')}</p>
           </div>
           <div class="section-actions">
-            {#if session.is_admin}<button class="secondary" type="button" disabled={busy} onclick={openLDAPModal}>{t('Cấu hình LDAP', 'LDAP settings')}</button>{/if}
+            <button class="secondary" type="button" disabled={busy} onclick={openLDAPModal}>{t('Cấu hình LDAP', 'LDAP settings')}</button>
             <button type="button" disabled={busy} onclick={openCreateUser}>
               <Icon name="plus" />
               <span>{t('Tạo tài khoản', 'Create account')}</span>
@@ -722,12 +855,32 @@
                         {#if user.username === session.username}
                           <span class="ui-pill ui-pill--neutral">{t('Bạn', 'You')}</span>
                         {/if}
+                        {#if user.is_admin}
+                          <span class="ui-pill ui-pill--accent">{t('Quản trị hệ thống', 'System admin')}</span>
+                        {:else}
+                          <span class="ui-pill ui-pill--neutral">{user.role_name || 'Viewer'}</span>
+                        {/if}
                       </div>
                       <span class={user.active ? 'ui-pill ui-pill--success' : 'ui-pill ui-pill--neutral'}>
                         {user.active ? t('Đang hoạt động', 'Active') : t('Đã vô hiệu hóa', 'Disabled')}
                       </span>
                     </div>
                   </div>
+                  {#if !user.is_admin && roles.length > 0}
+                    <label class="user-role-control">
+                      <span>{t('Vai trò', 'Role')}</span>
+                      <select
+                        aria-label={`${t('Vai trò cho', 'Role for')} ${user.username}`}
+                        value={user.role_id}
+                        disabled={busy}
+                        onchange={(e) => assignUserRole(user, e.currentTarget.value)}
+                      >
+                        {#each roles as role (role.id)}
+                          <option value={role.id}>{role.name}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/if}
                   {#if user.ldap}
                     <span class="ui-pill ui-pill--neutral">LDAP</span>
                     <button class="secondary" type="button" disabled={busy} onclick={() => toggleLDAPAdmin(user)}>{user.is_admin ? t('Thu hồi quyền quản trị', 'Revoke admin') : t('Cấp quyền quản trị', 'Grant admin')}</button>
@@ -792,6 +945,7 @@
           </form>
         </Modal>
       </section>
+      {/if}
     </div>
   </main>
 {/if}
@@ -1123,6 +1277,25 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+  }
+
+  .user-role-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
+  }
+
+  .user-role-control select {
+    min-height: 2.35rem;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    font: inherit;
   }
 
   @media (max-width: 900px) {

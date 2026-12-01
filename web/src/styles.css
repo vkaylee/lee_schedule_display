@@ -337,7 +337,7 @@ button, a, select, input, textarea {
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--bg-surface);
   color: var(--ink-primary);
   font: inherit;
   margin-bottom: 0.45rem;
@@ -723,7 +723,7 @@ button, a, select, input, textarea {
   padding: 0.55rem 0.75rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--bg-surface);
   color: var(--ink-primary);
   font: inherit;
   transition: border-color var(--duration-fast) var(--ease-out);
@@ -772,7 +772,7 @@ button, a, select, input, textarea {
 }
 
 .workspace-content button.secondary {
-  background: #ffffff;
+  background: var(--bg-surface);
   color: var(--accent);
   border-color: var(--border-strong);
 }
@@ -783,7 +783,7 @@ button, a, select, input, textarea {
 }
 
 .workspace-content button.danger {
-  background: #ffffff;
+  background: var(--bg-surface);
   color: var(--danger);
   border-color: var(--danger-border);
 }

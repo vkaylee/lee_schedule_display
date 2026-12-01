@@ -1735,10 +1735,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .conflict-review:focus {
-    outline: none;
-  }
-
   .conflict-toolbar {
     display: flex;
     flex-wrap: wrap;

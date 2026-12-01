@@ -1,7 +1,7 @@
 <script>
   import { apiFetch } from './api.js';
   import { coalescedReload } from './reload.js';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -21,10 +21,18 @@
   } from './bookings-view.js';
   import { translate } from './i18n.js';
 
-  let { csrf, language = 'vi', defaultOrganizer = '' } = $props();
+  let {
+    csrf,
+    language = 'vi',
+    defaultOrganizer = '',
+    canReadRooms = false,
+    canManage = false,
+    canReadAlerts = false,
+    canAckAlerts = false,
+  } = $props();
   const t = (vi, en) => translate(vi, en, language);
 
-  let rooms = $state([]), bookings = $state([]), series = $state([]), loading = $state(true), error = $state(''), notice = $state(''), busy = $state(false), zone = $state('');
+  let rooms = $state([]), bookings = $state([]), series = $state([]), loading = $state(true), loadFailed = $state(false), error = $state(''), notice = $state(''), busy = $state(false), zone = $state('');
   let composerState = $state(null);
   let composerSeq = 0;
   let alerts = $state([]), scanStatus = $state(null);
@@ -33,6 +41,9 @@
 
   let activeTab = $state('schedule');
   let scheduleMode = $state('timeline');
+  $effect(() => {
+    if (!canReadRooms && scheduleMode === 'timeline') scheduleMode = 'list';
+  });
   let selectedDate = $state('');
   let showScanDetails = $state(false);
   let timeScope = $state('current');
@@ -77,20 +88,42 @@
 
   const load = coalescedReload(async () => {
     try {
-      const [r, b, z, s, a, status] = await Promise.all([apiFetch('/api/rooms'), apiFetch('/api/bookings'), apiFetch('/api/timezone'), seriesEnabled ? apiFetch('/api/series') : Promise.resolve(null), apiFetch('/api/alerts'), apiFetch('/api/alerts/status')]);
-      if (!r.ok || !b.ok || !z.ok || !a.ok || !status.ok || (s && !s.ok)) throw new Error();
-      rooms = await r.json(); bookings = await b.json(); zone = (await z.json()).timezone; series = s ? await s.json() : []; alerts = await a.json(); scanStatus = await status.json();
+      const [r, b, z, s, a, status] = await Promise.all([
+        canReadRooms ? apiFetch('/api/rooms', { cache: 'no-store' }) : Promise.resolve(null),
+        apiFetch('/api/bookings', { cache: 'no-store' }),
+        apiFetch('/api/timezone', { cache: 'no-store' }),
+        seriesEnabled ? apiFetch('/api/series', { cache: 'no-store' }) : Promise.resolve(null),
+        canReadAlerts ? apiFetch('/api/alerts', { cache: 'no-store' }) : Promise.resolve(null),
+        canReadAlerts ? apiFetch('/api/alerts/status', { cache: 'no-store' }) : Promise.resolve(null),
+      ]);
+      if (b.status === 403 || (s && s.status === 403)) {
+        rooms = []; bookings = []; series = []; alerts = []; scanStatus = null; composerState = null;
+        loadFailed = true;
+        error = ['Bạn không có quyền xem lịch phòng.', 'You do not have permission to view bookings.'];
+        return;
+      }
+      if ((r && !r.ok) || !b.ok || !z.ok || (a && !a.ok) || (status && !status.ok) || (s && !s.ok)) throw new Error();
+      rooms = r ? await r.json() : [];
+      bookings = await b.json();
+      zone = (await z.json()).timezone;
+      series = s ? await s.json() : [];
+      alerts = a ? await a.json() : [];
+      scanStatus = status ? await status.json() : null;
+      loadFailed = false;
+      error = '';
       nowSec = Math.floor(Date.now() / 1000);
-    } catch { scanStatus = null; error = ['Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.']; }
+    } catch { loadFailed = true; scanStatus = null; error = ['Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.']; }
     finally { loading = false; }
   });
   async function acknowledge(a) {
+    if (!canAckAlerts) return;
     busy = true;
     try { const response = await apiFetch(`/api/alerts/${a.id}/acknowledge`, {method:'POST',headers:{'X-CSRF-Token':csrf}}); if (!response.ok) throw new Error(); await load(); }
     catch { error = ['Không thể xác nhận cảnh báo.', 'Could not acknowledge alert.']; }
     finally { busy = false; }
   }
   function openCreateBooking(updateHash = true, prefill = null) {
+    if (!canManage) return;
     notice = '';
     error = '';
     composerState = { key: ++composerSeq, kind: 'create', ...(prefill ? { prefill } : {}) };
@@ -99,6 +132,7 @@
     }
   }
   function openQuickCreate(roomId, quickRange) {
+    if (!canManage) return;
     if (!quickRange) {
       openCreateBooking(true, { roomId: String(roomId) });
       return;
@@ -112,6 +146,7 @@
     });
   }
   function openSlotBooking(roomId, slot) {
+    if (!canManage) return;
     openCreateBooking(true, {
       roomId: String(roomId),
       startDate: slot.startDate,
@@ -121,6 +156,7 @@
     });
   }
   function openTimelineItem(entry) {
+    if (!canManage) return;
     if (entry.item.kind === 'single') {
       edit(entry.item.booking);
     } else {
@@ -142,6 +178,7 @@
     notice = savedNotice;
   }
   function edit(b) {
+    if (!canManage) return;
     notice = '';
     error = '';
     composerState = { key: ++composerSeq, kind: 'booking', booking: b };
@@ -150,6 +187,7 @@
     }
   }
   function editSeries(s, scope, occurrence = null) {
+    if (!canManage) return;
     notice = '';
     error = '';
     composerState = { key: ++composerSeq, kind: 'series', series: s, scope, occurrence };
@@ -254,9 +292,12 @@
     activeTab = tab;
     if (tab !== 'series') focusedSeriesId = null;
   }
-  function openSeriesForItem(seriesId) {
+  async function openSeriesForItem(seriesId) {
     activeTab = 'series';
     focusedSeriesId = seriesId;
+    await tick();
+    const target = document.getElementById(`series-card-${seriesId}`) || tabButtons.series;
+    target?.focus();
   }
   function onTabKeydown(event) {
     const order = ['schedule', 'series'];
@@ -278,9 +319,13 @@
   function syncFromHash() {
     const h = window.location.hash;
     if (h === '#bookings/new') {
-      if (composerState?.kind !== 'create') openCreateBooking(false);
+      if (!canManage) {
+        window.location.replace('#bookings');
+      } else if (composerState?.kind !== 'create') {
+        openCreateBooking(false);
+      }
     } else if (h === '#bookings/edit') {
-      if (!composerState) window.location.replace('#bookings');
+      if (!composerState || !canManage) window.location.replace('#bookings');
     } else if (composerState) {
       composerState = null;
     }
@@ -328,7 +373,7 @@
         <Icon name="clock" />
         <span>{zone || t('đang tải', 'loading')}</span>
       </span>
-      {#if seriesEnabled && !healthNeedsAttention && scanStatus}
+      {#if seriesEnabled && canReadAlerts && !healthNeedsAttention && scanStatus}
         <button
           type="button"
           class="scan-pill-btn"
@@ -342,10 +387,12 @@
           {/if}
         </button>
       {/if}
-      <button type="button" disabled={busy} onclick={() => openCreateBooking(true)}>
-        <Icon name="plus" />
-        <span>{t('Tạo lịch', 'Create booking')}</span>
-      </button>
+      {#if canManage}
+        <button type="button" disabled={busy} onclick={() => openCreateBooking(true)}>
+          <Icon name="plus" />
+          <span>{t('Tạo lịch', 'Create booking')}</span>
+        </button>
+      {/if}
     </div>
   </div>
 
@@ -382,26 +429,28 @@
                 </div>
               </div>
             </div>
-            <div class="card-actions">
-              {#if targetA}
-                <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
-                <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
-              {/if}
-              {#if targetB}
-                <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
-                <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
-              {/if}
-              {#if !a.acknowledged}
-                <button class="secondary" type="button" disabled={busy} onclick={() => acknowledge(a)}>{t('Xác nhận', 'Acknowledge')}</button>
-              {/if}
-            </div>
+            {#if canManage || (!a.acknowledged && canAckAlerts)}
+              <div class="card-actions">
+                {#if canManage && targetA}
+                  <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
+                  <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
+                {/if}
+                {#if canManage && targetB}
+                  <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
+                  <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
+                {/if}
+                {#if !a.acknowledged && canAckAlerts}
+                  <button class="secondary" type="button" disabled={busy} onclick={() => acknowledge(a)}>{t('Xác nhận', 'Acknowledge')}</button>
+                {/if}
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
     {/if}
   {/snippet}
 
-  {#if seriesEnabled}
+  {#if seriesEnabled && canReadAlerts}
     {#if healthNeedsAttention}
       <div class="health-panel is-alert">
         <div class="health-header">
@@ -516,19 +565,21 @@
               {/if}
             </div>
 
-            <button
-              type="button"
-              class={avail.status === 'free' ? 'room-quick-btn' : 'secondary room-quick-btn'}
-              disabled={busy}
-              aria-label={`${avail.status === 'free' ? t('Đặt ngay', 'Book now') : t('Đặt tiếp', 'Book next')} ${avail.room.name}${avail.quickRange ? ` ${avail.quickRange.startTime}–${avail.quickRange.endTime}` : ''}`}
-              onclick={() => openQuickCreate(avail.room.id, avail.quickRange)}
-            >
-              <Icon name="plus" />
-              <span>{avail.status === 'free' ? t('Đặt ngay', 'Book now') : t('Đặt tiếp', 'Book next')}</span>
-              {#if avail.quickRange}
-                <span class="mono">{avail.quickRange.startTime}–{avail.quickRange.endTime}</span>
-              {/if}
-            </button>
+            {#if canManage}
+              <button
+                type="button"
+                class={avail.status === 'free' ? 'room-quick-btn' : 'secondary room-quick-btn'}
+                disabled={busy}
+                aria-label={`${avail.status === 'free' ? t('Đặt ngay', 'Book now') : t('Đặt tiếp', 'Book next')} ${avail.room.name}${avail.quickRange ? ` ${avail.quickRange.startTime}–${avail.quickRange.endTime}` : ''}`}
+                onclick={() => openQuickCreate(avail.room.id, avail.quickRange)}
+              >
+                <Icon name="plus" />
+                <span>{avail.status === 'free' ? t('Đặt ngay', 'Book now') : t('Đặt tiếp', 'Book next')}</span>
+                {#if avail.quickRange}
+                  <span class="mono">{avail.quickRange.startTime}–{avail.quickRange.endTime}</span>
+                {/if}
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -565,7 +616,7 @@
               <span>{t('Đang diễn ra', 'Happening now')}</span>
             </span>
           {/if}
-          <span class="room-badge">{roomNamesById.get(item.room_id) ?? t('Phòng không tồn tại', 'Room not found')}</span>
+          <span class="room-badge">{roomNamesById.get(item.room_id) ?? `${t('Phòng', 'Room')} #${item.room_id}`}</span>
           {#if item.kind === 'occurrence'}
             <button type="button" class="series-tag-btn" onclick={() => openSeriesForItem(item.seriesId)} title={t('Mở trong tab Chuỗi lịch', 'Open in Recurring series tab')}>
               <Icon name="refresh" />
@@ -606,7 +657,7 @@
         </div>
       </div>
 
-      {#if !item.canceled && !item.skipped}
+      {#if canManage && !item.canceled && !item.skipped}
         <div class="card-actions">
           {#if item.kind === 'single'}
             <button class="secondary" type="button" disabled={busy} aria-label={`${t('Sửa lịch', 'Edit booking')} ${item.title}`} onclick={() => edit(item.booking)}>{t('Sửa', 'Edit')}</button>
@@ -668,15 +719,17 @@
       <div class="schedule-toolbar">
         <div class="toolbar-left">
           <div class="scope-pills" role="group" aria-label={t('Kiểu hiển thị', 'Display mode')}>
-            <button
-              type="button"
-              class="scope-pill"
-              class:is-active={scheduleMode === 'timeline'}
-              aria-pressed={scheduleMode === 'timeline'}
-              onclick={() => scheduleMode = 'timeline'}
-            >
-              <span>{t('Timeline', 'Timeline')}</span>
-            </button>
+            {#if canReadRooms}
+              <button
+                type="button"
+                class="scope-pill"
+                class:is-active={scheduleMode === 'timeline'}
+                aria-pressed={scheduleMode === 'timeline'}
+                onclick={() => scheduleMode = 'timeline'}
+              >
+                <span>{t('Timeline', 'Timeline')}</span>
+              </button>
+            {/if}
             <button
               type="button"
               class="scope-pill"
@@ -772,13 +825,22 @@
           <span>{t('Đang tải lịch phòng…', 'Loading bookings…')}</span>
         </p>
       {:else if scheduleMode === 'timeline'}
-        {#if timeline.rows.length === 0}
+        {#if loadFailed && timeline.rows.length === 0}
+          <div class="ui-empty">
+            <strong>{t('Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.')}</strong>
+            <div class="empty-actions">
+              <button type="button" class="secondary" onclick={load}>{t('Thử lại', 'Retry')}</button>
+            </div>
+          </div>
+        {:else if timeline.rows.length === 0}
           <div class="ui-empty">
             <strong>{t('Chưa có phòng nào đang hoạt động.', 'No active rooms yet.')}</strong>
-            <p><a href="#rooms">{t('Quản lý phòng', 'Manage rooms')}</a></p>
+            {#if canReadRooms}<p><a href="#rooms">{t('Quản lý phòng', 'Manage rooms')}</a></p>{/if}
           </div>
         {:else}
-          <p class="tl-hint">{t('Bấm vào ô trống để đặt nhanh · Bấm vào lịch để xem hoặc sửa', 'Click an open slot to book · Click a booking to view or edit')}</p>
+          {#if canManage}
+            <p class="tl-hint">{t('Bấm vào ô trống để đặt nhanh · Bấm vào lịch để xem hoặc sửa', 'Click an open slot to book · Click a booking to view or edit')}</p>
+          {/if}
           <div class="tl-scroll" role="region" aria-label={t('Lịch theo phòng và giờ', 'Room and hour schedule')}>
             <div class="tl-grid" style={`--tl-hours: ${timeline.hours.length}`}>
               <div class="tl-header">
@@ -807,10 +869,10 @@
                             type="button"
                             class="tl-slot-btn"
                             class:is-hour-start={idx % 2 === 0}
-                            disabled={busy || !row.room.active}
+                            disabled={busy || !canManage || !row.room.active}
                             aria-label={`${t('Đặt phòng', 'Book room')} ${row.room.name}: ${slot.startTime}–${slot.endTime} (${effectiveDate})`}
                             title={`${row.room.name} · ${slot.startTime}–${slot.endTime}`}
-                            onclick={() => openSlotBooking(row.room.id, slot)}
+                            onclick={() => canManage && openSlotBooking(row.room.id, slot)}
                           ></button>
                         {/each}
                       </div>
@@ -862,7 +924,14 @@
           </div>
         {/if}
       {:else if timeScope === 'current'}
-        {#if liveBlockItems.length === 0 && partitioned.upcoming.length === 0}
+        {#if loadFailed && allScheduleItems.length === 0}
+          <div class="ui-empty">
+            <strong>{t('Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.')}</strong>
+            <div class="empty-actions">
+              <button type="button" class="secondary" onclick={load}>{t('Thử lại', 'Retry')}</button>
+            </div>
+          </div>
+        {:else if liveBlockItems.length === 0 && partitioned.upcoming.length === 0}
           <div class="ui-empty">
             {#if hasFilters}
               <strong>{t('Không có lịch phù hợp.', 'No matching bookings.')}</strong>
@@ -872,7 +941,7 @@
               </div>
             {:else if allScheduleItems.length === 0}
               <strong>{t('Chưa có lịch.', 'No bookings yet.')}</strong>
-              <p>{t('Bấm "Tạo lịch" để tạo cuộc họp mới.', 'Click "Create booking" to add a new meeting.')}</p>
+              {#if canManage}<p>{t('Bấm "Tạo lịch" để tạo cuộc họp mới.', 'Click "Create booking" to add a new meeting.')}</p>{/if}
             {:else}
               <strong>{t('Hiện không có lịch nào đang diễn ra hoặc sắp tới.', 'No live or upcoming bookings right now.')}</strong>
               <p>{t('Bạn có thể xem lại các cuộc họp cũ ở mục "Đã trôi qua" hoặc tạo lịch mới.', 'Check "Past" for previous meetings or create a new booking.')}</p>
@@ -1010,16 +1079,25 @@
             <span class="ui-spinner" aria-hidden="true"></span>
             <span>{t('Đang tải chuỗi lịch…', 'Loading series…')}</span>
           </p>
+        {:else if loadFailed && sortedSeries.length === 0}
+          <div class="ui-empty">
+            <strong>{t('Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.')}</strong>
+            <div class="empty-actions">
+              <button type="button" class="secondary" onclick={load}>{t('Thử lại', 'Retry')}</button>
+            </div>
+          </div>
         {:else if sortedSeries.length === 0}
           <div class="ui-empty">
             <strong>{t('Chưa có chuỗi lịch lặp nào.', 'No recurring series yet.')}</strong>
-            <p>{t('Bấm "Tạo lịch" và bật tùy chọn lặp lại để thiết lập lịch họp định kỳ.', 'Click "Create booking" and choose a repeat pattern to set up a recurring meeting.')}</p>
+            {#if canManage}<p>{t('Bấm "Tạo lịch" và bật tùy chọn lặp lại để thiết lập lịch họp định kỳ.', 'Click "Create booking" and choose a repeat pattern to set up a recurring meeting.')}</p>{/if}
           </div>
         {:else}
           <ul class="ui-card-list">
             {#each sortedSeries as s (s.id)}
               {@const nextOcc = nextSeriesOccurrence(s, nowSec)}
               <li
+                id={`series-card-${s.id}`}
+                tabindex="-1"
                 class="ui-card"
                 class:is-canceled={s.canceled}
                 class:is-editing={(composerState?.kind === 'series' && composerState.series?.id === s.id) || focusedSeriesId === s.id}
@@ -1042,7 +1120,7 @@
                       {/if}
                     </p>
                   </div>
-                  {#if !s.canceled}
+                  {#if canManage && !s.canceled}
                     <div class="card-actions">
                       <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(s, 'all')}>{t('Sửa chuỗi', 'Edit series')}</button>
                       <button class="danger" type="button" disabled={busy} onclick={() => cancelSeries(s, 'all')}>{t('Hủy chuỗi', 'Cancel series')}</button>
@@ -1102,7 +1180,7 @@
                             {/if}
                           </div>
                         </div>
-                        {#if !s.canceled && !occurrence.canceled}
+                        {#if canManage && !s.canceled && !occurrence.canceled}
                           <div class="card-actions">
                             <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(s, occurrence)}>{t('Sửa buổi', 'Edit occurrence')}</button>
                             <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(s, occurrence)}>{t('Hủy buổi', 'Cancel occurrence')}</button>
@@ -1122,17 +1200,19 @@
     {/if}
   </div>
 
-  <BookingComposer
-    open={Boolean(composerState)}
-    {rooms}
-    {zone}
-    {csrf}
-    {language}
-    {defaultOrganizer}
-    request={composerState}
-    onClose={() => closeComposer(true)}
-    onSaved={handleComposerSaved}
-  />
+  {#if canManage}
+    <BookingComposer
+      open={Boolean(composerState)}
+      {rooms}
+      {zone}
+      {csrf}
+      {language}
+      {defaultOrganizer}
+      request={composerState}
+      onClose={() => closeComposer(true)}
+      onSaved={handleComposerSaved}
+    />
+  {/if}
 </section>
 
 <ConfirmDialog bind:this={confirmDialog} {language} />

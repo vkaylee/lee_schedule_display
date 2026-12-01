@@ -5,13 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"crypto/x509"
 	"crypto/tls"
-	"net"
-	"github.com/go-ldap/ldap/v3"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/go-ldap/ldap/v3"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,32 +42,59 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Ha
 	})
 	mux.HandleFunc("POST /api/admin/ldap/test", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
-		if !ok { return }
+		if !ok {
+			return
+		}
 		var admin bool
 		if subtle.ConstantTimeCompare([]byte(csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 || db.QueryRow("SELECT users.is_admin AND users.ldap_subject='' FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires>? AND users.active=1", tokenHash(token), time.Now().Unix()).Scan(&admin) != nil || !admin {
-			http.Error(w, "forbidden", http.StatusForbidden); return
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
 		}
-		var input struct { URL string `json:"url"`; BindDN string `json:"bind_dn"`; BindPassword string `json:"bind_password"`; BaseDN string `json:"base_dn"` }
-		if !decodeStrictJSON(w, r, 8192, &input) { http.Error(w, "invalid request", http.StatusBadRequest); return }
+		var input struct {
+			URL          string `json:"url"`
+			BindDN       string `json:"bind_dn"`
+			BindPassword string `json:"bind_password"`
+			BaseDN       string `json:"base_dn"`
+		}
+		if !decodeStrictJSON(w, r, 8192, &input) {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
 		current := currentLDAPSettings()
-		if input.BindPassword == "" && input.URL == current.url && input.BindDN == current.bindDN { input.BindPassword = current.bindPassword }
+		if input.BindPassword == "" && input.URL == current.url && input.BindDN == current.bindDN {
+			input.BindPassword = current.bindPassword
+		}
 		settings, err := validateLDAPSettings(input.URL, input.BindDN, input.BindPassword, input.BaseDN)
-		if err != nil || settings.url == "" { http.Error(w, "invalid_settings", http.StatusBadRequest); return }
-		conn, err := ldap.DialURL(settings.url, ldap.DialWithTLSConfig(settings.tlsConfig), ldap.DialWithDialer(&net.Dialer{Timeout: 5*time.Second}))
+		if err != nil || settings.url == "" {
+			http.Error(w, "invalid_settings", http.StatusBadRequest)
+			return
+		}
+		conn, err := ldap.DialURL(settings.url, ldap.DialWithTLSConfig(settings.tlsConfig), ldap.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}))
 		if err != nil {
 			code := "connection_failed"
 			var dns *net.DNSError
 			var cert x509.UnknownAuthorityError
 			var hostname x509.HostnameError
 			var record tls.RecordHeaderError
-			if errors.As(err, &dns) { code = "dns_failed" } else if errors.As(err, &cert) || errors.As(err, &hostname) || errors.As(err, &record) { code = "tls_failed" }
-			http.Error(w, code, http.StatusBadGateway); return
+			if errors.As(err, &dns) {
+				code = "dns_failed"
+			} else if errors.As(err, &cert) || errors.As(err, &hostname) || errors.As(err, &record) {
+				code = "tls_failed"
+			}
+			http.Error(w, code, http.StatusBadGateway)
+			return
 		}
 		defer conn.Close()
-		conn.SetTimeout(5*time.Second)
-		if err := conn.Bind(settings.bindDN, settings.bindPassword); err != nil { http.Error(w, "bind_failed", http.StatusBadGateway); return }
+		conn.SetTimeout(5 * time.Second)
+		if err := conn.Bind(settings.bindDN, settings.bindPassword); err != nil {
+			http.Error(w, "bind_failed", http.StatusBadGateway)
+			return
+		}
 		_, err = conn.Search(ldap.NewSearchRequest(settings.baseDN, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=*)", []string{"1.1"}, nil))
-		if err != nil { http.Error(w, "search_failed", http.StatusBadGateway); return }
+		if err != nil {
+			http.Error(w, "search_failed", http.StatusBadGateway)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("PUT /api/admin/ldap", post(func(w http.ResponseWriter, r *http.Request) {
@@ -82,30 +109,47 @@ func registerLDAPAdminHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Ha
 		ldapWriteMu.Lock()
 		defer ldapWriteMu.Unlock()
 		var input struct {
-			URL string `json:"url"`
-			BindDN string `json:"bind_dn"`
+			URL          string `json:"url"`
+			BindDN       string `json:"bind_dn"`
 			BindPassword string `json:"bind_password"`
-			BaseDN string `json:"base_dn"`
+			BaseDN       string `json:"base_dn"`
 		}
 		if !decodeStrictJSON(w, r, 8192, &input) {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
 		current := currentLDAPSettings()
-		if input.BindPassword == "" { input.BindPassword = current.bindPassword }
+		if input.BindPassword == "" {
+			input.BindPassword = current.bindPassword
+		}
 		settings, err := validateLDAPSettings(input.URL, input.BindDN, input.BindPassword, input.BaseDN)
 		if err != nil {
 			http.Error(w, "invalid LDAP settings", http.StatusBadRequest)
 			return
 		}
 		tx, err := db.Begin()
-		if err != nil { http.Error(w, "internal error", 500); return }
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
 		defer tx.Rollback()
-		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil { http.Error(w, "internal error", 500); return }
+		if _, err = tx.Exec("UPDATE users SET active=active WHERE 0"); err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
 		var admin bool
-		if err = tx.QueryRow("SELECT users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&admin); err != nil || !admin { http.Error(w, "forbidden", 403); return }
-		if _, err = tx.Exec("INSERT INTO ldap_config(id,url,bind_dn,bind_password,base_dn) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,bind_dn=excluded.bind_dn,bind_password=excluded.bind_password,base_dn=excluded.base_dn", settings.url, settings.bindDN, settings.bindPassword, settings.baseDN); err != nil { http.Error(w, "internal error", 500); return }
-		if err = tx.Commit(); err != nil { http.Error(w, "internal error", 500); return }
+		if err = tx.QueryRow("SELECT users.is_admin FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.csrf=? AND sessions.expires>? AND users.active=1", tokenHash(token), csrf, time.Now().Unix()).Scan(&admin); err != nil || !admin {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		if _, err = tx.Exec("INSERT INTO ldap_config(id,url,bind_dn,bind_password,base_dn) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,bind_dn=excluded.bind_dn,bind_password=excluded.bind_password,base_dn=excluded.base_dn", settings.url, settings.bindDN, settings.bindPassword, settings.baseDN); err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
 		setLDAPSettings(settings)
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -117,7 +161,7 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 		if _, _, _, ok := session(w, r); !ok {
 			return
 		}
-		rows, err := db.Query("SELECT id, username, active, ldap_subject <> '', is_admin FROM users ORDER BY id")
+		rows, err := db.Query("SELECT u.id, u.username, u.active, u.ldap_subject <> '', u.is_admin, COALESCE(r.id, 1), COALESCE(r.name, 'Viewer') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id ORDER BY u.id")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
@@ -129,6 +173,8 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 			Active   bool   `json:"active"`
 			LDAP     bool   `json:"ldap"`
 			Admin    bool   `json:"is_admin"`
+			RoleID   int64  `json:"role_id"`
+			RoleName string `json:"role_name"`
 		}, 0)
 		for rows.Next() {
 			var user struct {
@@ -137,8 +183,10 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 				Active   bool   `json:"active"`
 				LDAP     bool   `json:"ldap"`
 				Admin    bool   `json:"is_admin"`
+				RoleID   int64  `json:"role_id"`
+				RoleName string `json:"role_name"`
 			}
-			if err := rows.Scan(&user.ID, &user.Username, &user.Active, &user.LDAP, &user.Admin); err != nil {
+			if err := rows.Scan(&user.ID, &user.Username, &user.Active, &user.LDAP, &user.Admin, &user.RoleID, &user.RoleName); err != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}

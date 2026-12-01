@@ -11,7 +11,7 @@
   {#if hasPart('eyebrow')}
     <span class="widget-eyebrow">{t('ĐƠN VỊ', 'ORGANIZATION')}</span>
   {/if}
-  <strong class="branding-name">{config.organization || 'Schedule Display'}</strong>
+  <strong class="branding-name" title={config.organization || 'Schedule Display'}>{config.organization || 'Schedule Display'}</strong>
 </div>
 {#if hasPart('logo')}
   {#if config.logo}

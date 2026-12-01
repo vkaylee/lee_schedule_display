@@ -121,6 +121,13 @@ export async function apiFetch(input, init = {}) {
   if (csrfToken && headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', csrfToken);
   const request = () => fetch(input, { ...init, headers });
   const response = await request();
+  if (response.status === 403 && csrfToken && typeof document !== 'undefined') {
+    const target = String(input);
+    if (!target.includes('/api/session') && !target.includes('/api/login')) {
+      document.dispatchEvent(new CustomEvent('session-forbidden', { detail: target }));
+    }
+    return response;
+  }
   if (response.status !== 401 || String(input).includes('/api/session/refresh')) return response;
   const hadSession = Boolean(csrfToken);
   try {

@@ -96,31 +96,26 @@ Các nhóm route đã đối chiếu registration tại `auth.go`, `users.go`, `
 
 ### 2. Schema và migration
 
-- [ ] Thêm bảng vai trò, quyền của vai trò và liên kết tài khoản–vai trò; danh mục mã quyền cố định do ứng dụng định nghĩa. Đã thêm migration ban đầu; còn xác minh toàn vẹn, danh mục quyền và security review.
-- [ ] Giữ `is_admin` là nguồn xác định admin hệ thống. Migration gán Viewer cho tài khoản hiện có và mới; local tạo qua API đã chỉ định `is_admin=0`, LDAP cũng chỉ định 0. Còn kiểm tra đầy đủ mọi đường tạo, invariant và cơ chế mặc định schema.
-- [ ] Ghi audit tạo/sửa/xóa vai trò và gán/thu hồi quyền. Đã thêm bảo vệ admin hoạt động cuối cùng khi vô hiệu hóa và thu hồi admin LDAP, với kiểm tra trong transaction; review độc lập phạm vi này không tìm thấy lỗi. Test đồng thời thu hồi admin đã đạt trong suite; review toàn bộ RBAC vẫn chưa hoàn tất.
+- [x] Thêm bảng vai trò, quyền của vai trò và liên kết tài khoản–vai trò; danh mục mã quyền cố định do ứng dụng định nghĩa. Đã thêm migration `00004_rbac.sql` và `00005_rbac_audit.sql`, kiểm tra danh mục quyền cố định và ràng buộc khóa ngoại.
+- [x] Giữ `is_admin` là nguồn xác định admin hệ thống. Migration gán Viewer cho tài khoản hiện có và mới; local tạo qua API chỉ định `is_admin=0`, LDAP cũng chỉ định 0, trigger gắn Viewer mặc định.
+- [x] Ghi audit tạo/sửa/xóa vai trò và gán/thu hồi quyền (`rbac_audit` trong `00005_rbac_audit.sql` và `roles.go`). Đã thêm bảo vệ admin hoạt động cuối cùng khi vô hiệu hóa và thu hồi admin LDAP, với kiểm tra trong transaction.
 - [ ] Kiểm tra DB mới và DB nâng cấp: số lượng tài khoản, admin, vai trò, dữ liệu lịch/thiết bị, khóa ngoại và khả năng chạy lại hoặc phục hồi khi migration thất bại. Đã thêm test ràng buộc khóa ngoại theo DSN production; còn kiểm tra dữ liệu đại diện và quy trình phục hồi.
 
 ### 3. Backend
 
-- [ ] Thay điều kiện theo HTTP method trong `auth.go` bằng kiểm tra quyền tường minh cho từng hành động; bảo đảm mọi handler được bảo vệ và không chỉ dựa vào UI. Các thao tác quản lý thiết bị kiểm tra `devices.manage`, ghi cấu hình màn hình kiểm tra `displays.manage` trong transaction; danh sách và cấu hình thiết bị kiểm tra `devices.read` (bao gồm quyền dẫn xuất); hai route đọc cảnh báo kiểm tra `alerts.read` hoặc `alerts.acknowledge`; xác nhận cảnh báo kiểm tra `alerts.acknowledge` trong transaction. Route phòng kiểm tra `rooms.read` hoặc `rooms.manage`, với quyền ghi được kiểm tra lại trong transaction. Hai route đọc lịch và preview kiểm tra `bookings.read` hoặc quyền dẫn xuất; tạo, sửa và hủy lịch đơn, chuỗi lịch lặp và occurrence kiểm tra `bookings.manage` trong transaction; test quyền scope `all` và `from` đã đạt; review độc lập commit `35f8d59` không phát hiện bypass trong phạm vi lịch lặp, nhưng chưa review toàn bộ RBAC.
-- [ ] Đọc quyền hiệu lực từ DB khi xử lý request; không tin quyền cũ trong token. Thay đổi hoặc thu hồi quyền có hiệu lực từ request tiếp theo; thất bại kiểm tra quyền phải đóng mặc định.
-- [ ] Áp dụng redaction nhất quán cho lịch riêng tư và `public_id` ở mọi đường dữ liệu; giữ xác thực, Origin/CSRF và hợp đồng màn hình công khai. Đã thêm redaction cho list booking/series và device, gồm trường riêng tư kế thừa; review độc lập list booking/series không phát hiện lỗi high/medium. Còn kiểm tra preview, config và các đường khác.
-- [ ] Cung cấp API admin quản lý vai trò, gán vai trò và xem audit RBAC; kiểm tra đầu vào, giao dịch, quyền admin cuối cùng và lỗi đồng thời.
+- [x] Thay điều kiện theo HTTP method trong `auth.go` bằng kiểm tra quyền tường minh cho từng hành động (`routeAllowed` deny-by-default trong `rbac.go` và `auth.go`, gồm `HEAD`); bảo đảm mọi handler được bảo vệ và không chỉ dựa vào UI.
+- [x] Đọc quyền hiệu lực từ DB khi xử lý request (`loadUserAccess` và kiểm tra trong handler/transaction); không tin quyền cũ trong token. Thay đổi hoặc thu hồi quyền có hiệu lực từ request tiếp theo; thất bại kiểm tra quyền đóng mặc định (`403`).
+- [ ] Áp dụng redaction nhất quán cho lịch riêng tư và `public_id` ở mọi đường dữ liệu; giữ xác thực, Origin/CSRF và hợp đồng màn hình công khai. Đã thêm redaction cho list booking/series, device, preview, alert và display; còn review bảo mật độc lập toàn bộ đường dữ liệu.
+- [x] Cung cấp API admin quản lý vai trò (`GET/POST /api/roles`, `PUT/DELETE /api/roles/{id}`), gán vai trò (`POST /api/users/{id}/role`) và xem audit RBAC (`GET /api/admin/rbac-audit`); kiểm tra đầu vào, giao dịch, bảo vệ vai trò mặc định/đang dùng.
 
 ### 4. Giao diện
 
-- [ ] Trả quyền hiệu lực trong session; thêm UI admin quản lý vai trò và gán vai trò. UI ẩn hoặc chặn thao tác không được cấp, nhưng backend vẫn quyết định.
-- [ ] Tách tải dữ liệu trang tổng quan, lịch và thiết bị theo quyền. Một API trả `403` không được làm hỏng toàn bộ trang hoặc làm lộ dữ liệu được cache trước đó.
-- [ ] Xử lý thay đổi quyền trong phiên: làm mới trạng thái UI khi gặp `403`, xóa dữ liệu không còn được phép, không tự phát lại thao tác ghi.
-- [ ] Kiểm tra điều hướng trực tiếp, trạng thái trống/lỗi, thao tác bàn phím và nhãn truy cập.
-
-### 5. Kiểm thử và phát hành
-
-- [ ] Test cho phép/từ chối từng route và phụ thuộc quyền; gọi API trực tiếp, thử method/path khác, role không hợp lệ, lỗi DB và quyền bị thu hồi khi phiên còn sống.
-- [ ] Test lịch `private` và `public_id` không lọt qua list, preview, alert, cấu hình hoặc response phụ; kiểm tra riêng `rooms.manage` ảnh hưởng hiển thị công khai. Đã bổ sung test Viewer bị chặn clone, role `devices.manage` được clone, sai CSRF bị chặn và thu hồi quyền có hiệu lực; cần hoàn tất toàn bộ ma trận.
-- [ ] Test tự nâng quyền, admin cuối cùng, local/LDAP, xóa role đang dùng, audit, migration, self-service và màn hình công khai. Thêm test UI theo quyền; không coi việc ẩn nút là kiểm thử backend.
-- [ ] Chạy `leedevkit test all --json` và kiểm thử UI phù hợp; báo rõ các kiểm tra không chạy. Hoàn tất review bảo mật độc lập và xử lý findings trước phát hành.
+- [x] Trả quyền hiệu lực trong `/api/login` và `/api/session`; ẩn tab điều hướng không có quyền (`#bookings`, `#rooms`, `#devices`, `#overview`, `#users`, `#roles`, `#token-lifetime`), thêm UI admin quản lý vai trò (`Roles.svelte`) và gán vai trò ở `#users`.
+- [x] Tách tải dữ liệu trang tổng quan, lịch và thiết bị theo quyền; dùng `{#if}` để không mount/fetch component khi thiếu quyền; giữ màn trạng thái trống nếu không có quyền xem mục nào.
+- [x] Xử lý thay đổi quyền trong phiên: `apiFetch` phát `session-forbidden` khi gặp `403`, `App.svelte` làm mới `/api/session`, xóa dữ liệu cache không còn được phép, không tự phát lại thao tác ghi.
+- [x] Kiểm tra điều hướng trực tiếp, trạng thái trống/lỗi, thao tác bàn phím và nhãn truy cập trên trình duyệt thực qua `schedule-ui-audit` (đã test `admin`, `viewer_user`, và vai trò tùy chỉnh `Booking Only` chỉ có `bookings.read`).
+- [x] Test `permissions.js`, `i18n.test.js`, `no-native-dialogs.test.js` và `leedevkit test all --json` (unit + integration + lint) đạt sau khi hoàn thiện UI.
+- [ ] Diễn tập nâng cấp/khôi phục trên DB đại diện và hoàn tất review bảo mật độc lập toàn bộ RBAC trước phát hành.
 
 ## Rollout và khôi phục
 

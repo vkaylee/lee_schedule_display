@@ -7,7 +7,7 @@
   import Modal from './Modal.svelte';
   let confirmDialog = $state();
   import { translate } from './i18n.js';
-  let { csrf, language = 'vi' } = $props();
+  let { csrf, language = 'vi', canManage = false } = $props();
   const t = (vi, en) => translate(vi, en, language);
   let rooms = $state([]);
   let loading = $state(true);
@@ -27,6 +27,11 @@
     error = '';
     try {
       const response = await apiFetch('/api/rooms', { cache: 'no-store' });
+      if (response.status === 403) {
+        rooms = [];
+        error = ['Bạn không có quyền xem phòng.', 'You do not have permission to view rooms.'];
+        return;
+      }
       if (!response.ok) throw new Error();
       rooms = await response.json();
     } catch { error = ['Không thể tải danh sách phòng.', 'Could not load rooms.']; }
@@ -65,6 +70,7 @@
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify({ name: name.trim(), active, show_title: showTitle, show_organizer: showOrganizer }),
       });
+      if (response.status === 403) { modalError = ['Bạn không có quyền chỉnh sửa phòng.', 'You do not have permission to modify rooms.']; return; }
       if (response.status === 409) { modalError = ['Tên phòng đã tồn tại.', 'Room name already exists.']; return; }
       if (!response.ok) throw new Error();
       modalOpen = false; clear(); await load(); window.dispatchEvent(new Event('rooms-changed')); notice = ['Đã lưu phòng.', 'Room saved.'];
@@ -82,10 +88,12 @@
       <p>{t('Thiết lập và quản lý phòng họp.', 'Configure and manage meeting rooms.')}</p>
     </div>
     <div class="section-actions">
-      <button type="button" disabled={busy} onclick={openCreate}>
-        <Icon name="plus" />
-        <span>{t('Tạo phòng', 'Create room')}</span>
-      </button>
+      {#if canManage}
+        <button type="button" disabled={busy} onclick={openCreate}>
+          <Icon name="plus" />
+          <span>{t('Tạo phòng', 'Create room')}</span>
+        </button>
+      {/if}
     </div>
   </div>
 
@@ -101,7 +109,9 @@
     {:else if rooms.length === 0}
       <div class="ui-empty">
         <strong>{t('Chưa có phòng.', 'No rooms yet.')}</strong>
-        <p>{t('Bấm "Tạo phòng" để thêm phòng họp đầu tiên.', 'Click "Create room" to add your first meeting room.')}</p>
+        {#if canManage}
+          <p>{t('Bấm "Tạo phòng" để thêm phòng họp đầu tiên.', 'Click "Create room" to add your first meeting room.')}</p>
+        {/if}
       </div>
     {:else}
       <ul class="ui-card-list">
@@ -121,61 +131,65 @@
                 {/if}
               </div>
             </div>
-            <button class="secondary" type="button" disabled={busy} aria-label={`${t('Sửa phòng', 'Edit room')} ${room.name}`} onclick={() => edit(room)}>
-              <Icon name="edit" />
-              <span>{t('Sửa', 'Edit')}</span>
-            </button>
+            {#if canManage}
+              <button class="secondary" type="button" disabled={busy} aria-label={`${t('Sửa phòng', 'Edit room')} ${room.name}`} onclick={() => edit(room)}>
+                <Icon name="edit" />
+                <span>{t('Sửa', 'Edit')}</span>
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>
     {/if}
   </div>
 
-  <Modal
-    open={modalOpen}
-    title={editing ? t('Sửa phòng', 'Edit room') : t('Tạo phòng', 'Create room')}
-    {busy}
-    closeLabel={t('Đóng', 'Close')}
-    onclose={closeModal}
-  >
-    <ConfirmDialog bind:this={confirmDialog} {language} />
-    {#if modalError}<Banner kind="error" text={t(...modalError)} />{/if}
-    <form onsubmit={save}>
-      <label for="room-name">{t('Tên phòng', 'Room name')}</label>
-      <input id="room-name" bind:value={name} maxlength="128" required placeholder={t('Ví dụ: Phòng họp Tầng 3', 'e.g. Boardroom 3A')} />
+  {#if canManage}
+    <Modal
+      open={modalOpen}
+      title={editing ? t('Sửa phòng', 'Edit room') : t('Tạo phòng', 'Create room')}
+      {busy}
+      closeLabel={t('Đóng', 'Close')}
+      onclose={closeModal}
+    >
+      <ConfirmDialog bind:this={confirmDialog} {language} />
+      {#if modalError}<Banner kind="error" text={t(...modalError)} />{/if}
+      <form onsubmit={save}>
+        <label for="room-name">{t('Tên phòng', 'Room name')}</label>
+        <input id="room-name" bind:value={name} maxlength="128" required placeholder={t('Ví dụ: Phòng họp Tầng 3', 'e.g. Boardroom 3A')} />
 
-      {#if editing}
+        {#if editing}
+          <label class="toggle-row">
+            <input type="checkbox" bind:checked={active} />
+            <span>
+              <strong>{t('Đang hoạt động', 'Active')}</strong>
+              <small>{t('Bỏ chọn để ngừng đặt lịch mới nhưng vẫn giữ lịch cũ.', 'Uncheck to stop new bookings while preserving history.')}</small>
+            </span>
+          </label>
+        {/if}
+
         <label class="toggle-row">
-          <input type="checkbox" bind:checked={active} />
+          <input type="checkbox" bind:checked={showTitle} />
           <span>
-            <strong>{t('Đang hoạt động', 'Active')}</strong>
-            <small>{t('Bỏ chọn để ngừng đặt lịch mới nhưng vẫn giữ lịch cũ.', 'Uncheck to stop new bookings while preserving history.')}</small>
+            <strong>{t('Hiển thị tiêu đề cuộc họp trên màn hình', 'Show meeting title on displays')}</strong>
+            <small>{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn tiêu đề.', 'Bookings marked private still hide the title.')}</small>
           </span>
         </label>
-      {/if}
 
-      <label class="toggle-row">
-        <input type="checkbox" bind:checked={showTitle} />
-        <span>
-          <strong>{t('Hiển thị tiêu đề cuộc họp trên màn hình', 'Show meeting title on displays')}</strong>
-          <small>{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn tiêu đề.', 'Bookings marked private still hide the title.')}</small>
-        </span>
-      </label>
+        <label class="toggle-row">
+          <input type="checkbox" bind:checked={showOrganizer} />
+          <span>
+            <strong>{t('Hiển thị người tổ chức trên màn hình', 'Show organizer on displays')}</strong>
+            <small>{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn người tổ chức.', 'Bookings marked private still hide the organizer.')}</small>
+          </span>
+        </label>
 
-      <label class="toggle-row">
-        <input type="checkbox" bind:checked={showOrganizer} />
-        <span>
-          <strong>{t('Hiển thị người tổ chức trên màn hình', 'Show organizer on displays')}</strong>
-          <small>{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn người tổ chức.', 'Bookings marked private still hide the organizer.')}</small>
-        </span>
-      </label>
-
-      <div class="ui-form-actions">
-        <button type="submit" disabled={busy}>{t('Lưu phòng', 'Save room')}</button>
-        <button class="secondary" type="button" disabled={busy} onclick={closeModal}>{t('Hủy', 'Cancel')}</button>
-      </div>
-    </form>
-  </Modal>
+        <div class="ui-form-actions">
+          <button type="submit" disabled={busy}>{t('Lưu phòng', 'Save room')}</button>
+          <button class="secondary" type="button" disabled={busy} onclick={closeModal}>{t('Hủy', 'Cancel')}</button>
+        </div>
+      </form>
+    </Modal>
+  {/if}
 </section>
 
 <style>

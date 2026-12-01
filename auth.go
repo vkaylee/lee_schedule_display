@@ -719,8 +719,21 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			http.Error(w, "internal error", 500)
 			return
 		}
+		roleID, roleName, perms, err := loadUserAccess(db, id)
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"username": input.Username, "csrf_token": csrf, "language": language, "is_admin": isAdmin})
+		json.NewEncoder(w).Encode(map[string]any{
+			"username":    input.Username,
+			"csrf_token":  csrf,
+			"language":    language,
+			"is_admin":    isAdmin,
+			"role_id":     roleID,
+			"role_name":   roleName,
+			"permissions": perms,
+		})
 	}))
 	session := func(w http.ResponseWriter, r *http.Request) (string, string, string, bool) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -751,13 +764,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				return "", "", "", false
 			}
 		}
-		// ponytail: Only explicitly delegated mutations bypass the legacy gate until all routes have policies.
-		delegatedMutation := false
-		switch r.Pattern {
-		case "POST /api/devices", "POST /api/devices/{id}/clone", "PUT /api/devices/{id}/name", "POST /api/devices/{id}/revoke", "POST /api/devices/{id}/reactivate", "PUT /api/devices/{id}/language", "POST /api/devices/{id}/display", "POST /api/alerts/{id}/acknowledge", "POST /api/rooms", "POST /api/rooms/{id}", "POST /api/bookings", "POST /api/bookings/{id}", "POST /api/bookings/{id}/cancel", "POST /api/series", "POST /api/series/{id}", "POST /api/series/{id}/cancel", "POST /api/series/{id}/occurrences/{original}", "POST /api/series/{id}/occurrences/{original}/cancel":
-			delegatedMutation = true
-		}
-		if !isAdmin && !delegatedMutation && (r.Method != http.MethodGet || r.URL.Path == "/api/users") && r.URL.Path != "/api/logout" && r.URL.Path != "/api/session/language" && r.URL.Path != "/api/series/preview" {
+		if !routeAllowed(r.Pattern, isAdmin) {
 			http.Error(w, "forbidden", 403)
 			return "", "", "", false
 		}
@@ -924,14 +931,28 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		if !ok {
 			return
 		}
+		var userID int64
 		var language string
 		var isAdmin bool
-		if err := db.QueryRow("SELECT language, is_admin FROM users WHERE username = ? AND active = 1", username).Scan(&language, &isAdmin); err != nil {
+		if err := db.QueryRow("SELECT id, language, is_admin FROM users WHERE username = ? AND active = 1", username).Scan(&userID, &language, &isAdmin); err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		roleID, roleName, perms, err := loadUserAccess(db, userID)
+		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"username": username, "csrf_token": csrf, "language": language, "is_admin": isAdmin})
+		json.NewEncoder(w).Encode(map[string]any{
+			"username":    username,
+			"csrf_token":  csrf,
+			"language":    language,
+			"is_admin":    isAdmin,
+			"role_id":     roleID,
+			"role_name":   roleName,
+			"permissions": perms,
+		})
 	})
 	mux.HandleFunc("PUT /api/session/language", post(func(w http.ResponseWriter, r *http.Request) {
 		token, _, csrf, ok := session(w, r)
@@ -1054,6 +1075,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		w.WriteHeader(204)
 	}))
 	registerUserHandlers(mux, db, post, session)
+	registerRoleHandlers(mux, db, post, session)
 	registerRoomHandlers(mux, db, post, session)
 	registerBookingHandlers(mux, db, post, session)
 	registerSeriesHandlers(mux, db, post, session, timezone)
