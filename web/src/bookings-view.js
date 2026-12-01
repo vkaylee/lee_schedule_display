@@ -62,6 +62,16 @@ export function normalizeBookings(bookings = [], series = []) {
   return items;
 }
 
+export function organizerSuggestions(items, nowSec) {
+  const counts = new Map();
+  for (const item of items) {
+    if (item.canceled || item.skipped || item.starts > nowSec) continue;
+    const organizer = item.organizer?.trim();
+    if (organizer) counts.set(organizer, (counts.get(organizer) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([organizer]) => organizer);
+}
+
 export function classifyBookingStatus(item, nowSec) {
   if (item.canceled || item.skipped) return 'inactive';
   if (item.starts <= nowSec && nowSec < item.ends) return 'live';

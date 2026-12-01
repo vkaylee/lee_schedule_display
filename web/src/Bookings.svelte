@@ -11,6 +11,7 @@
   import { localTime, localTimeSeconds, addMinutesLocal, formatDuration } from './timezone.js';
   import {
     normalizeBookings,
+    organizerSuggestions,
     filterAndPartitionBookings,
     groupByLocalDate,
     relativeDateAnchors,
@@ -61,6 +62,7 @@
 
   const roomNamesById = $derived(new Map(rooms.map(r => [r.id, r.name])));
   const allScheduleItems = $derived(normalizeBookings(bookings, series));
+  const organizerOptions = $derived(organizerSuggestions(allScheduleItems, nowSec));
   const allPartitioned = $derived(filterAndPartitionBookings(allScheduleItems, { nowSec, activeAlertKeys }));
   const partitioned = $derived(filterAndPartitionBookings(allScheduleItems, { nowSec, roomId: filterRoomId, query: searchQuery, roomNamesById, activeAlertKeys }));
   const liveBlockItems = $derived([...partitioned.live, ...partitioned.canceledLive]);
@@ -1518,6 +1520,7 @@
       {csrf}
       {language}
       {defaultOrganizer}
+      {organizerOptions}
       request={composerState}
       onClose={() => closeComposer(true)}
       onSaved={handleComposerSaved}

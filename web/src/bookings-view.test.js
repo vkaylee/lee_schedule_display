@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import {
   normalizeBookings,
+  organizerSuggestions,
   classifyBookingStatus,
   filterAndPartitionBookings,
   groupByLocalDate,
@@ -53,6 +54,16 @@ const series = [
 
 const items = normalizeBookings(bookings, series);
 assert.equal(items.length, 9);
+assert.deepEqual(organizerSuggestions(items, now), ['Team', 'An', 'Binh']);
+assert.deepEqual(organizerSuggestions([
+  { organizer: '  Alex  ', starts: now - 1 },
+  { organizer: 'Alex', starts: now },
+  { organizer: 'Binh', starts: now - 1 },
+  { organizer: 'Future', starts: now + 1 },
+  { organizer: 'Canceled', starts: now - 1, canceled: true },
+  { organizer: 'Skipped', starts: now - 1, skipped: true },
+  { organizer: '   ', starts: now - 1 },
+], now), ['Alex', 'Binh']);
 
 const rescheduledOcc = items.find(i => i.key === 'series:100:' + (now + 1800));
 assert.equal(rescheduledOcc.rescheduled, true);

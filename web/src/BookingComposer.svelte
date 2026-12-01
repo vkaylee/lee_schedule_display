@@ -15,6 +15,7 @@
     csrf,
     language = 'vi',
     defaultOrganizer = '',
+    organizerOptions = [],
     request = null,
     onClose,
     onSaved,
@@ -890,7 +891,12 @@
               <div class="form-grid-2">
                 <div>
                   <label for="composer-organizer">{t('Người tổ chức', 'Organizer')}</label>
-                  <input id="composer-organizer" bind:value={organizer} maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} />
+                  <input id="composer-organizer" bind:value={organizer} list="composer-organizer-options" maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} />
+                  <datalist id="composer-organizer-options">
+                    {#each organizerOptions as option (option)}
+                      <option value={option}></option>
+                    {/each}
+                  </datalist>
                 </div>
                 <div class="private-col">
                   <label class="checkbox-card">

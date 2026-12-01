@@ -2,6 +2,13 @@
 
 Chi tiết, điều kiện nghiệm thu, kiểm thử và phụ thuộc: xem [plan.md](plan.md). Tác vụ 1 chưa hoàn tất: rủi ro giới hạn đăng nhập và kiểm thử trên hạ tầng proxy thực còn chặn triển khai; bằng chứng và đề xuất tại [auth-threat-model.md](auth-threat-model.md).
 
+## Organizer autocomplete
+
+- [x] Thêm helper gợi ý organizer theo tần suất, loại tương lai/hủy/bỏ qua; thêm test đơn vị.
+- [x] Nối gợi ý vào BookingComposer bằng datalist, giữ nhập tự do.
+- [x] Test frontend, lint, build; xác minh trên browser label, datalist binding, required/maxLength và nhập giá trị tự do.
+- Plan chi tiết: [plan.md](plan.md#organizer-autocomplete).
+
 - [ ] 1. Bootstrap tài khoản đầu tiên và đăng nhập an toàn. Tạm bỏ qua theo yêu cầu; các rủi ro và kiểm thử proxy thực vẫn chưa được giải quyết, không coi là sẵn sàng triển khai.
 - [x] 2. Quản lý tài khoản quản trị. Đã kiểm thử API, giao diện, giao dịch cạnh tranh và rà soát bảo mật; checkpoint A vẫn phụ thuộc proxy triển khai thực.
 - [ ] Checkpoint A: HTTPS, tài khoản và kiểm tra truy cập.

@@ -57,6 +57,24 @@ Mỗi tác vụ gồm lưu trữ + endpoint + UI phù hợp và test; vị trí 
 - Trước mỗi lát đọc các rulebook tương ứng cho migration, bảo mật, giao diện và vận hành. Migration bảo vệ dữ liệu; rollback ưu tiên restore/roll-forward khi rollback phá dữ liệu.
 - Sau khi người dùng duyệt và thoát plan mode: ghi kế hoạch vào `tasks/plan.md` và checklist `tasks/todo.md` theo yêu cầu skill, rồi mới triển khai nếu được yêu cầu. Hai file này chưa được tạo vì plan mode chỉ cho phép sửa file kế hoạch hiện tại.
 
+## Organizer autocomplete
+
+### Bối cảnh
+
+Trường Organizer trong `BookingComposer.svelte` hỗ trợ nhập tự do nhưng chưa gợi ý tên đã dùng. Thêm danh sách tìm kiếm native `<datalist>`, giữ nhập tên mới và xếp gợi ý theo tần suất. Nguồn gồm booking đơn và occurrence chuỗi có `starts <= nowSec`; loại lịch/occurrence đã hủy và occurrence bị bỏ qua. Không đổi API/backend.
+
+### Phụ thuộc
+
+`Bookings.svelte` tải bookings + series → `normalizeBookings()` → helper thuần `organizerSuggestions(items, nowSec)` → prop đến `BookingComposer.svelte` → datalist trên input Organizer. `bookings-view.test.js` kiểm chứng logic eligibility, gộp và xếp hạng.
+
+### Tác vụ và nghiệm thu
+
+1. Thêm helper gợi ý và test cho biên quá khứ/hiện tại/tương lai, hủy, bỏ qua, tên rỗng/trùng, tần suất và tie ổn định. Không đổi semantics `normalizeBookings()`.
+2. Tính gợi ý từ toàn bộ lịch đã tải và đồng hồ `nowSec`, truyền prop vào composer; không phụ thuộc tab, bộ lọc phòng hoặc tìm kiếm.
+3. Gắn datalist native vào input hiện hữu. Giữ `required`, `maxlength="128"`, label, nhập tùy ý và luồng create/edit.
+
+**Checkpoint:** `cd web && npm test`, `npm run lint`, `npm run build`; xác nhận helper test pass và kiểm tra tương tác bàn phím trên trình duyệt nếu môi trường browser khả dụng. Rà diff không thay đổi `DisplayEditor.svelte`.
+
 ## Đánh giá recurrence
 
 `github.com/teambition/rrule-go` là ứng viên MIT, README mô tả port một phần RFC 2445; [mã nguồn](https://github.com/teambition/rrule-go/blob/master/rrule.go) cho thấy iterator bắt đầu từ `dtstart`, kiểm tra giới hạn số nhưng không xác thực DST gap/fold. Truy vấn xa có thể phải duyệt từ đầu; chưa có bằng chứng về phiên bản, tình trạng bảo trì và giới hạn công việc đủ đáp ứng yêu cầu. Chưa thêm dependency; cần kiểm tra phiên bản cố định, license và test DST, hiệu năng trước khi chọn. Prototype tự viết cũng chưa đạt các biên này.

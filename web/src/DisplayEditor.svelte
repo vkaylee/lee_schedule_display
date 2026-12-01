@@ -800,7 +800,6 @@
     margin-bottom: 0.35rem;
   }
 
-  .stage-toolbar p,
   .stage-hint {
     margin: 0.2rem 0 0;
     color: var(--ink-muted);
@@ -977,46 +976,6 @@
     min-height: 2.15rem;
     padding: 0.3rem 0.55rem;
     font-size: 0.82rem;
-  }
-
-  .sidebar-details {
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
-    overflow: hidden;
-  }
-
-  .sidebar-details summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.72rem 0.95rem;
-    font-size: 0.84rem;
-    font-weight: 700;
-    color: var(--ink-secondary);
-    cursor: pointer;
-    list-style: none;
-    transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-  }
-
-  .sidebar-details summary:hover {
-    background: var(--bg-subtle);
-    color: var(--ink-primary);
-  }
-
-  .sidebar-details summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .summary-meta {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--ink-muted);
-    max-width: 48%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .details-body {
