@@ -6,7 +6,7 @@ import * as scheduleHelpers from './display-schedule.js';
 import * as layoutHelpers from './display-layout.js';
 import * as widgetRegistry from './widgets/registry.js';
 import * as i18nHelpers from './i18n.js';
-const { blockKey, canvasScale, contrastRatio, defaultDisplayLayout, gridCell, hasInvalidRoomAssignment, moveBlock, resizeEdges, validDisplayLayout } = layoutHelpers;
+const { blockKey, canvasScale, clampPopoverPos, contrastRatio, defaultDisplayLayout, gridCell, hasInvalidRoomAssignment, moveBlock, placePopover, resizeEdges, validDisplayLayout } = layoutHelpers;
 
 assert.equal(canvasScale(1080, 1920, 810, 700, 'width'), 0.75);
 assert.equal(canvasScale(1080, 1920, 810, 700, 'fit'), 700 / 1920);
@@ -91,6 +91,37 @@ assert.equal(validDisplayLayout([{ ...roomA, id: '' }]), false);
 assert.equal(contrastRatio('#000000', '#ffffff') > 20, true);
 assert.equal(contrastRatio('#777777', '#888888') < 2, true);
 assert.equal(contrastRatio('bad', '#ffffff'), null);
+
+const vp = { width: 1280, height: 800 };
+const pop = { width: 380, height: 400 };
+assert.deepEqual(clampPopoverPos({ x: -50, y: 900 }, pop, vp), { x: 12, y: 388 });
+assert.deepEqual(clampPopoverPos({ x: 1200, y: 20 }, pop, vp), { x: 888, y: 20 });
+
+// Places right of widget when space available
+assert.deepEqual(
+  placePopover({ left: 40, top: 120, right: 440, bottom: 320 }, pop, vp),
+  { x: 452, y: 120 }
+);
+// Falls back to left of widget when right edge is blocked
+assert.deepEqual(
+  placePopover({ left: 600, top: 120, right: 1100, bottom: 320 }, pop, vp),
+  { x: 208, y: 120 }
+);
+// Falls back below widget when neither left nor right fits
+assert.deepEqual(
+  placePopover({ left: 200, top: 40, right: 1080, bottom: 200 }, pop, vp, { x: 500, y: 100 }),
+  { x: 310, y: 212 }
+);
+// Falls back above widget when left, right, and below don't fit
+assert.deepEqual(
+  placePopover({ left: 200, top: 500, right: 1080, bottom: 760 }, pop, vp, { x: 500, y: 600 }),
+  { x: 310, y: 88 }
+);
+// Minimizes overlap when widget covers most of viewport
+const giantPos = placePopover({ left: 20, top: 20, right: 1260, bottom: 700 }, pop, vp);
+assert.equal(giantPos.y, 388);
+// Uses preferred point when avoidRect is null
+assert.deepEqual(placePopover(null, pop, vp, { x: 100, y: 150 }), { x: 100, y: 150 });
 
 // ponytail: renders the editor's select in isolation; use browser tests for interactive flows.
 const editor = readFileSync(new URL('./DisplayEditor.svelte', import.meta.url), 'utf8');
@@ -206,6 +237,7 @@ assert.match(rendered.body, /--w-fg:#0f172a;--w-font-scale:1\.2;--p-state-fg:#b9
 assert.match(rendered.body, /--p-heading-fg:#475569;--p-heading-scale:1\.05;--p-time-fg:#0f172a;--p-time-scale:1\.1;--p-title-fg:#059669;--p-title-scale:1\.15/);
 assert.match(rendered.body, /--p-status-fg:#e2e8f0;--p-status-scale:1\.1/);
 assert.equal((rendered.body.match(/class="upcoming-title\b/g) || []).length, 2);
+assert.match(rendered.body, /data-block-key="status"/);
 assert.match(rendered.body, /Room A/);
 assert.match(rendered.body, /Acme Corp/);
 assert.match(rendered.body, /System online/);

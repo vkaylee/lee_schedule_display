@@ -194,6 +194,7 @@
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
     <section
       class="block widget-{block.type} {block.type} sublayout-{block.subLayout || 'default'}"
+      data-block-key={key(block)}
       class:available={(block.type === 'status' || block.type === 'room') && status === 'Trống'}
       class:busy-status={(block.type === 'status' || block.type === 'room') && status === 'Đang họp'}
       class:unknown-status={(block.type === 'status' || block.type === 'room') && status === 'Không xác định'}

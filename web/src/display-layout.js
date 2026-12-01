@@ -43,6 +43,57 @@ export function canvasScale(width, height, availableWidth, availableHeight, mode
   return mode === 'width' ? fitWidth * zoom : Math.min(fitWidth, (availableHeight || height) / height) * zoom;
 }
 
+export function clampPopoverPos(pos, popoverSize, viewport, margin = 12) {
+  const maxX = Math.max(margin, viewport.width - popoverSize.width - margin);
+  const maxY = Math.max(margin, viewport.height - popoverSize.height - margin);
+  return {
+    x: Math.round(Math.max(margin, Math.min(pos.x, maxX))),
+    y: Math.round(Math.max(margin, Math.min(pos.y, maxY)))
+  };
+}
+
+export function placePopover(avoidRect, popoverSize, viewport, preferredPoint = null, margin = 12, gap = 12) {
+  const vw = viewport.width || 1280;
+  const vh = viewport.height || 800;
+  const pw = popoverSize.width;
+  const ph = popoverSize.height;
+  const vp = { width: vw, height: vh };
+  if (!avoidRect) {
+    const raw = preferredPoint || { x: (vw - pw) / 2, y: (vh - ph) / 2 };
+    return clampPopoverPos(raw, popoverSize, vp, margin);
+  }
+  const anchorX = preferredPoint
+    ? Math.min(Math.max(preferredPoint.x - pw / 2, avoidRect.left), Math.max(avoidRect.left, avoidRect.right - pw))
+    : avoidRect.left;
+  const anchorY = preferredPoint
+    ? Math.min(Math.max(preferredPoint.y - 24, avoidRect.top), Math.max(avoidRect.top, avoidRect.bottom - ph))
+    : avoidRect.top;
+  const candidates = [
+    { x: avoidRect.right + gap, y: anchorY },
+    { x: avoidRect.left - pw - gap, y: anchorY },
+    { x: anchorX, y: avoidRect.bottom + gap },
+    { x: anchorX, y: avoidRect.top - ph - gap },
+    { x: vw - pw - margin, y: margin },
+    { x: margin, y: margin },
+    { x: vw - pw - margin, y: vh - ph - margin },
+    { x: margin, y: vh - ph - margin }
+  ].map(pos => clampPopoverPos(pos, popoverSize, vp, margin));
+
+  let best = candidates[0];
+  let bestOverlap = Infinity;
+  for (const c of candidates) {
+    const ix = Math.max(0, Math.min(c.x + pw, avoidRect.right) - Math.max(c.x, avoidRect.left));
+    const iy = Math.max(0, Math.min(c.y + ph, avoidRect.bottom) - Math.max(c.y, avoidRect.top));
+    const overlap = ix * iy;
+    if (overlap === 0) return c;
+    if (overlap < bestOverlap) {
+      bestOverlap = overlap;
+      best = c;
+    }
+  }
+  return best;
+}
+
 export function moveBlock(block, dx, dy, rows) {
   return {
     x: Math.max(0, Math.min(12 - block.w, block.x + dx)),

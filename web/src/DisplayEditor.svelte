@@ -7,7 +7,7 @@
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { translate } from './i18n.js';
-  import { blockKey, contrastRatio, displayBlocks, roomBlocks, defaultDisplayLayout, hasInvalidRoomAssignment, validDisplayLayout } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, displayBlocks, placePopover, roomBlocks, defaultDisplayLayout, hasInvalidRoomAssignment, validDisplayLayout } from './display-layout.js';
   import { WIDGET_DEFS } from './widgets/registry.js';
   const widgetIcons = {
     ...Object.fromEntries(Object.entries(WIDGET_DEFS).map(([k, v]) => [k, v.icon])),
@@ -31,7 +31,7 @@
   let zoomMode = $state('width'), zoom = $state(1);
   let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
   let expandedPart = $state('');
-  let popoverEl = $state(null);
+  let popoverEl = $state(null), stageEl = $state(null), popoverDrag = $state(null);
   let lastTrigger = null;
   let labels = $derived(Object.fromEntries(Object.entries({ clock:['Giờ và ngày','Clock & date'], branding:['Tổ chức','Organization'], room:['Tên phòng','Room name'], status:['Trạng thái','Status'], upcoming:['Lịch tiếp theo','Upcoming'], footer:['Kết nối','Connection'], text:['Chữ','Text'], rectangle:['Hình chữ nhật','Rectangle'] }).map(([key, values]) => [key, t(...values)])));
   const key = blockKey;
@@ -137,35 +137,64 @@
     if (!targetBlock) return;
     if (targetBlock.type === 'text' && popoverTab === 'details') popoverTab = 'style';
     lastTrigger = triggerEl || document.activeElement;
+    popoverDrag = null;
     const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+    const blockEl = stageEl ? [...stageEl.querySelectorAll('.block')].find(el => el.dataset.blockKey === targetKey) : null;
+    const rawRect = blockEl?.getBoundingClientRect();
+    const avoidRect = rawRect && rawRect.width > 0 && rawRect.height > 0
+      ? { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom }
+      : null;
     const pw = Math.min(380, vw - 24), ph = Math.min(480, vh - 24);
-    const rawX = point?.x ?? Math.round((vw - pw) / 2);
-    const rawY = point?.y ?? Math.round((vh - ph) / 2);
-    popoverPos = {
-      x: Math.max(12, Math.min(rawX, vw - pw - 12)),
-      y: Math.max(12, Math.min(rawY, vh - ph - 12))
-    };
+    popoverPos = placePopover(avoidRect, { width: pw, height: ph }, { width: vw, height: vh }, point);
     popoverOpen = true;
     await tick();
     if (popoverEl) {
       const rect = popoverEl.getBoundingClientRect();
-      popoverPos = {
-        x: Math.max(12, Math.min(popoverPos.x, vw - rect.width - 12)),
-        y: Math.max(12, Math.min(popoverPos.y, vh - rect.height - 12))
-      };
+      popoverPos = placePopover(avoidRect, { width: rect.width, height: rect.height }, { width: vw, height: vh }, point);
       popoverEl.focus({ preventScroll: true });
     }
   }
   function closePopover(restoreFocus = false) {
     if (!popoverOpen) return;
     popoverOpen = false;
+    popoverDrag = null;
     if (restoreFocus && lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
   }
+  function startPopoverDrag(event) {
+    if (!event.isPrimary || event.button !== 0 || (window.innerWidth || 1280) <= 640) return;
+    if (event.target.closest?.('button, a, input, select, textarea')) return;
+    event.preventDefault();
+    popoverDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origX: popoverPos.x, origY: popoverPos.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function movePopoverDrag(event) {
+    if (!popoverDrag || event.pointerId !== popoverDrag.pointerId || !popoverEl) return;
+    const rect = popoverEl.getBoundingClientRect();
+    popoverPos = clampPopoverPos(
+      { x: popoverDrag.origX + (event.clientX - popoverDrag.startX), y: popoverDrag.origY + (event.clientY - popoverDrag.startY) },
+      { width: rect.width, height: rect.height },
+      { width: window.innerWidth || 1280, height: window.innerHeight || 800 }
+    );
+  }
+  function endPopoverDrag(event) {
+    if (popoverDrag && event.pointerId === popoverDrag.pointerId) popoverDrag = null;
+  }
+  $effect(() => {
+    if (!popoverOpen || !popoverEl) return;
+    void popoverTab;
+    void expandedPart;
+    tick().then(() => {
+      if (!popoverOpen || !popoverEl) return;
+      const rect = popoverEl.getBoundingClientRect();
+      popoverPos = clampPopoverPos(popoverPos, { width: rect.width, height: rect.height }, { width: window.innerWidth || 1280, height: window.innerHeight || 800 });
+    });
+  });
   function handleWindowPointerDown(event) {
     if (!popoverOpen || !popoverEl) return;
     if (event.target.closest?.('dialog[open]') || popoverEl.contains(event.target)) return;
     if (event.target.closest?.('.block-inspect-btn, .layer-inspect-btn')) return;
     popoverOpen = false;
+    popoverDrag = null;
   }
   function handleWindowKeyDown(event) {
     if (event.key === 'Escape' && popoverOpen && !document.querySelector('dialog[open]')) {
@@ -238,7 +267,7 @@
     </p>
   {:else if config}
     <div class="workspace">
-      <div class="stage">
+      <div class="stage" bind:this={stageEl}>
         <div class="stage-toolbar">
           <div>
             <strong>{t('Khung thiết kế', 'Design canvas')}</strong>
@@ -359,14 +388,25 @@
     <div
       bind:this={popoverEl}
       class="props-popover"
+      class:is-dragging={Boolean(popoverDrag)}
       role="dialog"
       aria-modal="false"
       aria-label={`${t('Thuộc tính:', 'Properties:')} ${labels[block.type]}`}
       tabindex="-1"
       style={`left:${popoverPos.x}px;top:${popoverPos.y}px`}
     >
-      <header class="popover-head">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <header
+        class="popover-head"
+        title={t('Kéo để di chuyển', 'Drag to move')}
+        onpointerdown={startPopoverDrag}
+        onpointermove={movePopoverDrag}
+        onpointerup={endPopoverDrag}
+        onpointercancel={endPopoverDrag}
+        onlostpointercapture={endPopoverDrag}
+      >
         <div class="popover-title">
+          <span class="popover-grip" aria-hidden="true">⋮⋮</span>
           <Icon name={widgetIcons[block.type]} />
           <strong>{labels[block.type]}</strong>
           {#if block.id}<span class="mono popover-id">#{block.id.slice(-4)}</span>{/if}
@@ -929,6 +969,13 @@
     outline: none;
   }
 
+  .props-popover.is-dragging {
+    border-color: var(--accent);
+    box-shadow:
+      0 22px 48px -12px rgba(15, 23, 42, 0.32),
+      0 6px 16px -2px rgba(15, 23, 42, 0.14);
+  }
+
   .popover-head {
     display: flex;
     align-items: center;
@@ -937,6 +984,13 @@
     padding: 0.7rem 0.85rem;
     border-bottom: 1px solid var(--border-subtle);
     background: var(--bg-subtle);
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .props-popover.is-dragging .popover-head {
+    cursor: grabbing;
   }
 
   .popover-title {
@@ -946,6 +1000,14 @@
     min-width: 0;
     font-size: 0.92rem;
     color: var(--ink-primary);
+  }
+
+  .popover-grip {
+    font-size: 0.85rem;
+    letter-spacing: -0.1em;
+    color: var(--ink-muted);
+    line-height: 1;
+    flex-shrink: 0;
   }
 
   .popover-id {
@@ -1367,6 +1429,13 @@
       bottom: 0.75rem !important;
       width: auto;
       max-height: 75vh;
+    }
+    .popover-head {
+      cursor: default;
+      touch-action: auto;
+    }
+    .popover-grip {
+      display: none;
     }
   }
 
