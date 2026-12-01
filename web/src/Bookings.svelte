@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import Modal from './Modal.svelte';
   import BookingComposer from './BookingComposer.svelte';
   let confirmDialog = $state();
   import { localTime, localTimeSeconds, addMinutesLocal, formatDuration } from './timezone.js';
@@ -52,6 +53,11 @@
   let focusedSeriesId = $state(null);
   let nowSec = $state(Math.floor(Date.now() / 1000));
   let tabButtons = $state({});
+  let auditEntries = $state([]);
+  let auditLoading = $state(false);
+  let auditError = $state('');
+  let auditLoaded = $state(false);
+  let historyModal = $state(null);
 
   const roomNamesById = $derived(new Map(rooms.map(r => [r.id, r.name])));
   const allScheduleItems = $derived(normalizeBookings(bookings, series));
@@ -112,6 +118,11 @@
       loadFailed = false;
       error = '';
       nowSec = Math.floor(Date.now() / 1000);
+      if (activeTab === 'audit') {
+        void loadAuditFeed();
+      } else {
+        auditLoaded = false;
+      }
     } catch { loadFailed = true; scanStatus = null; error = ['Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.']; }
     finally { loading = false; }
   });
@@ -275,6 +286,70 @@
     }
     return t('Trống hôm nay', 'Free today');
   }
+  function formatActor(entry) {
+    const display = entry?.actor_display_name || '';
+    const username = entry?.actor_username || '';
+    if (display && username) return `${display} (${username})`;
+    return display || username;
+  }
+  function auditActionLabel(action) {
+    switch (action) {
+      case 'create': return t('Tạo mới', 'Created');
+      case 'update': return t('Cập nhật', 'Updated');
+      case 'cancel': return t('Hủy lịch', 'Canceled');
+      case 'update_all': return t('Sửa toàn chuỗi', 'Updated series');
+      case 'update_from': return t('Sửa từ buổi', 'Updated from occurrence');
+      case 'cancel_all': return t('Hủy toàn chuỗi', 'Canceled series');
+      case 'cancel_from': return t('Hủy từ buổi', 'Canceled from occurrence');
+      case 'skip': return t('Bỏ qua buổi', 'Skipped occurrence');
+      case 'override': return t('Đổi buổi', 'Overrode occurrence');
+      default: return action;
+    }
+  }
+  function auditActionTone(action) {
+    if (action === 'create') return 'ui-pill--accent';
+    if (action.startsWith('cancel') || action === 'skip') return 'ui-pill--danger';
+    return 'ui-pill--neutral';
+  }
+  async function loadAuditFeed() {
+    auditLoading = true;
+    auditError = '';
+    try {
+      const response = await apiFetch('/api/bookings/audit', { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      auditEntries = await response.json();
+      auditLoaded = true;
+    } catch {
+      auditError = ['Không thể tải nhật ký thao tác lịch.', 'Could not load booking audit log.'];
+    } finally {
+      auditLoading = false;
+    }
+  }
+  async function openHistoryModal(kind, id, titleText) {
+    const param = kind === 'single' ? `booking_id=${id}` : `series_id=${id}`;
+    historyModal = {
+      title: titleText || t('(Riêng tư)', '(Private)'),
+      entries: [],
+      loading: true,
+      error: '',
+    };
+    try {
+      const response = await apiFetch(`/api/bookings/audit?${param}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      const entries = await response.json();
+      if (historyModal) {
+        historyModal = { ...historyModal, entries, loading: false };
+      }
+    } catch {
+      if (historyModal) {
+        historyModal = {
+          ...historyModal,
+          loading: false,
+          error: ['Không thể tải lịch sử thao tác của lịch này.', 'Could not load history for this booking.'],
+        };
+      }
+    }
+  }
   function formatCreatedBy(record) {
     const display = record?.created_by_display_name || '';
     const username = record?.created_by_username || '';
@@ -297,6 +372,7 @@
   function selectTab(tab) {
     activeTab = tab;
     if (tab !== 'series') focusedSeriesId = null;
+    if (tab === 'audit' && !auditLoaded) void loadAuditFeed();
   }
   async function openSeriesForItem(seriesId) {
     activeTab = 'series';
@@ -306,7 +382,7 @@
     target?.focus();
   }
   function onTabKeydown(event) {
-    const order = ['schedule', 'series'];
+    const order = ['schedule', 'series', 'audit'];
     const idx = order.indexOf(activeTab);
     let next = null;
     if (event.key === 'ArrowRight') next = order[(idx + 1) % order.length];
@@ -666,8 +742,8 @@
         </div>
       </div>
 
-      {#if canManage && !item.canceled && !item.skipped}
-        <div class="card-actions">
+      <div class="card-actions">
+        {#if canManage && !item.canceled && !item.skipped}
           {#if item.kind === 'single'}
             <button class="secondary" type="button" disabled={busy} aria-label={`${t('Sửa lịch', 'Edit booking')} ${item.title}`} onclick={() => edit(item.booking)}>{t('Sửa', 'Edit')}</button>
             <button class="danger" type="button" disabled={busy} aria-label={`${t('Hủy lịch', 'Cancel booking')} ${item.title}`} onclick={() => cancel(item.booking)}>{t('Hủy lịch', 'Cancel booking')}</button>
@@ -677,8 +753,9 @@
             <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(item.series, 'from', item.occurrence)}>{t('Sửa từ buổi này', 'Edit from here')}</button>
             <button class="danger" type="button" disabled={busy} onclick={() => cancelSeries(item.series, 'from', item.originalStarts)}>{t('Hủy từ buổi này', 'Cancel from here')}</button>
           {/if}
-        </div>
-      {/if}
+        {/if}
+        <button class="secondary" type="button" onclick={() => openHistoryModal(item.kind, item.kind === 'single' ? item.id : item.seriesId, item.title)}>{t('Lịch sử', 'History')}</button>
+      </div>
     </li>
   {/snippet}
 
@@ -721,6 +798,21 @@
         </span>
       </button>
     {/if}
+    <button
+      bind:this={tabButtons.audit}
+      id="tab-audit"
+      type="button"
+      role="tab"
+      class="subtab-btn"
+      aria-selected={activeTab === 'audit'}
+      aria-controls="panel-audit"
+      tabindex={activeTab === 'audit' ? 0 : -1}
+      onclick={() => selectTab('audit')}
+      onkeydown={onTabKeydown}
+    >
+      <Icon name="clock" />
+      <span>{t('Nhật ký', 'History')}</span>
+    </button>
   </div>
 
   <div class="ui-view-body bookings-main">
@@ -1132,12 +1224,13 @@
                       {/if}
                     </p>
                   </div>
-                  {#if canManage && !s.canceled}
-                    <div class="card-actions">
+                  <div class="card-actions">
+                    {#if canManage && !s.canceled}
                       <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(s, 'all')}>{t('Sửa chuỗi', 'Edit series')}</button>
                       <button class="danger" type="button" disabled={busy} onclick={() => cancelSeries(s, 'all')}>{t('Hủy chuỗi', 'Cancel series')}</button>
-                    </div>
-                  {/if}
+                    {/if}
+                    <button class="secondary" type="button" onclick={() => openHistoryModal('series', s.id, s.title)}>{t('Lịch sử', 'History')}</button>
+                  </div>
                 </div>
 
                 <div class="series-meta-grid">
@@ -1210,7 +1303,92 @@
         {/if}
       </div>
     {/if}
+
+    <div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden={activeTab !== 'audit'}>
+      <div class="audit-toolbar">
+        <span class="audit-subtitle">{t('100 thao tác tạo, sửa, hủy lịch gần nhất', 'Latest 100 booking and series actions')}</span>
+        <button type="button" class="secondary" disabled={auditLoading} onclick={loadAuditFeed}>
+          <Icon name="refresh" />
+          <span>{t('Làm mới', 'Refresh')}</span>
+        </button>
+      </div>
+      {#if auditError}
+        <Banner kind="error" text={t(...auditError)} />
+      {/if}
+      {#if auditLoading && auditEntries.length === 0}
+        <p class="ui-loading" role="status">
+          <span class="ui-spinner" aria-hidden="true"></span>
+          <span>{t('Đang tải nhật ký…', 'Loading history…')}</span>
+        </p>
+      {:else if auditEntries.length === 0}
+        <div class="ui-empty">
+          <strong>{t('Chưa có lịch sử thao tác.', 'No booking history yet.')}</strong>
+        </div>
+      {:else}
+        <ul class="audit-list">
+          {#each auditEntries as entry (`${entry.kind}:${entry.id}`)}
+            <li class="audit-row">
+              <div class="audit-row-head">
+                <span class={`ui-pill ${auditActionTone(entry.action)}`}>{auditActionLabel(entry.action)}</span>
+                {#if entry.room_name}<span class="room-badge">{entry.room_name}</span>{/if}
+                {#if entry.private}<span class="ui-pill ui-pill--neutral">{t('(Riêng tư)', '(Private)')}</span>{/if}
+                <span class="audit-time mono">{zone ? localTime(entry.created_at, zone) : entry.created_at}</span>
+              </div>
+              <div class="audit-row-body">
+                <strong>{entry.title || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
+                <span class="audit-actor">
+                  {t('Người thao tác', 'Actor')}: <strong>{formatActor(entry) || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
+                  {#if entry.kind === 'occurrence' && entry.original_starts > 0}
+                    · <span class="mono">{zone ? localTime(entry.original_starts, zone) : entry.original_starts}</span>
+                  {/if}
+                </span>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
   </div>
+
+  <Modal
+    open={Boolean(historyModal)}
+    title={historyModal ? `${t('Lịch sử', 'History')}: ${historyModal.title}` : ''}
+    closeLabel={t('Đóng', 'Close')}
+    size="lg"
+    onclose={() => historyModal = null}
+  >
+    {#if historyModal}
+      {#if historyModal.error}
+        <Banner kind="error" text={t(...historyModal.error)} />
+      {:else if historyModal.loading}
+        <p class="ui-loading" role="status">
+          <span class="ui-spinner" aria-hidden="true"></span>
+          <span>{t('Đang tải nhật ký…', 'Loading history…')}</span>
+        </p>
+      {:else if historyModal.entries.length === 0}
+        <p class="audit-empty">{t('Chưa có lịch sử thao tác.', 'No booking history yet.')}</p>
+      {:else}
+        <ul class="audit-list">
+          {#each historyModal.entries as entry (`${entry.kind}:${entry.id}`)}
+            <li class="audit-row">
+              <div class="audit-row-head">
+                <span class={`ui-pill ${auditActionTone(entry.action)}`}>{auditActionLabel(entry.action)}</span>
+                <span class="audit-time mono">{zone ? localTime(entry.created_at, zone) : entry.created_at}</span>
+              </div>
+              <div class="audit-row-body">
+                <span class="audit-actor">
+                  {t('Người thao tác', 'Actor')}: <strong>{formatActor(entry) || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
+                  {#if entry.kind === 'occurrence' && entry.original_starts > 0}
+                    · <span class="mono">{zone ? localTime(entry.original_starts, zone) : entry.original_starts}</span>
+                  {/if}
+                </span>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  </Modal>
 
   {#if canManage}
     <BookingComposer
@@ -2196,5 +2374,66 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem;
+  }
+
+  .audit-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .audit-subtitle,
+  .audit-empty {
+    font-size: 0.88rem;
+    color: var(--ink-muted);
+    margin: 0;
+  }
+
+  .audit-list {
+    display: grid;
+    gap: 0.55rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .audit-row {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+  }
+
+  .audit-row-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .audit-time {
+    margin-left: auto;
+    font-size: 0.82rem;
+    color: var(--ink-muted);
+  }
+
+  .audit-row-body {
+    display: grid;
+    gap: 0.2rem;
+    font-size: 0.9rem;
+  }
+
+  .audit-actor {
+    font-size: 0.85rem;
+    color: var(--ink-muted);
+  }
+
+  .audit-actor strong {
+    color: var(--ink-secondary);
   }
 </style>

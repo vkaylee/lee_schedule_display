@@ -26,6 +26,8 @@ INSERT INTO rooms(name) VALUES('room');
 INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'secret booking','secret host',1,100,200),(1,'public booking','public host',0,200,300);
 INSERT INTO booking_audit(actor_id,booking_id,action,created_at) VALUES(3,1,'create',100),(2,2,'create',100);
 INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id) VALUES(1,'secret series','secret series host',1,'{}',1),(1,'public series','public series host',0,'{}',1),(1,'secret creator series','secret creator host',1,'{}',3);
+INSERT INTO series_audit(actor_id,series_id,action,created_at) VALUES(3,3,'create',100),(2,2,'create',100);
+INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) VALUES(3,2,300,'update',100);
 INSERT INTO series_occurrences(series_id,original_starts,starts,ends,private,title,organizer) VALUES(1,100,100,200,NULL,NULL,NULL),(1,200,200,300,0,'public occurrence','public occurrence host'),(2,300,300,400,1,'secret occurrence','secret occurrence host'),(1,400,400,500,0,NULL,'visible override'),(3,500,500,600,NULL,NULL,NULL);`); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +48,7 @@ INSERT INTO series_occurrences(series_id,original_starts,starts,ends,private,tit
 	}
 	check := func(token string, canRead bool) {
 		t.Helper()
-		booking, series := get("/api/bookings", token), get("/api/series", token)
+		booking, series, audit := get("/api/bookings", token), get("/api/series", token), get("/api/bookings/audit", token)
 		for _, secret := range []struct{ body, value string }{
 			{booking, "secret booking"},
 			{booking, "secret host"},
@@ -58,13 +60,31 @@ INSERT INTO series_occurrences(series_id,original_starts,starts,ends,private,tit
 			{series, "secret occurrence host"},
 			{series, "secret_booker"},
 			{series, "Secret Booker"},
+			{audit, "secret booking"},
+			{audit, "secret creator series"},
+			{audit, "secret occurrence"},
+			{audit, "secret_booker"},
+			{audit, "Secret Booker"},
 		} {
 			if strings.Contains(secret.body, secret.value) != canRead {
 				t.Fatalf("read=%v, value=%q, body=%s", canRead, secret.value, secret.body)
 			}
 		}
-		if !strings.Contains(booking, "public booking") || !strings.Contains(series, "public occurrence") {
+		if !strings.Contains(booking, "public booking") || !strings.Contains(series, "public occurrence") || !strings.Contains(audit, "public booking") {
 			t.Fatal("public content missing")
+		}
+		for _, path := range []string{"/api/bookings/audit?booking_id=1", "/api/bookings/audit?series_id=1", "/api/bookings/audit?series_id=3"} {
+			r := httptest.NewRequest("GET", "https://example.test"+path, nil)
+			r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			want := http.StatusForbidden
+			if canRead {
+				want = http.StatusOK
+			}
+			if w.Code != want {
+				t.Fatalf("read=%v %s=%d want=%d", canRead, path, w.Code, want)
+			}
 		}
 	}
 	check(viewer, false)

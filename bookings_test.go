@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -168,5 +169,103 @@ func TestBookingAndSeriesCreatedBy(t *testing.T) {
 	seriesList := req("GET", "/api/series", "", jdoeToken)
 	if seriesList.Code != 200 || strings.Count(seriesList.Body.String(), `"created_by_username":"jdoe"`) != 2 || strings.Count(seriesList.Body.String(), `"created_by_display_name":"Jane Doe"`) != 2 {
 		t.Fatalf("series list=%d %s", seriesList.Code, seriesList.Body.String())
+	}
+}
+
+func TestBookingAndSeriesAuditAPI(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO users(username,display_name,salt,password_hash) VALUES ('alice','Alice A',X'01',X'02'),('bob','Bob B',X'03',X'04'); INSERT INTO rooms(name) VALUES ('Boardroom');`); err != nil {
+		t.Fatal(err)
+	}
+	aliceToken, bobToken := strings.Repeat("a", 43), strings.Repeat("b", 43)
+	if _, err := db.Exec("INSERT INTO sessions VALUES (?,1,'csrf',?),(?,2,'csrf',?)", tokenHash(aliceToken), time.Now().Add(time.Hour).Unix(), tokenHash(bobToken), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithTimezone(db, "https://example.test", netip.Addr{}, time.UTC)
+	req := func(method, path, body, token string, headers ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://example.test")
+		r.Header.Set("X-CSRF-Token", "csrf")
+		for i := 0; i+1 < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := req("GET", "/api/bookings/audit", "", ""); w.Code != 401 {
+		t.Fatalf("unauth=%d", w.Code)
+	}
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Sprint","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600}`, aliceToken); w.Code != 201 {
+		t.Fatalf("create booking=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/bookings/1", `{"room_id":1,"title":"Sprint v2","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, bobToken); w.Code != 204 {
+		t.Fatalf("update booking=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/bookings/1/cancel", "", bobToken, "If-Match", "2"); w.Code != 204 {
+		t.Fatalf("cancel booking=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/series", `{"room_id":1,"title":"Standup","organizer":"Lead","private":false,"starts":1700010000,"duration_seconds":1800,"frequency":1,"interval":1,"count":2,"exceptions":[{"original_starts":1700010000,"action":"skip"}]}`, aliceToken); w.Code != 201 {
+		t.Fatalf("create series=%d %s", w.Code, w.Body.String())
+	}
+	if w := req("POST", "/api/series/1/cancel", `{"scope":"all"}`, bobToken, "If-Match", "1"); w.Code != 204 {
+		t.Fatalf("cancel series=%d %s", w.Code, w.Body.String())
+	}
+
+	for _, bad := range []string{"/api/bookings/audit?booking_id=abc", "/api/bookings/audit?series_id=0", "/api/bookings/audit?booking_id=1&series_id=1"} {
+		if w := req("GET", bad, "", aliceToken); w.Code != 400 {
+			t.Fatalf("bad query %s=%d", bad, w.Code)
+		}
+	}
+	for _, missing := range []string{"/api/bookings/audit?booking_id=999", "/api/bookings/audit?series_id=999"} {
+		if w := req("GET", missing, "", aliceToken); w.Code != 404 {
+			t.Fatalf("missing query %s=%d", missing, w.Code)
+		}
+	}
+
+	type auditItem struct {
+		Kind             string `json:"kind"`
+		BookingID        int64  `json:"booking_id"`
+		SeriesID         int64  `json:"series_id"`
+		RoomName         string `json:"room_name"`
+		Title            string `json:"title"`
+		Action           string `json:"action"`
+		ActorUsername    string `json:"actor_username"`
+		ActorDisplayName string `json:"actor_display_name"`
+	}
+	decodeAudit := func(path string) []auditItem {
+		w := req("GET", path, "", aliceToken)
+		if w.Code != 200 {
+			t.Fatalf("%s=%d %s", path, w.Code, w.Body.String())
+		}
+		var out []auditItem
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	bAudit := decodeAudit("/api/bookings/audit?booking_id=1")
+	if len(bAudit) != 3 || bAudit[0].Action != "cancel" || bAudit[0].ActorUsername != "bob" || bAudit[0].ActorDisplayName != "Bob B" || bAudit[2].Action != "create" || bAudit[2].ActorUsername != "alice" {
+		t.Fatalf("unexpected booking audit: %+v", bAudit)
+	}
+	sAudit := decodeAudit("/api/bookings/audit?series_id=1")
+	if len(sAudit) < 3 {
+		t.Fatalf("expected series + occurrence audit items, got %+v", sAudit)
+	}
+	allAudit := decodeAudit("/api/bookings/audit")
+	if len(allAudit) != len(bAudit)+len(sAudit) || allAudit[0].RoomName != "Boardroom" {
+		t.Fatalf("unexpected combined audit: %+v", allAudit)
 	}
 }

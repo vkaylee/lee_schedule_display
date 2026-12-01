@@ -115,6 +115,7 @@ func routeAllowed(pattern string, isAdmin bool) bool {
 		"POST /api/rooms",
 		"POST /api/rooms/{id}",
 		"GET /api/bookings",
+		"GET /api/bookings/audit",
 		"POST /api/bookings",
 		"POST /api/bookings/{id}",
 		"POST /api/bookings/{id}/cancel",

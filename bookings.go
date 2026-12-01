@@ -48,7 +48,126 @@ type bookingItem struct {
 	CreatedByDisplayName string `json:"created_by_display_name"`
 }
 
+type bookingAuditEntry struct {
+	Kind             string `json:"kind"`
+	ID               int64  `json:"id"`
+	BookingID        int64  `json:"booking_id"`
+	SeriesID         int64  `json:"series_id"`
+	OriginalStarts   int64  `json:"original_starts"`
+	RoomName         string `json:"room_name"`
+	Title            string `json:"title"`
+	Private          bool   `json:"private"`
+	Action           string `json:"action"`
+	ActorUsername    string `json:"actor_username"`
+	ActorDisplayName string `json:"actor_display_name"`
+	CreatedAt        int64  `json:"created_at"`
+}
+
 func registerBookingHandlers(mux *http.ServeMux, db *sql.DB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+	mux.HandleFunc("GET /api/bookings/audit", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		_, username, _, ok := session(w, r)
+		if !ok {
+			return
+		}
+		var canRead, canReadPrivate bool
+		err := db.QueryRow(`SELECT is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.read','bookings.private.read','bookings.manage')), is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission IN ('bookings.private.read','bookings.manage')) FROM users WHERE username=? AND active=1`, username).Scan(&canRead, &canReadPrivate)
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		if !canRead {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		rawBookingID := r.URL.Query().Get("booking_id")
+		rawSeriesID := r.URL.Query().Get("series_id")
+		if rawBookingID != "" && rawSeriesID != "" {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		var bookingID, seriesID int64
+		if rawBookingID != "" {
+			bookingID, err = strconv.ParseInt(rawBookingID, 10, 64)
+			if err != nil || bookingID <= 0 {
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			var priv bool
+			err = db.QueryRow("SELECT private FROM bookings WHERE id=?", bookingID).Scan(&priv)
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			if err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if priv && !canReadPrivate {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+		}
+		if rawSeriesID != "" {
+			seriesID, err = strconv.ParseInt(rawSeriesID, 10, 64)
+			if err != nil || seriesID <= 0 {
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			var priv bool
+			err = db.QueryRow("SELECT private FROM booking_series WHERE id=?", seriesID).Scan(&priv)
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			if err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if priv && !canReadPrivate {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+		}
+
+		const bookingAuditSQL = `SELECT 'booking' AS kind, a.id AS id, a.booking_id AS booking_id, 0 AS series_id, 0 AS original_starts, COALESCE(r.name,'') AS room_name, b.title AS title, b.private AS private, a.action AS action, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM booking_audit a JOIN bookings b ON b.id=a.booking_id LEFT JOIN rooms r ON r.id=b.room_id LEFT JOIN users u ON u.id=a.actor_id`
+		const seriesAuditSQL = `SELECT 'series' AS kind, a.id AS id, 0 AS booking_id, a.series_id AS series_id, 0 AS original_starts, COALESCE(r.name,'') AS room_name, s.title AS title, s.private AS private, a.action AS action, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM series_audit a JOIN booking_series s ON s.id=a.series_id LEFT JOIN rooms r ON r.id=s.room_id LEFT JOIN users u ON u.id=a.actor_id`
+		const occurrenceAuditSQL = `SELECT 'occurrence' AS kind, a.id AS id, 0 AS booking_id, a.series_id AS series_id, a.original_starts AS original_starts, COALESCE(r.name,'') AS room_name, COALESCE(o.title,s.title) AS title, COALESCE(o.private,s.private) AS private, a.action AS action, COALESCE(u.username,'') AS actor_username, COALESCE(u.display_name,'') AS actor_display_name, a.created_at AS created_at FROM occurrence_audit a JOIN booking_series s ON s.id=a.series_id LEFT JOIN series_occurrences o ON o.series_id=a.series_id AND o.original_starts=a.original_starts LEFT JOIN rooms r ON r.id=COALESCE(o.room_id,s.room_id) LEFT JOIN users u ON u.id=a.actor_id`
+
+		var rows *sql.Rows
+		switch {
+		case bookingID > 0:
+			rows, err = db.Query(bookingAuditSQL+` WHERE a.booking_id=? ORDER BY a.created_at DESC, a.id DESC`, bookingID)
+		case seriesID > 0:
+			rows, err = db.Query(`SELECT * FROM (`+seriesAuditSQL+` WHERE a.series_id=? UNION ALL `+occurrenceAuditSQL+` WHERE a.series_id=?) ORDER BY created_at DESC, id DESC`, seriesID, seriesID)
+		default:
+			rows, err = db.Query(`SELECT * FROM (`+bookingAuditSQL+` UNION ALL `+seriesAuditSQL+` UNION ALL `+occurrenceAuditSQL+`) ORDER BY created_at DESC, id DESC LIMIT 100`)
+		}
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		defer rows.Close()
+		items := []bookingAuditEntry{}
+		for rows.Next() {
+			var e bookingAuditEntry
+			if rows.Scan(&e.Kind, &e.ID, &e.BookingID, &e.SeriesID, &e.OriginalStarts, &e.RoomName, &e.Title, &e.Private, &e.Action, &e.ActorUsername, &e.ActorDisplayName, &e.CreatedAt) != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if e.Private && !canReadPrivate {
+				e.Title, e.ActorUsername, e.ActorDisplayName = "", "", ""
+			}
+			items = append(items, e)
+		}
+		if rows.Err() != nil {
+			http.Error(w, "internal error", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(items)
+	})
+
 	mux.HandleFunc("GET /api/bookings", func(w http.ResponseWriter, r *http.Request) {
 		_, username, _, ok := session(w, r)
 		if !ok {
