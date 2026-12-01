@@ -1,0 +1,15 @@
+services:
+  app:
+    image: ${APP_IMAGE:-lee-schedule-display:prod}
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+      ENV_DEV: "false"
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - schedule_data:/data
+
+volumes:
+  schedule_data:

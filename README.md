@@ -48,6 +48,35 @@ Sau khi build, chạy `./schedule-display backup /path/to/schedule.db /path/to/n
 - **Điều kiện dừng và kiểm tra sau nâng cấp:** nếu log migration báo lỗi, phiên bản tương lai hoặc lỗi kiểm tra khóa ngoại/schema, giữ ứng dụng ở trạng thái dừng và không sửa tay `goose_db_version` hay `user_version`. Sau nâng cấp thành công, xác nhận log version mới, kiểm tra `GET /api/health` và luồng đăng nhập/lịch trước khi mở lưu lượng.
 - **Đường khôi phục:** không dùng down migration để quay lại bản cũ khi có dữ liệu quan trọng. Để quay về sau khi migration đã commit, dừng ứng dụng, khôi phục bản sao lưu trước nâng cấp bằng quy trình đã kiểm thử và chạy lại binary cũ; dữ liệu ghi sau thời điểm sao lưu sẽ mất nếu không đối chiếu lại.
 
+## Docker production
+
+Build image tại máy này (đặt `APP_IMAGE` để chọn tag khác):
+
+```sh
+./build-prod.sh
+```
+
+Dùng file Compose mẫu trên máy chạy ứng dụng. Nếu máy đó khác máy build, chuyển image bằng `docker save`/`docker load` hoặc registry; đồng thời chuyển file Compose. Không dùng `latest` để thay thế bản cũ nếu cần rollback.
+
+```sh
+export APP_ORIGIN=https://schedule.example.com
+# Đặt APP_IMAGE nếu đã build hoặc chuyển image với tag khác.
+docker compose -p schedule-prod -f docker-compose.prod.example.yml up -d
+```
+
+Compose giữ SQLite trong volume `schedule_data`, chỉ chạy một instance và chỉ mở cổng trên loopback. Cấu hình reverse proxy HTTPS trên host, chuyển tiếp đến `127.0.0.1:8080`; bảo đảm proxy hỗ trợ SSE như hướng dẫn ở trên. Thay `APP_PORT` nếu cổng đã được dùng. `APP_ORIGIN` phải là origin HTTPS thực tế; đổi `APP_TIMEZONE` trước khi tạo lịch. Bảo vệ volume và bản sao lưu như secret. Không dùng `docker compose down -v` vì sẽ xóa dữ liệu.
+
+Tạo admin lần đầu khi container đang chạy:
+
+```sh
+stty -echo
+docker compose -p schedule-prod -f docker-compose.prod.example.yml exec -T app bootstrap admin
+# Nhập mật khẩu, nhấn Enter rồi Ctrl-D; sau đó chạy:
+stty echo
+```
+
+Lệnh đọc mật khẩu từ stdin; không truyền mật khẩu qua tham số. Nếu gián đoạn, chạy `stty echo` để bật lại hiển thị. Trước nâng cấp, dừng ứng dụng, sao lưu và kiểm tra khôi phục như mục Goose ở trên; giữ image tag cũ để rollback cùng bản sao lưu phù hợp. Chưa cấu hình TLS, sao lưu tự động hoặc giám sát trong Compose mẫu.
+
 ## Phát triển
 
 Chạy tại `http://localhost:8080` trên chính máy phát triển:
