@@ -161,32 +161,34 @@ func registerUserHandlers(mux *http.ServeMux, db *sql.DB, post func(http.Handler
 		if _, _, _, ok := session(w, r); !ok {
 			return
 		}
-		rows, err := db.Query("SELECT u.id, u.username, u.active, u.ldap_subject <> '', u.is_admin, COALESCE(r.id, 1), COALESCE(r.name, 'Viewer') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id ORDER BY u.id")
+		rows, err := db.Query("SELECT u.id, u.username, u.display_name, u.active, u.ldap_subject <> '', u.is_admin, COALESCE(r.id, 1), COALESCE(r.name, 'Viewer') FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id ORDER BY u.id")
 		if err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
 		defer rows.Close()
 		users := make([]struct {
-			ID       int64  `json:"id"`
-			Username string `json:"username"`
-			Active   bool   `json:"active"`
-			LDAP     bool   `json:"ldap"`
-			Admin    bool   `json:"is_admin"`
-			RoleID   int64  `json:"role_id"`
-			RoleName string `json:"role_name"`
+			ID          int64  `json:"id"`
+			Username    string `json:"username"`
+			DisplayName string `json:"display_name"`
+			Active      bool   `json:"active"`
+			LDAP        bool   `json:"ldap"`
+			Admin       bool   `json:"is_admin"`
+			RoleID      int64  `json:"role_id"`
+			RoleName    string `json:"role_name"`
 		}, 0)
 		for rows.Next() {
 			var user struct {
-				ID       int64  `json:"id"`
-				Username string `json:"username"`
-				Active   bool   `json:"active"`
-				LDAP     bool   `json:"ldap"`
-				Admin    bool   `json:"is_admin"`
-				RoleID   int64  `json:"role_id"`
-				RoleName string `json:"role_name"`
+				ID          int64  `json:"id"`
+				Username    string `json:"username"`
+				DisplayName string `json:"display_name"`
+				Active      bool   `json:"active"`
+				LDAP        bool   `json:"ldap"`
+				Admin       bool   `json:"is_admin"`
+				RoleID      int64  `json:"role_id"`
+				RoleName    string `json:"role_name"`
 			}
-			if err := rows.Scan(&user.ID, &user.Username, &user.Active, &user.LDAP, &user.Admin, &user.RoleID, &user.RoleName); err != nil {
+			if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Active, &user.LDAP, &user.Admin, &user.RoleID, &user.RoleName); err != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}

@@ -208,3 +208,48 @@ func TestConcurrentDisablePreservesLastAccount(t *testing.T) {
 		t.Fatalf("active=%d success=%d err=%v", active, success, err)
 	}
 }
+
+func TestDisplayNameInSessionAndUsers(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := bootstrap(db, "jdoe", "long-password-123"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE users SET display_name = ? WHERE username = ?`, "Jane Doe", "jdoe"); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithAuth(db, "https://example.test", netip.Addr{})
+	req := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
+		r.RemoteAddr = "192.0.2.1:1234"
+		r.Header.Set("Origin", "https://example.test")
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := req("POST", "/api/login", `{"username":"jdoe","password":"long-password-123"}`, nil)
+	if login.Code != 200 {
+		t.Fatalf("login=%d %s", login.Code, login.Body.String())
+	}
+	if !strings.Contains(login.Body.String(), `"display_name":"Jane Doe"`) {
+		t.Fatalf("login body missing display_name: %s", login.Body.String())
+	}
+	cookie := login.Result().Cookies()[0]
+	if sess := req("GET", "/api/session", "", cookie); sess.Code != 200 || !strings.Contains(sess.Body.String(), `"display_name":"Jane Doe"`) {
+		t.Fatalf("session=%d %s", sess.Code, sess.Body.String())
+	}
+	if users := req("GET", "/api/users", "", cookie); users.Code != 200 || !strings.Contains(users.Body.String(), `"display_name":"Jane Doe"`) {
+		t.Fatalf("users=%d %s", users.Code, users.Body.String())
+	}
+}
+

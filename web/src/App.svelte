@@ -602,7 +602,12 @@
         <div class="account-bar">
           <span class="account-chip">
             <Icon name="user" />
-            <span class="account-name">{session.username}</span>
+            {#if session.display_name}
+              <span class="account-name">{session.display_name}</span>
+              <span class="account-username">({session.username})</span>
+            {:else}
+              <span class="account-name">{session.username}</span>
+            {/if}
           </span>
           <LanguageMenu
             id="account-language"
@@ -848,10 +853,15 @@
               {#each users as user (user.id)}
                 <li class="ui-card user-card" class:is-editing={resetUser?.id === user.id}>
                   <div class="user-identity">
-                    <span class="user-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
+                    <span class="user-avatar" aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>
                     <div>
                       <div class="user-name-row">
-                        <strong>{user.username}</strong>
+                        {#if user.display_name}
+                          <strong>{user.display_name}</strong>
+                          <span class="user-username">({user.username})</span>
+                        {:else}
+                          <strong>{user.username}</strong>
+                        {/if}
                         {#if user.username === session.username}
                           <span class="ui-pill ui-pill--neutral">{t('Bạn', 'You')}</span>
                         {/if}
@@ -1019,6 +1029,11 @@
     background: rgba(255, 255, 255, 0.1);
     color: var(--ink-on-header);
     font-weight: 600;
+  }
+
+  .account-username {
+    font-weight: 400;
+    opacity: 0.8;
   }
 
   .topbar-logout {
@@ -1271,6 +1286,11 @@
     align-items: center;
     gap: 0.45rem;
     margin-bottom: 0.25rem;
+  }
+
+  .user-username {
+    font-size: 0.9em;
+    color: var(--ink-secondary);
   }
 
   .actions {

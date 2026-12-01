@@ -144,46 +144,47 @@ func (s *ldapStatus) onConnectionError(subject string) bool {
 	return ok && time.Since(last) < sessionDuration
 }
 
-func ldapAuthenticate(username, password string) (string, bool, error) {
+func ldapAuthenticate(username, password string) (subject, displayName string, ok bool, err error) {
 	settings := currentLDAPSettings()
 	if settings.url == "" {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	u, _ := url.Parse(settings.url)
-	conn, err := ldap.DialURL(settings.url, ldap.DialWithTLSConfig(settings.tlsConfig))
-	if err != nil {
-		return "", false, err
+	conn, dialErr := ldap.DialURL(settings.url, ldap.DialWithTLSConfig(settings.tlsConfig))
+	if dialErr != nil {
+		return "", "", false, dialErr
 	}
 	defer conn.Close()
 	conn.SetTimeout(5 * time.Second)
-	if err := conn.Bind(settings.bindDN, settings.bindPassword); err != nil {
-		return "", false, err
+	if bindErr := conn.Bind(settings.bindDN, settings.bindPassword); bindErr != nil {
+		return "", "", false, bindErr
 	}
 	filter := ldap.EscapeFilter(username)
-	search := ldap.NewSearchRequest(settings.baseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 5, false, "(&(objectClass=person)(sAMAccountName="+filter+"))", []string{"objectGUID", "sAMAccountName"}, nil)
-	result, err := conn.Search(search)
-	if err != nil {
-		return "", false, err
+	search := ldap.NewSearchRequest(settings.baseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 5, false, "(&(objectClass=person)(sAMAccountName="+filter+"))", []string{"objectGUID", "sAMAccountName", "displayName"}, nil)
+	result, searchErr := conn.Search(search)
+	if searchErr != nil {
+		return "", "", false, searchErr
 	}
 	if len(result.Entries) != 1 {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	entry := result.Entries[0]
 	guid := entry.GetAttributeValue("objectGUID")
 	if guid == "" {
-		return "", false, errors.New("LDAP entry missing objectGUID")
+		return "", "", false, errors.New("LDAP entry missing objectGUID")
 	}
-	if err := conn.Bind(entry.DN, password); err != nil {
-		if ldapErr, ok := err.(*ldap.Error); ok && ldapErr.ResultCode == ldap.LDAPResultInvalidCredentials {
-			return "", false, nil
+	if bindErr := conn.Bind(entry.DN, password); bindErr != nil {
+		if ldapErr, ok := bindErr.(*ldap.Error); ok && ldapErr.ResultCode == ldap.LDAPResultInvalidCredentials {
+			return "", "", false, nil
 		}
-		return "", false, err
+		return "", "", false, bindErr
 	}
-	subject := u.Hostname() + "/" + base64.RawURLEncoding.EncodeToString([]byte(guid))
+	subject = u.Hostname() + "/" + base64.RawURLEncoding.EncodeToString([]byte(guid))
+	displayName = entry.GetAttributeValue("displayName")
 	adStatus.mu.Lock()
 	adStatus.lastSuccess[subject] = time.Now()
 	adStatus.mu.Unlock()
-	return subject, true, nil
+	return subject, displayName, true, nil
 }
 
 func sqliteDSN(path string) string {
@@ -341,6 +342,24 @@ func verifyPostMigration(ctx context.Context, db *sql.DB, version int64) error {
 			return errors.New("unsupported or incomplete token lifetime schema")
 		}
 	}
+	var expectedUserCols int64 = 8
+	if version >= 6 {
+		expectedUserCols = 9
+		var hasDisplayName bool
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='display_name')=1`).Scan(&hasDisplayName); err != nil {
+			return err
+		}
+		if !hasDisplayName {
+			return errors.New("unsupported or incomplete display name schema")
+		}
+	}
+	var userColCount int64
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('users')`).Scan(&userColCount); err != nil {
+		return err
+	}
+	if userColCount != expectedUserCols {
+		return errors.New("unsupported or incomplete database schema")
+	}
 	return verifyForeignKeys(ctx, tx)
 }
 
@@ -348,7 +367,6 @@ func verifyCompatibleSchema(ctx context.Context, tx *sql.Tx) error {
 	var compatible bool
 	if err := tx.QueryRowContext(ctx, `SELECT
 (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name IN ('id','username','salt','password_hash','active','language','is_admin','ldap_subject'))=8 AND
-(SELECT COUNT(*) FROM pragma_table_info('users'))=8 AND
 (SELECT COUNT(*) FROM pragma_index_list('users') WHERE name='users_ldap_subject' AND "unique"=1 AND partial=1)=1 AND
 (SELECT COUNT(*) FROM pragma_table_info('ldap_config') WHERE name IN ('id','url','bind_dn','bind_password','base_dn'))=5 AND
 (SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name IN ('id','name','revoked','language','display_config','public_id'))=6 AND
@@ -616,7 +634,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				http.Error(w, "invalid credentials", 401)
 				return
 			}
-			subject, valid, ldapErr := ldapAuthenticate(input.Username, input.Password)
+			subject, ldapDisplayName, valid, ldapErr := ldapAuthenticate(input.Username, input.Password)
 			if ldapErr != nil {
 				http.Error(w, "authentication unavailable", 503)
 				return
@@ -625,7 +643,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				http.Error(w, "invalid credentials", 401)
 				return
 			}
-			result, insertErr := db.Exec("INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject) VALUES(?,?,?,0,?) ON CONFLICT(username) DO NOTHING", input.Username, make([]byte, 16), make([]byte, 32), subject)
+			result, insertErr := db.Exec("INSERT INTO users(username,salt,password_hash,is_admin,ldap_subject,display_name) VALUES(?,?,?,0,?,?) ON CONFLICT(username) DO NOTHING", input.Username, make([]byte, 16), make([]byte, 32), subject, ldapDisplayName)
 			if insertErr != nil {
 				http.Error(w, "internal error", 500)
 				return
@@ -660,7 +678,7 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 				http.Error(w, "invalid credentials", 401)
 				return
 			}
-			subject2, authenticated, authErr := ldapAuthenticate(input.Username, input.Password)
+			subject2, ldapDisplayName2, authenticated, authErr := ldapAuthenticate(input.Username, input.Password)
 			if authErr != nil {
 				http.Error(w, "authentication unavailable", 503)
 				return
@@ -668,6 +686,9 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			if !authenticated || subject2 != subject {
 				http.Error(w, "invalid credentials", 401)
 				return
+			}
+			if ldapDisplayName2 != "" {
+				_, _ = db.Exec("UPDATE users SET display_name=? WHERE id=?", ldapDisplayName2, id)
 			}
 		}
 		token, err := randomToken()
@@ -714,8 +735,8 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		setTokenCookie(w, cookieName, token, secureCookie, true, accessExpires, int(time.Until(accessExpires).Seconds()))
 		setTokenCookie(w, refreshCookieName, refresh, secureCookie, true, refreshExpires, int(time.Until(refreshExpires).Seconds()))
 		setTokenCookie(w, refreshCookieName+"-csrf", csrf, secureCookie, false, refreshExpires, int(time.Until(refreshExpires).Seconds()))
-		var language string
-		if err := db.QueryRow("SELECT language FROM users WHERE id = ?", id).Scan(&language); err != nil {
+		var language, displayName string
+		if err := db.QueryRow("SELECT language, display_name FROM users WHERE id = ?", id).Scan(&language, &displayName); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
@@ -726,13 +747,14 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
-			"username":    input.Username,
-			"csrf_token":  csrf,
-			"language":    language,
-			"is_admin":    isAdmin,
-			"role_id":     roleID,
-			"role_name":   roleName,
-			"permissions": perms,
+			"username":     input.Username,
+			"display_name": displayName,
+			"csrf_token":   csrf,
+			"language":     language,
+			"is_admin":     isAdmin,
+			"role_id":      roleID,
+			"role_name":    roleName,
+			"permissions":  perms,
 		})
 	}))
 	session := func(w http.ResponseWriter, r *http.Request) (string, string, string, bool) {
@@ -932,9 +954,9 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 			return
 		}
 		var userID int64
-		var language string
+		var language, displayName string
 		var isAdmin bool
-		if err := db.QueryRow("SELECT id, language, is_admin FROM users WHERE username = ? AND active = 1", username).Scan(&userID, &language, &isAdmin); err != nil {
+		if err := db.QueryRow("SELECT id, language, is_admin, display_name FROM users WHERE username = ? AND active = 1", username).Scan(&userID, &language, &isAdmin, &displayName); err != nil {
 			http.Error(w, "internal error", 500)
 			return
 		}
@@ -945,13 +967,14 @@ func authHandler(db *sql.DB, origin string, trustedProxy netip.Addr, timezone *t
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
-			"username":    username,
-			"csrf_token":  csrf,
-			"language":    language,
-			"is_admin":    isAdmin,
-			"role_id":     roleID,
-			"role_name":   roleName,
-			"permissions": perms,
+			"username":     username,
+			"display_name": displayName,
+			"csrf_token":   csrf,
+			"language":     language,
+			"is_admin":     isAdmin,
+			"role_id":      roleID,
+			"role_name":    roleName,
+			"permissions":  perms,
 		})
 	})
 	mux.HandleFunc("PUT /api/session/language", post(func(w http.ResponseWriter, r *http.Request) {
