@@ -251,17 +251,26 @@ func rejectEndedOccurrences(tx *sql.Tx, id int64, scope string, splitOrig *int64
 	if !from.Before(time.Unix(now, 0).Add(time.Second)) {
 		return nil
 	}
-	occurrences, err := recurrence.Expand(stored.Rule, from, time.Unix(now, 0).Add(time.Second))
-	if err != nil {
-		return err
-	}
-	for _, occurrence := range occurrences {
-		original := occurrence.Start.Unix()
-		if original >= fromOriginal && occurrence.End.Unix() <= now {
-			if _, exists := identities[original]; !exists {
-				return errBookingEnded
+	// Scan bounded windows so long unmaterialized histories cannot exceed MaxOccurrences.
+	through := time.Unix(now, 0).Add(time.Second)
+	for from.Before(through) {
+		end := from.AddDate(1, 0, 0)
+		if end.After(through) {
+			end = through
+		}
+		occurrences, err := recurrence.Expand(stored.Rule, from, end)
+		if err != nil {
+			return err
+		}
+		for _, occurrence := range occurrences {
+			original := occurrence.Start.Unix()
+			if original >= fromOriginal && occurrence.End.Unix() <= now {
+				if _, exists := identities[original]; !exists {
+					return errBookingEnded
+				}
 			}
 		}
+		from = end
 	}
 	return nil
 }
@@ -294,14 +303,15 @@ func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in se
 	if sCanceled || sVersion != version {
 		return errSeriesConflict
 	}
-	if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, time.Now().Unix()); err != nil {
+	checkedAt := time.Now().Unix()
+	if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, checkedAt); err != nil {
 		return err
 	}
-	var minOrig sql.NullInt64
-	if err = tx.QueryRow("SELECT MIN(original_starts) FROM series_occurrences WHERE series_id=?", id).Scan(&minOrig); err != nil {
+	var hasOccurrences bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM series_occurrences WHERE series_id=?)", id).Scan(&hasOccurrences); err != nil {
 		return err
 	}
-	if !minOrig.Valid {
+	if !hasOccurrences {
 		return sql.ErrNoRows
 	}
 	cancelAll := in.Scope == "all"
@@ -315,11 +325,20 @@ func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in se
 		if !exists {
 			return sql.ErrNoRows
 		}
-		if splitOrig <= minOrig.Int64 {
+		var stored storedSeriesRule
+		if err = json.Unmarshal([]byte(rawRule), &stored); err != nil {
+			return err
+		}
+		if splitOrig <= stored.Rule.Start.Unix() {
 			cancelAll = true
 		}
 	}
 	now := time.Now().Unix()
+	if now != checkedAt {
+		if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, now); err != nil {
+			return err
+		}
+	}
 	if cancelAll {
 		if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) SELECT ?,series_id,original_starts,'cancel',? FROM series_occurrences WHERE series_id=? AND canceled=0", actor, now, id); err != nil {
 			return err
@@ -364,6 +383,12 @@ func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in se
 	}{truncated, stored.Location})
 	if err != nil {
 		return err
+	}
+	if latest := time.Now().Unix(); latest != now {
+		now = latest
+		if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, now); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) SELECT ?,series_id,original_starts,'cancel',? FROM series_occurrences WHERE series_id=? AND original_starts>=? AND canceled=0", actor, now, id, splitOrig); err != nil {
 		return err
@@ -501,7 +526,8 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 	if sCanceled || sVersion != in.Version {
 		return errSeriesConflict
 	}
-	if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, time.Now().Unix()); err != nil {
+	checkedAt := time.Now().Unix()
+	if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, checkedAt); err != nil {
 		return err
 	}
 	var storedOld storedSeriesRule
@@ -549,7 +575,7 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 		if !found {
 			return sql.ErrNoRows
 		}
-		if splitOrig <= existing[0].originalStarts {
+		if splitOrig <= storedOld.Rule.Start.Unix() {
 			inPlace = true
 		}
 	}
@@ -609,7 +635,7 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 		if excSet[s] {
 			continue
 		}
-		if o.End.Unix() <= time.Now().Unix() {
+		if o.End.Unix() <= checkedAt {
 			return errBookingEndInPast
 		}
 		effective = append(effective, effectiveInterval{roomID: in.RoomID, starts: s, ends: o.End.Unix(), isExc: false})
@@ -702,7 +728,24 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 
 	now := time.Now().Unix()
 	updateDetail := encodeScheduleDiff(tx, oldSeries.RoomID, oldSeries.Title, oldSeries.Organizer, oldSeries.Private, storedOld.Rule.Start.Unix(), 0, in.RoomID, in.Title, in.Organizer, in.Private, rule.Start.Unix(), 0, seriesRuleChanges(storedOld.Rule, rule)...)
+	checkTimes := func() error {
+		now = time.Now().Unix()
+		if now != checkedAt {
+			if err := rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, now); err != nil {
+				return err
+			}
+		}
+		for _, iv := range effective {
+			if iv.ends <= now {
+				return errBookingEndInPast
+			}
+		}
+		return nil
+	}
 	if inPlace {
+		if err = checkTimes(); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(`DELETE FROM series_occurrences WHERE series_id=? AND NOT (version>1 OR canceled=1 OR skipped=1 OR room_id IS NOT NULL OR title IS NOT NULL OR organizer IS NOT NULL OR private IS NOT NULL OR starts!=original_starts OR EXISTS(SELECT 1 FROM occurrence_audit a WHERE a.series_id=series_occurrences.series_id AND a.original_starts=series_occurrences.original_starts))`, id); err != nil {
 			return err
 		}
@@ -762,6 +805,9 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 		Location string          `json:"location"`
 	}{truncatedOld, storedOld.Location})
 	if err != nil {
+		return err
+	}
+	if err = checkTimes(); err != nil {
 		return err
 	}
 	res, err := tx.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(?,?,?,?,?,?,?)", in.RoomID, in.Title, in.Organizer, in.Private, string(encoded), actor, horizon.Unix())

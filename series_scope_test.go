@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -91,27 +92,204 @@ func snapshotSeriesScope(t *testing.T, db *sql.DB, id int64) (string, string, st
 	return series, occurrences.String(), audit
 }
 
-func TestSeriesFromCannotCreateEndedOccurrence(t *testing.T) {
-	db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
-	now := time.Now().UTC().Truncate(time.Second)
-	start := now.Add(48 * time.Hour)
-	created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{
-		"room_id": 1, "title": "Future", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
-	}, nil)
-	if created.Code != http.StatusCreated {
-		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+func TestSeriesScopeCannotCreateEndedOccurrence(t *testing.T) {
+	for _, scope := range []string{"all", "from"} {
+		t.Run(scope, func(t *testing.T) {
+			db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+			now := time.Now().UTC().Truncate(time.Second)
+			start := now.Add(48 * time.Hour)
+			created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{
+				"room_id": 1, "title": "Future", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
+			}, nil)
+			if created.Code != http.StatusCreated {
+				t.Fatalf("create: %d %s", created.Code, created.Body.String())
+			}
+			beforeSeries, beforeOccurrences, beforeAudit := snapshotSeriesScope(t, db, 1)
+			response := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
+				"scope": scope, "original_starts": start.Add(24 * time.Hour).Unix(), "version": 1,
+				"room_id": 1, "title": "Moved", "organizer": "admin", "starts": now.Add(-2 * time.Hour).Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 2,
+			}, nil)
+			if response.Code != http.StatusConflict || strings.TrimSpace(response.Body.String()) != "booking_end_in_past" {
+				t.Fatalf("past replacement: %d %s", response.Code, response.Body.String())
+			}
+			series, occurrences, audit := snapshotSeriesScope(t, db, 1)
+			if series != beforeSeries || occurrences != beforeOccurrences || audit != beforeAudit {
+				t.Fatal("rejected update changed series")
+			}
+		})
 	}
-	beforeSeries, beforeOccurrences, beforeAudit := snapshotSeriesScope(t, db, 1)
-	response := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
-		"scope": "from", "original_starts": start.Add(24 * time.Hour).Unix(), "version": 1,
-		"room_id": 1, "title": "Moved", "organizer": "admin", "starts": now.Add(-2 * time.Hour).Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 2,
-	}, nil)
-	if response.Code != http.StatusConflict || strings.TrimSpace(response.Body.String()) != "booking_end_in_past" {
-		t.Fatalf("past replacement: %d %s", response.Code, response.Body.String())
+}
+
+func TestSeriesScopeActualEndPolicy(t *testing.T) {
+	for _, operation := range []string{"update", "cancel"} {
+		for _, scope := range []string{"all", "from"} {
+			for _, scenario := range []string{"ended", "unmaterialized", "moved_to_past", "moved_to_future", "ongoing", "canceled", "skipped"} {
+				t.Run(operation+"/"+scope+"/"+scenario, func(t *testing.T) {
+					db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+					now := time.Now().UTC().Truncate(time.Second)
+					start := now.Add(24 * time.Hour)
+					if scenario != "moved_to_past" {
+						start = now.Add(-24 * time.Hour)
+					}
+					rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 2, Count: 3, Duration: 30 * time.Minute}
+					if scope == "from" {
+						rule.Start = start.Add(-48 * time.Hour)
+						rule.Count++
+					}
+					raw, err := json.Marshal(storedSeriesRule{Rule: rule, Location: "UTC"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'Series','admin',0,?,1,?)", string(raw), start.AddDate(1, 0, 0).Unix()); err != nil {
+						t.Fatal(err)
+					}
+					for i := 0; i < 3; i++ {
+						original := start.Add(time.Duration(i) * 48 * time.Hour).Unix()
+						if _, err := db.Exec("INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,?,?,?)", original, original, original+1800); err != nil {
+							t.Fatal(err)
+						}
+					}
+					switch scenario {
+					case "unmaterialized":
+						_, err = db.Exec("DELETE FROM series_occurrences WHERE original_starts=?", start.Unix())
+					case "moved_to_past":
+						_, err = db.Exec("UPDATE series_occurrences SET starts=?,ends=?,version=2 WHERE original_starts=?", now.Add(-2*time.Hour).Unix(), now.Add(-time.Hour).Unix(), start.Unix())
+					case "moved_to_future":
+						_, err = db.Exec("UPDATE series_occurrences SET starts=?,ends=?,version=2 WHERE original_starts=?", now.Add(2*time.Hour).Unix(), now.Add(3*time.Hour).Unix(), start.Unix())
+					case "ongoing":
+						_, err = db.Exec("UPDATE series_occurrences SET starts=?,ends=?,version=2 WHERE original_starts=?", now.Add(-time.Hour).Unix(), now.Add(time.Hour).Unix(), start.Unix())
+					case "canceled", "skipped":
+						_, err = db.Exec("UPDATE series_occurrences SET canceled=1,skipped=?,version=2 WHERE original_starts=?", scenario == "skipped", start.Unix())
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					beforeSeries, beforeOccurrences, beforeAudit := snapshotSeriesScope(t, db, 1)
+					var beforeOccurrenceAudit int
+					if err := db.QueryRow("SELECT COUNT(*) FROM occurrence_audit").Scan(&beforeOccurrenceAudit); err != nil {
+						t.Fatal(err)
+					}
+					body := map[string]any{"scope": scope, "original_starts": start.Unix()}
+					path := "/api/series/1/cancel"
+					if operation == "update" {
+						path = "/api/series/1"
+						body["version"], body["room_id"], body["title"], body["organizer"] = 1, 1, "Changed", "admin"
+						body["starts"], body["duration_seconds"], body["frequency"], body["interval"], body["count"] = start.Unix(), 1800, 1, 2, 3
+					}
+					response := doSeriesReq(t, h, "POST", path, token, csrf, body, map[string]string{"If-Match": "1"})
+					rejected := scenario == "ended" || scenario == "unmaterialized" || scenario == "moved_to_past"
+					if rejected {
+						if response.Code != http.StatusConflict || strings.TrimSpace(response.Body.String()) != "booking_ended" {
+							t.Fatalf("ended scope: %d %s", response.Code, response.Body.String())
+						}
+						series, occurrences, audit := snapshotSeriesScope(t, db, 1)
+						var occurrenceAudit, seriesCount int
+						if err := db.QueryRow("SELECT COUNT(*) FROM occurrence_audit").Scan(&occurrenceAudit); err != nil {
+							t.Fatal(err)
+						}
+						if err := db.QueryRow("SELECT COUNT(*) FROM booking_series").Scan(&seriesCount); err != nil {
+							t.Fatal(err)
+						}
+						if series != beforeSeries || occurrences != beforeOccurrences || audit != beforeAudit || occurrenceAudit != beforeOccurrenceAudit || seriesCount != 1 {
+							t.Fatal("rejected scope changed series, occurrences or audit")
+						}
+					} else if response.Code != http.StatusNoContent {
+						t.Fatalf("allowed scope: %d %s", response.Code, response.Body.String())
+					}
+				})
+			}
+		}
 	}
-	series, occurrences, audit := snapshotSeriesScope(t, db, 1)
-	if series != beforeSeries || occurrences != beforeOccurrences || audit != beforeAudit {
-		t.Fatal("rejected update changed series")
+}
+
+func TestSeriesFromPreservesUnmaterializedHistory(t *testing.T) {
+	for _, operation := range []string{"update", "cancel"} {
+		t.Run(operation, func(t *testing.T) {
+			db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+			now := time.Now().UTC().Truncate(time.Second)
+			start, split := now.Add(-48*time.Hour), now.Add(24*time.Hour)
+			rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Count: 5, Duration: 30 * time.Minute}
+			raw, err := json.Marshal(storedSeriesRule{Rule: rule, Location: "UTC"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'History','admin',0,?,1,?)", string(raw), split.Add(48*time.Hour).Unix()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,?,?,?)", split.Unix(), split.Unix(), split.Add(30*time.Minute).Unix()); err != nil {
+				t.Fatal(err)
+			}
+			body := map[string]any{"scope": "from", "original_starts": split.Unix()}
+			path := "/api/series/1/cancel"
+			if operation == "update" {
+				path = "/api/series/1"
+				body["version"], body["room_id"], body["title"], body["organizer"] = 1, 1, "Tail", "admin"
+				body["starts"], body["duration_seconds"], body["frequency"], body["interval"], body["count"] = split.Unix(), 1800, 1, 1, 2
+			}
+			response := doSeriesReq(t, h, "POST", path, token, csrf, body, map[string]string{"If-Match": "1"})
+			if response.Code != http.StatusNoContent {
+				t.Fatalf("future tail: %d %s", response.Code, response.Body.String())
+			}
+			var canceled bool
+			var stored storedSeriesRule
+			var encoded string
+			if err := db.QueryRow("SELECT canceled,rule FROM booking_series WHERE id=1").Scan(&canceled, &encoded); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(encoded), &stored); err != nil {
+				t.Fatal(err)
+			}
+			if canceled || !stored.Rule.Start.Equal(start) || stored.Rule.Count != 3 {
+				t.Fatalf("future-only scope changed history: canceled=%v rule=%s", canceled, encoded)
+			}
+			stored.Rule.Location = time.UTC
+			history, err := recurrence.Expand(stored.Rule, start, split)
+			if err != nil || len(history) != 3 || !history[0].Start.Equal(start) {
+				t.Fatalf("historical occurrences no longer expand: %v %v", history, err)
+			}
+		})
+	}
+}
+
+func TestRejectEndedOccurrencesHistoryAndBoundary(t *testing.T) {
+	for _, scenario := range []string{"long_unmaterialized", "ends_equal_now", "ends_after_now"} {
+		t.Run(scenario, func(t *testing.T) {
+			db, _, _, _ := setupSeriesScopeTest(t, time.UTC)
+			now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+			start := now.Add(-30 * time.Minute)
+			if scenario == "long_unmaterialized" {
+				start = time.Date(1900, 1, 1, 12, 0, 0, 0, time.UTC)
+			}
+			rule := recurrence.Rule{Start: start, Location: time.UTC, Frequency: recurrence.Daily, Interval: 1, Duration: 30 * time.Minute}
+			if scenario == "ends_after_now" {
+				rule.Duration += time.Second
+			}
+			if scenario == "long_unmaterialized" {
+				if _, err := recurrence.Expand(rule, start, now.Add(time.Second)); !errors.Is(err, recurrence.ErrLimit) {
+					t.Fatalf("fixture must exceed single expansion limit: %v", err)
+				}
+			}
+			raw, err := json.Marshal(storedSeriesRule{Rule: rule, Location: "UTC"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id,checked_through) VALUES(1,'Boundary','admin',0,?,1,?)", string(raw), now.Unix()); err != nil {
+				t.Fatal(err)
+			}
+			tx, err := db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			err = rejectEndedOccurrences(tx, 1, "all", nil, now.Unix())
+			if scenario == "ends_after_now" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if !errors.Is(err, errBookingEnded) {
+				t.Fatalf("expected booking_ended, got %v", err)
+			}
+		})
 	}
 }
 

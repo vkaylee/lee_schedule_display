@@ -2,11 +2,16 @@
 
 ## Khóa sửa/hủy booking đã kết thúc
 
-- [ ] Lịch đơn: chặn backend, xử lý UI và test các mốc thời gian, lỗi, audit và version.
-- [ ] Một buổi lặp: áp dụng cùng quy tắc với giờ kết thúc thực tế, bao gồm ngoại lệ dời giờ; cập nhật UI và test.
-- [ ] Checkpoint 1: kiểm thử luồng lịch đơn và một buổi lặp.
-- [ ] Phạm vi chuỗi: từ chối nguyên tử khi phạm vi có buổi đã kết thúc; kiểm tra ngoại lệ, buổi chưa materialize, UI và test.
-- [ ] Checkpoint 2: chạy `leedevkit test all --json`, kiểm tra UI trên môi trường dev và báo kết quả.
+- [x] Lịch đơn: chặn backend, xử lý UI và test các mốc thời gian, lỗi, audit và version. Browser ngày 2026-12-02 xác nhận sửa/hủy khi đang diễn ra, chặn giờ kết thúc mới quá khứ; form mở trước khi lịch hết hạn, gửi sau giờ kết thúc cũ trả `409 booking_ended`, thông báo đúng, giờ đã lưu không đổi và nút sửa/hủy bị vô hiệu hóa.
+- [x] Một buổi lặp: áp dụng cùng quy tắc với giờ kết thúc thực tế, bao gồm ngoại lệ dời giờ; cập nhật UI và test. Browser ngày 2026-12-02: dời buổi có định danh gốc ngày tương lai sang đang diễn ra, sửa tiếp trả 204; sau giờ kết thúc thực tế nút sửa/hủy disabled, hủy toàn chuỗi trả `409 booking_ended`. Xác nhận hủy mở trước hết hạn thực tế `15:44`, bấm lúc `15:44:07`: không gửi request hủy, hiện đúng “This occurrence has ended and cannot be canceled.”.
+- [x] Checkpoint 1: kiểm thử luồng lịch đơn và một buổi lặp qua API và browser trên DB thử riêng; lỗi hết hạn khi form mở đã được server từ chối.
+- [x] Phạm vi chuỗi: từ chối nguyên tử khi phạm vi có buổi đã kết thúc; kiểm tra ngoại lệ, buổi chưa materialize, UI và test. Hành vi lịch sử canceled/skipped có sẵn được theo dõi riêng bên dưới, không thay đổi trong tác vụ này.
+  - [x] API `all`/`from`: thêm ma trận sửa/hủy với buổi đã kết thúc, chưa materialize, ngoại lệ dời hai hướng, đang diễn ra, canceled/skipped; kiểm tra rollback/version/audit khi từ chối.
+  - [x] Sửa `from` không được suy ra toàn chuỗi từ dòng materialize sớm nhất; giữ rule lịch sử và kiểm tra lịch sử vẫn expand được.
+  - [x] Chia cửa sổ kiểm tra lịch sử theo năm, kiểm thử vượt giới hạn một lần `Expand` và biên `ends == now`; kiểm tra lại thời gian trước ghi.
+  - [x] Browser với backend mới ngày 2026-12-02 trên DB tmpfs đã được phép tạo lại: sửa/hủy `all` và `from` chứa buổi quá khứ trả `409 booking_ended` và thông báo đúng; nút sửa/hủy từng buổi quá khứ disabled; sửa phần đuôi tương lai và hủy từ buổi tương lai trả 204, giữ phần lịch sử. Lịch đơn đang diễn ra sửa/hủy 204; nhập giờ kết thúc mới quá khứ bị chặn.
+  - [ ] Rà soát riêng hành vi có sẵn: hủy `from` xóa các row canceled/skipped trong phần đuôi cùng ngoại lệ của chúng. Chưa thay đổi chính sách lịch sử trong bản sửa khóa booking.
+- [x] Checkpoint 2: `leedevkit test all --json` ngày 2026-12-02 đạt unit, integration và lint (3/3, không skip); browser backend mới đã xác nhận `all`/`from`, lịch đơn đang diễn ra, hết hạn khi form mở, ngoại lệ dời giờ và thông báo khi xác nhận hủy hết hạn cho lịch đơn lẫn buổi lặp. Lịch đơn kết thúc `15:39`, xác nhận lúc `15:39:22`: không gửi request hủy, hiện đúng “This booking has ended and cannot be canceled.”. Phòng thử hiển thị `Overdue`: worker quét ngay lúc startup khi chưa có phòng rồi mỗi giờ (`main.go:192`), chưa có lượt scan riêng cho phòng mới; không đổi worker trong tác vụ này. Console có 409 cố ý và 401 cả trước đăng nhập lẫn một đợt tải lại phiên; chưa điều tra 401 ngoài phạm vi khóa booking.
 - Chi tiết: [plan.md](plan.md#khóa-sửahủy-booking-đã-kết-thúc).
 
 Chi tiết, điều kiện nghiệm thu, kiểm thử và phụ thuộc: xem [plan.md](plan.md). Tác vụ 1 chưa hoàn tất: rủi ro giới hạn đăng nhập và kiểm thử trên hạ tầng proxy thực còn chặn triển khai; bằng chứng và đề xuất tại [auth-threat-model.md](auth-threat-model.md).
