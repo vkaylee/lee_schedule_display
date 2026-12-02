@@ -64,7 +64,9 @@ export APP_ORIGIN=https://schedule.example.com
 docker compose -p schedule-prod -f docker-compose.prod.example.yml up -d
 ```
 
-Compose giữ SQLite trong volume `schedule_data`, chỉ chạy một instance và chỉ mở cổng trên loopback. Cấu hình reverse proxy HTTPS trên host, chuyển tiếp đến `127.0.0.1:8080`; bảo đảm proxy hỗ trợ SSE như hướng dẫn ở trên. Thay `APP_PORT` nếu cổng đã được dùng. `APP_ORIGIN` phải là origin HTTPS thực tế; đổi `APP_TIMEZONE` trước khi tạo lịch. Bảo vệ volume và bản sao lưu như secret. Không dùng `docker compose down -v` vì sẽ xóa dữ liệu.
+Compose giữ SQLite trong volume `schedule_data`, chỉ chạy một instance và mặc định chỉ mở cổng trên loopback. Với reverse proxy HTTPS trên cùng host, chuyển tiếp đến `127.0.0.1:8080`. Với proxy trên máy khác, đặt `APP_BIND_ADDRESS` thành IP mạng của host ứng dụng và cấu hình firewall chỉ cho IP proxy truy cập cổng đã publish; xác minh firewall áp dụng cho traffic Docker và kiểm tra truy cập từ một máy khác bị chặn. `APP_BIND_ADDRESS=0.0.0.0` mở cổng trên mọi IPv4 interface, không tự giới hạn nguồn truy cập.
+
+Để ghi IP client và giới hạn đăng nhập theo IP qua proxy, đặt `TRUSTED_PROXY_IP` thành IP kết nối trực tiếp mà ứng dụng nhìn thấy, không nhất thiết là IP mạng của proxy. Nếu IP đó là Docker gateway dùng chung, chỉ tin gateway sau khi đã bảo đảm không có nguồn không tin cậy nào khác kết nối được backend qua gateway. Proxy phải ghi đè `X-Real-IP`; xem hướng dẫn trusted proxy ở trên. Bảo đảm proxy hỗ trợ SSE. Thay `APP_PORT` nếu cổng đã được dùng. `APP_ORIGIN` phải là origin HTTPS thực tế; đổi `APP_TIMEZONE` trước khi tạo lịch. Bảo vệ volume và bản sao lưu như secret. Không dùng `docker compose down -v` vì sẽ xóa dữ liệu.
 
 Tạo admin lần đầu qua giao diện web khi chưa có tài khoản nào:
 
