@@ -119,6 +119,84 @@ func TestBookingConflictConcurrent(t *testing.T) {
 	}
 }
 
+func TestEndedBookingCannotBeUpdatedOrCanceled(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(&WriteDB{db}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'); INSERT INTO rooms(name) VALUES('room')"); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("a", 43)
+	if _, err := db.Exec("INSERT INTO sessions VALUES (?,1,'csrf',?)", tokenHash(token), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'ended','admin',0,?,?)", time.Now().Add(-2*time.Hour).Unix(), time.Now().Add(-time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithTimezone(db, "https://example.test", netip.Addr{}, time.UTC)
+	request := func(path, body string, version string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://example.test"+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://example.test")
+		r.Header.Set("X-CSRF-Token", "csrf")
+		if version != "" {
+			r.Header.Set("If-Match", version)
+		}
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	body := `{"room_id":1,"title":"changed","organizer":"admin","private":false,"starts":1700000000,"ends":1700003600,"version":1}`
+	for _, tc := range []struct {
+		name, path, body, version, want string
+	}{
+		{"update ended", "/api/bookings/1", body, "", "booking_ended"},
+		{"cancel ended", "/api/bookings/1/cancel", "", "1", "booking_ended"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := request(tc.path, tc.body, tc.version)
+			if w.Code != http.StatusConflict || strings.TrimSpace(w.Body.String()) != tc.want {
+				t.Fatalf("got %d %q, want 409 %q", w.Code, w.Body.String(), tc.want)
+			}
+		})
+	}
+	if _, err := db.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'active','admin',0,?,?)", time.Now().Add(time.Hour).Unix(), time.Now().Add(2*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	pastEnd := fmt.Sprintf(`{"room_id":1,"title":"active","organizer":"admin","private":false,"starts":%d,"ends":%d,"version":1}`, time.Now().Add(-2*time.Hour).Unix(), time.Now().Add(-time.Hour).Unix())
+	w := request("/api/bookings/2", pastEnd, "")
+	if w.Code != http.StatusConflict || strings.TrimSpace(w.Body.String()) != "booking_end_in_past" {
+		t.Fatalf("got %d %q, want 409 booking_end_in_past", w.Code, w.Body.String())
+	}
+	var canceled bool
+	var version int
+	if err := db.QueryRow("SELECT canceled,version FROM bookings WHERE id=1").Scan(&canceled, &version); err != nil || canceled || version != 1 {
+		t.Fatalf("ended booking mutated: canceled=%v version=%d err=%v", canceled, version, err)
+	}
+	var audits int
+	if err := db.QueryRow("SELECT count(*) FROM booking_audit").Scan(&audits); err != nil || audits != 0 {
+		t.Fatalf("unexpected audit entries: %d, %v", audits, err)
+	}
+	if _, err := db.Exec("INSERT INTO bookings(room_id,title,organizer,private,starts,ends) VALUES(1,'live','admin',0,?,?)", time.Now().Add(-time.Hour).Unix(), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	liveBody := fmt.Sprintf(`{"room_id":1,"title":"edited live","organizer":"admin","private":false,"starts":%d,"ends":%d,"version":1}`, time.Now().Add(-time.Hour).Unix(), time.Now().Add(time.Hour).Unix())
+	w = request("/api/bookings/3", liveBody, "")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("update live booking: got %d %q", w.Code, w.Body.String())
+	}
+	w = request("/api/bookings/3/cancel", "", "2")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("cancel live booking: got %d %q", w.Code, w.Body.String())
+	}
+}
+
 func TestBookingAndSeriesCreatedBy(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -146,16 +224,16 @@ func TestBookingAndSeriesCreatedBy(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Town Hall","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600,"created_by_username":"spoof"}`, jdoeToken); w.Code != 400 {
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Town Hall","organizer":"Speaker A","private":false,"starts":1893456000,"ends":1893459600,"created_by_username":"spoof"}`, jdoeToken); w.Code != 400 {
 		t.Fatalf("expected strict JSON rejection, got %d", w.Code)
 	}
-	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Town Hall","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600}`, jdoeToken); w.Code != 201 {
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Town Hall","organizer":"Speaker A","private":false,"starts":1893456000,"ends":1893459600}`, jdoeToken); w.Code != 201 {
 		t.Fatalf("create booking=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/bookings/1", `{"room_id":1,"title":"Town Hall Updated","organizer":"Speaker A","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, editorToken); w.Code != 204 {
+	if w := req("POST", "/api/bookings/1", `{"room_id":1,"title":"Town Hall Updated","organizer":"Speaker A","private":false,"starts":1893456000,"ends":1893459600,"version":1}`, editorToken); w.Code != 204 {
 		t.Fatalf("update booking=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Fresh Booking","organizer":"Speaker C","private":false,"starts":1700005000,"ends":1700006000}`, jdoeToken); w.Code != 201 {
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Fresh Booking","organizer":"Speaker C","private":false,"starts":1893460000,"ends":1893461000}`, jdoeToken); w.Code != 201 {
 		t.Fatalf("create fresh booking=%d %s", w.Code, w.Body.String())
 	}
 	list := req("GET", "/api/bookings", "", jdoeToken)
@@ -225,22 +303,22 @@ func TestBookingAndSeriesAuditAPI(t *testing.T) {
 	if w := req("GET", "/api/bookings/audit", "", ""); w.Code != 401 {
 		t.Fatalf("unauth=%d", w.Code)
 	}
-	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Sprint","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600}`, aliceToken); w.Code != 201 {
+	if w := req("POST", "/api/bookings", `{"room_id":1,"title":"Sprint","organizer":"Host","private":false,"starts":1893456000,"ends":1893459600}`, aliceToken); w.Code != 201 {
 		t.Fatalf("create booking=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/bookings/1", `{"room_id":2,"title":"Sprint v2","organizer":"Host","private":false,"starts":1700000000,"ends":1700003600,"version":1}`, bobToken); w.Code != 204 {
+	if w := req("POST", "/api/bookings/1", `{"room_id":2,"title":"Sprint v2","organizer":"Host","private":false,"starts":1893456000,"ends":1893459600,"version":1}`, bobToken); w.Code != 204 {
 		t.Fatalf("update booking=%d %s", w.Code, w.Body.String())
 	}
 	if w := req("POST", "/api/bookings/1/cancel", "", bobToken, "If-Match", "2"); w.Code != 204 {
 		t.Fatalf("cancel booking=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/series", `{"room_id":1,"title":"Standup","organizer":"Lead","private":false,"starts":1700010000,"duration_seconds":1800,"frequency":1,"interval":1,"count":2,"exceptions":[{"original_starts":1700010000,"action":"skip"}]}`, aliceToken); w.Code != 201 {
+	if w := req("POST", "/api/series", `{"room_id":1,"title":"Standup","organizer":"Lead","private":false,"starts":1893462000,"duration_seconds":1800,"frequency":1,"interval":1,"count":2,"exceptions":[{"original_starts":1893462000,"action":"skip"}]}`, aliceToken); w.Code != 201 {
 		t.Fatalf("create series=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/series/1/occurrences/1700096400", `{"room_id":2,"title":"Standup Room 2","organizer":"Lead","private":false,"starts":1700096400,"ends":1700098200,"version":1}`, bobToken); w.Code != 204 {
+	if w := req("POST", "/api/series/1/occurrences/1893548400", `{"room_id":2,"title":"Standup Room 2","organizer":"Lead","private":false,"starts":1893548400,"ends":1893550200,"version":1}`, bobToken); w.Code != 204 {
 		t.Fatalf("update occurrence=%d %s", w.Code, w.Body.String())
 	}
-	if w := req("POST", "/api/series/1", `{"scope":"all","version":1,"room_id":1,"title":"Standup Renamed","organizer":"Lead 2","private":false,"starts":1700010000,"duration_seconds":2700,"frequency":1,"interval":1,"count":2}`, bobToken); w.Code != 204 {
+	if w := req("POST", "/api/series/1", `{"scope":"all","version":1,"room_id":1,"title":"Standup Renamed","organizer":"Lead 2","private":false,"starts":1893462000,"duration_seconds":2700,"frequency":1,"interval":1,"count":2}`, bobToken); w.Code != 204 {
 		t.Fatalf("update series=%d %s", w.Code, w.Body.String())
 	}
 	if w := req("POST", "/api/series/1/cancel", `{"scope":"all"}`, bobToken, "If-Match", "2"); w.Code != 204 {

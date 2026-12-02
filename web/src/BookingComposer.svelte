@@ -636,6 +636,10 @@
         formError = ['Giờ kết thúc phải sau giờ bắt đầu.', 'End time must be after start time.'];
         return;
       }
+      if (id && end <= Math.floor(Date.now() / 1000)) {
+        formError = ['Giờ kết thúc phải sau thời điểm hiện tại.', 'End time must be in the future.'];
+        return;
+      }
       const url = occurrenceTarget
         ? `/api/series/${occurrenceTarget.series}/occurrences/${occurrenceTarget.original}`
         : id
@@ -655,7 +659,16 @@
         }),
       });
       if (response.status === 409) {
-        formError = ['Lịch đã thay đổi hoặc phòng có lịch trùng. Tải lại và thử lại.', 'Booking changed or overlaps another booking. Reload and try again.'];
+        const reason = (await response.text()).trim();
+        if (reason === 'booking_ended') {
+          formError = occurrenceTarget
+            ? ['Buổi này đã kết thúc và không thể sửa.', 'This occurrence has ended and cannot be edited.']
+            : ['Lịch đã kết thúc và không thể sửa.', 'This booking has ended and cannot be edited.'];
+        } else if (reason === 'booking_end_in_past') {
+          formError = ['Giờ kết thúc phải sau thời điểm hiện tại.', 'End time must be in the future.'];
+        } else {
+          formError = ['Lịch đã thay đổi hoặc phòng có lịch trùng. Tải lại và thử lại.', 'Booking changed or overlaps another booking. Reload and try again.'];
+        }
         return;
       }
       if (!response.ok) throw new Error();
@@ -763,9 +776,15 @@
         });
         if (response.status === 409) {
           const message = await response.text();
-          formError = message.includes('exception_conflict')
-            ? ['Không thể sửa hoặc tách chuỗi vì một ngoại lệ sẽ mất giờ gốc. Hãy sửa hoặc hủy ngoại lệ đó trước.', 'Cannot modify or split series because an exception would lose its original start. Resolve that exception first.']
-            : ['Chuỗi đã thay đổi hoặc có lịch trùng.', 'Series changed or booking conflict.'];
+          if (message.includes('booking_ended')) {
+            formError = ['Phạm vi đã chọn có buổi đã kết thúc; không thể sửa chuỗi.', 'The selected scope includes an ended occurrence; the series cannot be edited.'];
+          } else if (message.includes('booking_end_in_past')) {
+            formError = ['Giờ kết thúc của buổi phải sau thời điểm hiện tại.', 'Occurrence end time must be in the future.'];
+          } else {
+            formError = message.includes('exception_conflict')
+              ? ['Không thể sửa hoặc tách chuỗi vì một ngoại lệ sẽ mất giờ gốc. Hãy sửa hoặc hủy ngoại lệ đó trước.', 'Cannot modify or split series because an exception would lose its original start. Resolve that exception first.']
+              : ['Chuỗi đã thay đổi hoặc có lịch trùng.', 'Series changed or booking conflict.'];
+          }
           return;
         }
         if (!response.ok) {

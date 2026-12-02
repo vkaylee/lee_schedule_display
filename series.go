@@ -431,6 +431,8 @@ func registerSeriesHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				w.WriteHeader(204)
 			case errors.Is(err, sql.ErrNoRows):
 				http.Error(w, "not found", 404)
+			case errors.Is(err, errBookingEnded), errors.Is(err, errBookingEndInPast):
+				http.Error(w, err.Error(), http.StatusConflict)
 			case errors.Is(err, errSeriesConflict):
 				http.Error(w, "conflict", http.StatusConflict)
 			case errors.Is(err, errSeriesUnauthorized):

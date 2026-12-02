@@ -356,8 +356,16 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 					http.Error(w, "conflict", http.StatusConflict)
 					return
 				}
+				if oldBooking.Ends <= time.Now().Unix() {
+					http.Error(w, "booking_ended", http.StatusConflict)
+					return
+				}
 			}
 			if action != "cancel" {
+				if action == "update" && b.Ends <= time.Now().Unix() {
+					http.Error(w, "booking_end_in_past", http.StatusConflict)
+					return
+				}
 				var active bool
 				err = tx.QueryRow("SELECT active FROM rooms WHERE id=?", b.RoomID).Scan(&active)
 				if errors.Is(err, sql.ErrNoRows) || err == nil && !active {
@@ -380,6 +388,17 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 				}
 				if conflict {
 					http.Error(w, "conflict", http.StatusConflict)
+					return
+				}
+			}
+			if action != "create" {
+				now := time.Now().Unix()
+				if oldBooking.Ends <= now {
+					http.Error(w, "booking_ended", http.StatusConflict)
+					return
+				}
+				if action == "update" && b.Ends <= now {
+					http.Error(w, "booking_end_in_past", http.StatusConflict)
 					return
 				}
 			}

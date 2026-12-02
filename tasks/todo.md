@@ -1,5 +1,14 @@
 # Checklist triển khai MVP
 
+## Khóa sửa/hủy booking đã kết thúc
+
+- [ ] Lịch đơn: chặn backend, xử lý UI và test các mốc thời gian, lỗi, audit và version.
+- [ ] Một buổi lặp: áp dụng cùng quy tắc với giờ kết thúc thực tế, bao gồm ngoại lệ dời giờ; cập nhật UI và test.
+- [ ] Checkpoint 1: kiểm thử luồng lịch đơn và một buổi lặp.
+- [ ] Phạm vi chuỗi: từ chối nguyên tử khi phạm vi có buổi đã kết thúc; kiểm tra ngoại lệ, buổi chưa materialize, UI và test.
+- [ ] Checkpoint 2: chạy `leedevkit test all --json`, kiểm tra UI trên môi trường dev và báo kết quả.
+- Chi tiết: [plan.md](plan.md#khóa-sửahủy-booking-đã-kết-thúc).
+
 Chi tiết, điều kiện nghiệm thu, kiểm thử và phụ thuộc: xem [plan.md](plan.md). Tác vụ 1 chưa hoàn tất: rủi ro giới hạn đăng nhập và kiểm thử trên hạ tầng proxy thực còn chặn triển khai; bằng chứng và đề xuất tại [auth-threat-model.md](auth-threat-model.md).
 
 ## Organizer autocomplete

@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import {
   normalizeBookings,
+  canModifyBooking,
   organizerSuggestions,
   classifyBookingStatus,
   filterAndPartitionBookings,
@@ -16,6 +17,12 @@ import {
 import { instant } from './timezone.js';
 
 const now = 1796000000; // fixed epoch seconds
+assert.equal(canModifyBooking({ ends: now - 1 }, now), false);
+assert.equal(canModifyBooking({ ends: now }, now), false);
+assert.equal(canModifyBooking({ ends: now + 1 }, now), true);
+// Rescheduled occurrence eligibility follows its actual end, not its original start.
+assert.equal(canModifyBooking({ original_starts: now + 3600, ends: now - 1 }, now), false);
+assert.equal(canModifyBooking({ original_starts: now - 3600, ends: now + 1 }, now), true);
 
 const bookings = [
   { id: 1, room_id: 10, title: 'Past Single', organizer: 'An', private: false, starts: now - 3600, ends: now - 1800, canceled: false, version: 1 },

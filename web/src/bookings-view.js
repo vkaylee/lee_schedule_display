@@ -1,5 +1,9 @@
 import { localTime, addMinutesLocal, instant } from './timezone.js';
 
+export function canModifyBooking(booking, nowSec) {
+  return booking.ends > nowSec;
+}
+
 export function normalizeBookings(bookings = [], series = []) {
   const items = [];
   for (const b of bookings) {

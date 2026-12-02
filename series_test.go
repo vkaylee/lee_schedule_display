@@ -132,7 +132,7 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 		t.Fatalf("long finite series: %d %s", w.Code, w.Body.String())
 	}
 	for _, path := range []string{"/api/bookings/1", "/api/bookings/1/cancel"} {
-		r := httptest.NewRequest("POST", "https://example.test"+path, strings.NewReader(`{"room_id":1,"title":"changed","organizer":"admin","starts":100,"ends":200,"version":1}`))
+		r := httptest.NewRequest("POST", "https://example.test"+path, strings.NewReader(`{"room_id":1,"title":"changed","organizer":"admin","starts":1893456300,"ends":1893456400,"version":1}`))
 		r.Header.Set("Origin", "https://example.test")
 		r.Header.Set("X-CSRF-Token", "csrf")
 		r.Header.Set("If-Match", "1")
@@ -143,11 +143,11 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 			t.Fatalf("occurrence mutation %s: %d", path, w.Code)
 		}
 	}
-	if _, err = db.Exec("INSERT INTO bookings(id,room_id,title,organizer,private,starts,ends) VALUES(1,1,'single','admin',0,100,200)"); err != nil {
+	if _, err = db.Exec("INSERT INTO bookings(id,room_id,title,organizer,private,starts,ends) VALUES(1,1,'single','admin',0,1893456100,1893456200)"); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/bookings/1", "/api/bookings/1/cancel"} {
-		r := httptest.NewRequest("POST", "https://example.test"+path, strings.NewReader(`{"room_id":1,"title":"changed","organizer":"admin","starts":200,"ends":300,"version":1}`))
+		r := httptest.NewRequest("POST", "https://example.test"+path, strings.NewReader(`{"room_id":1,"title":"changed","organizer":"admin","starts":1893456300,"ends":1893456400,"version":1}`))
 		r.Header.Set("Origin", "https://example.test")
 		r.Header.Set("X-CSRF-Token", "csrf")
 		r.Header.Set("If-Match", "1")
@@ -164,7 +164,7 @@ func TestSeriesStorageAtomicConflicts(t *testing.T) {
 		var title string
 		var starts, ends int64
 		var canceled bool
-		if err := db.QueryRow("SELECT title,starts,ends,canceled FROM bookings WHERE id=1").Scan(&title, &starts, &ends, &canceled); err != nil || title != "changed" || starts != 200 || ends != 300 || canceled != (path == "/api/bookings/1/cancel") {
+		if err := db.QueryRow("SELECT title,starts,ends,canceled FROM bookings WHERE id=1").Scan(&title, &starts, &ends, &canceled); err != nil || title != "changed" || starts != 1893456300 || ends != 1893456400 || canceled != (path == "/api/bookings/1/cancel") {
 			t.Fatalf("booking changed incorrectly: %s %d %d %t %v", title, starts, ends, canceled, err)
 		}
 		if _, err := db.Exec("UPDATE bookings SET version=1 WHERE id=1"); err != nil {

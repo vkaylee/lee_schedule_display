@@ -6,6 +6,19 @@ import (
 	"time"
 )
 
+var errBookingEnded = errors.New("booking_ended")
+var errBookingEndInPast = errors.New("booking_end_in_past")
+
+func checkOccurrenceTimes(oldEnds, newEnds int64, cancel bool, now int64) error {
+	if oldEnds <= now {
+		return errBookingEnded
+	}
+	if !cancel && newEnds <= now {
+		return errBookingEndInPast
+	}
+	return nil
+}
+
 func mutateOccurrence(db *WriteDB, token, csrf string, series, original int64, b booking, cancel bool) error {
 	if series <= 0 || original < 0 || b.Version < 1 {
 		return errSeriesInvalid
@@ -40,6 +53,9 @@ func mutateOccurrence(db *WriteDB, token, csrf string, series, original int64, b
 	if oldOcc.Canceled || seriesCanceled || oldOcc.Version != b.Version {
 		return errSeriesConflict
 	}
+	if err = checkOccurrenceTimes(oldOcc.Ends, b.Ends, cancel, time.Now().Unix()); err != nil {
+		return err
+	}
 	var detail string
 	if !cancel {
 		var active bool
@@ -62,8 +78,14 @@ func mutateOccurrence(db *WriteDB, token, csrf string, series, original int64, b
 			return errSeriesConflict
 		}
 		detail = encodeScheduleDiff(tx, oldOcc.RoomID, oldOcc.Title, oldOcc.Organizer, oldOcc.Private, oldOcc.Starts, oldOcc.Ends, b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends)
+		if err = checkOccurrenceTimes(oldOcc.Ends, b.Ends, false, time.Now().Unix()); err != nil {
+			return err
+		}
 		_, err = tx.Exec("UPDATE series_occurrences SET room_id=?,title=?,organizer=?,private=?,starts=?,ends=?,version=version+1 WHERE series_id=? AND original_starts=?", b.RoomID, b.Title, b.Organizer, b.Private, b.Starts, b.Ends, series, original)
 	} else {
+		if err = checkOccurrenceTimes(oldOcc.Ends, 0, true, time.Now().Unix()); err != nil {
+			return err
+		}
 		_, err = tx.Exec("UPDATE series_occurrences SET canceled=1,version=version+1 WHERE series_id=? AND original_starts=?", series, original)
 	}
 	if err != nil {

@@ -1,5 +1,14 @@
 # Kế hoạch: Quản lý lịch và màn hình phòng họp
 
+## Khóa sửa/hủy booking đã kết thúc
+
+- Áp dụng cho lịch đơn và từng buổi trong chuỗi: cho phép sửa/hủy khi đang diễn ra, từ chối khi giờ kết thúc đã lưu `<=` giờ server; khi sửa, giờ kết thúc mới phải lớn hơn giờ server. Không đổi quy tắc tạo mới.
+- Với sửa/hủy chuỗi phạm vi `all` hoặc `from`, từ chối toàn bộ nếu phạm vi có buổi đã kết thúc; kiểm tra cả ngoại lệ dời giờ và buổi chưa materialize. Không ghi một phần khi không thể xác minh.
+- Triển khai theo thứ tự: (1) lịch đơn, (2) một buổi lặp, (3) phạm vi chuỗi; mỗi lát bao gồm backend trong transaction, UI Việt/Anh và regression test. Giữ nguyên quyền, version, audit, xử lý trùng phòng và dữ liệu lịch sử.
+- Backend quyết định theo giờ server và trả lỗi phân biệt; UI vô hiệu hóa thao tác theo thời gian client và giải thích lỗi server khi hết hạn trong lúc thao tác. Kiểm tra lại trước khi ghi nếu xử lý kéo dài.
+- Kiểm thử mốc trước/đúng/sau giờ kết thúc; giờ kết thúc mới quá khứ; đang diễn ra; ngoại lệ dời giờ; chuỗi trộn quá khứ và tương lai; rollback, version và audit. Chạy `leedevkit test go --unit-only` theo từng lát, `leedevkit test all --json` cuối cùng, và kiểm tra UI trên môi trường dev.
+- Kế hoạch chi tiết: `/home/elt1541/.claude/plans/cozy-puzzling-scone.md`. Checklist: [todo.md](todo.md#khóa-sửahủy-booking-đã-kết-thúc).
+
 ## Context
 Xây MVP cho dưới 10 phòng trong mạng nội bộ: quản trị viên quản lý lịch, trình duyệt kiosk hiển thị trạng thái phòng. Lịch lặp nâng cao, bảo vệ dữ liệu và không báo phòng trống sai là yêu cầu cốt lõi. Lịch hiện nằm trong ứng dụng; chưa xây kết nối hệ thống ngoài.
 

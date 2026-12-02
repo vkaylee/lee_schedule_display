@@ -116,6 +116,10 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 			w.WriteHeader(204)
 		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "not found", 404)
+		case errors.Is(err, errBookingEnded):
+			http.Error(w, "booking_ended", http.StatusConflict)
+		case errors.Is(err, errBookingEndInPast):
+			http.Error(w, "booking_end_in_past", http.StatusConflict)
 		case errors.Is(err, errSeriesUnauthorized):
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		case errors.Is(err, errSeriesForbidden):
@@ -181,6 +185,10 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		case errors.Is(err, errSeriesForbidden):
 			http.Error(w, "forbidden", http.StatusForbidden)
+		case errors.Is(err, errBookingEnded):
+			http.Error(w, "booking_ended", http.StatusConflict)
+		case errors.Is(err, errBookingEndInPast):
+			http.Error(w, "booking_end_in_past", http.StatusConflict)
 		case errors.Is(err, errSeriesException):
 			http.Error(w, "exception_conflict: existing occurrence exceptions would lose their original start", http.StatusConflict)
 		case errors.Is(err, errSeriesConflict):
@@ -191,6 +199,71 @@ func registerSeriesScopeHandlers(mux *http.ServeMux, db *WriteDB, post func(http
 			http.Error(w, "internal error", 500)
 		}
 	}))
+}
+
+func rejectEndedOccurrences(tx *sql.Tx, id int64, scope string, splitOrig *int64, now int64) error {
+	fromOriginal := int64(-1 << 63)
+	if scope == "from" {
+		fromOriginal = *splitOrig
+	}
+	rows, err := tx.Query("SELECT original_starts,ends,canceled,skipped FROM series_occurrences WHERE series_id=? AND original_starts>=?", id, fromOriginal)
+	if err != nil {
+		return err
+	}
+	identities := make(map[int64]struct{})
+	for rows.Next() {
+		var original, ends int64
+		var canceled, skipped bool
+		if err := rows.Scan(&original, &ends, &canceled, &skipped); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		identities[original] = struct{}{}
+		if !canceled && !skipped && ends <= now {
+			_ = rows.Close()
+			return errBookingEnded
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	var rawRule string
+	if err := tx.QueryRow("SELECT rule FROM booking_series WHERE id=?", id).Scan(&rawRule); err != nil {
+		return err
+	}
+	var stored storedSeriesRule
+	if err := json.Unmarshal([]byte(rawRule), &stored); err != nil {
+		return err
+	}
+	location, err := time.LoadLocation(stored.Location)
+	if err != nil {
+		return err
+	}
+	stored.Rule.Location = location
+	from := stored.Rule.Start
+	if scope == "from" && from.Before(time.Unix(fromOriginal, 0)) {
+		from = time.Unix(fromOriginal, 0)
+	}
+	if !from.Before(time.Unix(now, 0).Add(time.Second)) {
+		return nil
+	}
+	occurrences, err := recurrence.Expand(stored.Rule, from, time.Unix(now, 0).Add(time.Second))
+	if err != nil {
+		return err
+	}
+	for _, occurrence := range occurrences {
+		original := occurrence.Start.Unix()
+		if original >= fromOriginal && occurrence.End.Unix() <= now {
+			if _, exists := identities[original]; !exists {
+				return errBookingEnded
+			}
+		}
+	}
+	return nil
 }
 
 func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in seriesCancelInput) error {
@@ -220,6 +293,9 @@ func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in se
 	}
 	if sCanceled || sVersion != version {
 		return errSeriesConflict
+	}
+	if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, time.Now().Unix()); err != nil {
+		return err
 	}
 	var minOrig sql.NullInt64
 	if err = tx.QueryRow("SELECT MIN(original_starts) FROM series_occurrences WHERE series_id=?", id).Scan(&minOrig); err != nil {
@@ -425,6 +501,9 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 	if sCanceled || sVersion != in.Version {
 		return errSeriesConflict
 	}
+	if err = rejectEndedOccurrences(tx, id, in.Scope, in.OriginalStarts, time.Now().Unix()); err != nil {
+		return err
+	}
 	var storedOld storedSeriesRule
 	if err = json.Unmarshal([]byte(rawOldRule), &storedOld); err != nil {
 		return err
@@ -529,6 +608,9 @@ func updateSeriesScope(db *WriteDB, token, csrf string, id int64, in seriesUpdat
 		s := o.Start.Unix()
 		if excSet[s] {
 			continue
+		}
+		if o.End.Unix() <= time.Now().Unix() {
+			return errBookingEndInPast
 		}
 		effective = append(effective, effectiveInterval{roomID: in.RoomID, starts: s, ends: o.End.Unix(), isExc: false})
 	}

@@ -11,6 +11,7 @@
   import { localTime, localTimeSeconds, addMinutesLocal, formatDuration } from './timezone.js';
   import {
     normalizeBookings,
+    canModifyBooking,
     organizerSuggestions,
     filterAndPartitionBookings,
     groupByLocalDate,
@@ -191,7 +192,7 @@
     notice = savedNotice;
   }
   function edit(b) {
-    if (!canManage) return;
+    if (!canManage || !canModifyBooking(b, Math.floor(Date.now() / 1000))) return;
     notice = '';
     error = '';
     composerState = { key: ++composerSeq, kind: 'booking', booking: b };
@@ -221,7 +222,13 @@
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'If-Match': String(s.version) },
         body: JSON.stringify(body),
       });
-      if (response.status === 409) { error = ['Chuỗi đã thay đổi hoặc đã bị hủy. Tải lại và thử lại.', 'Series changed or was already canceled. Reload and try again.']; return; }
+      if (response.status === 409) {
+        const reason = (await response.text()).trim();
+        error = reason === 'booking_ended'
+          ? ['Phạm vi đã chọn có buổi đã kết thúc; không thể hủy chuỗi.', 'The selected scope includes an ended occurrence; the series cannot be canceled.']
+          : ['Chuỗi đã thay đổi hoặc đã bị hủy. Tải lại và thử lại.', 'Series changed or was already canceled. Reload and try again.'];
+        return;
+      }
       if (!response.ok) throw new Error();
       if (composerState?.kind === 'series' && composerState.series?.id === s.id) closeComposer();
       await load();
@@ -230,6 +237,7 @@
     finally { busy = false; }
   }
   function editOccurrence(s, o) {
+    if (!canManage || !canModifyBooking(o, Math.floor(Date.now() / 1000))) return;
     notice = '';
     error = '';
     composerState = { key: ++composerSeq, kind: 'occurrence', series: s, occurrence: o };
@@ -238,10 +246,19 @@
     }
   }
   async function cancelOccurrence(s, o) {
+    if (!canManage) return;
     if (!await confirmDialog.ask(t('Hủy buổi này?', 'Cancel this occurrence?'))) return;
+    if (!canModifyBooking(o, Math.floor(Date.now() / 1000))) {
+      error = ['Buổi này đã kết thúc và không thể hủy.', 'This occurrence has ended and cannot be canceled.'];
+      return;
+    }
     busy = true; error = ''; notice = '';
     try {
       const response = await apiFetch(`/api/series/${s.id}/occurrences/${o.original_starts}/cancel`, {method:'POST', headers:{'X-CSRF-Token':csrf, 'If-Match':String(o.version)}});
+      if (response.status === 409 && (await response.text()).trim() === 'booking_ended') {
+        error = ['Buổi này đã kết thúc và không thể hủy.', 'This occurrence has ended and cannot be canceled.'];
+        return;
+      }
       if (!response.ok) throw new Error();
       await load(); notice = ['Đã hủy buổi.', 'Occurrence canceled.'];
     } catch { error = ['Không thể hủy buổi; hãy tải lại.', 'Could not cancel occurrence; reload and retry.']; }
@@ -255,10 +272,19 @@
     return { s, o };
   }
   async function cancel(b) {
+    if (!canManage) return;
     if (!await confirmDialog.ask(t('Hủy lịch này?', 'Cancel this booking?'))) return;
+    if (!canModifyBooking(b, Math.floor(Date.now() / 1000))) {
+      error = ['Lịch đã kết thúc và không thể hủy.', 'This booking has ended and cannot be canceled.'];
+      return;
+    }
     busy = true; error = ''; notice = '';
     try {
       const response = await apiFetch(`/api/bookings/${b.id}/cancel`, { method:'POST', headers:{'X-CSRF-Token':csrf, 'If-Match': String(b.version)} });
+      if (response.status === 409 && (await response.text()).trim() === 'booking_ended') {
+        error = ['Lịch đã kết thúc và không thể hủy.', 'This booking has ended and cannot be canceled.'];
+        return;
+      }
       if (!response.ok) throw new Error();
       await load(); notice = ['Đã hủy lịch.', 'Booking canceled.'];
     } catch { error = ['Không thể hủy lịch.', 'Could not cancel booking.']; }
@@ -510,12 +536,15 @@
     document.addEventListener('session-csrf', connectEvents);
     connectEvents();
     const loadTimer = setInterval(load, 60000);
-    const clockTimer = setInterval(() => { nowSec = Math.floor(Date.now() / 1000); }, 15000);
+    const updateClock = () => { nowSec = Math.floor(Date.now() / 1000); };
+    const clockTimer = setInterval(updateClock, 15000);
+    document.addEventListener('visibilitychange', updateClock);
     return () => {
       events.close();
       document.removeEventListener('session-csrf', connectEvents);
       clearInterval(loadTimer);
       clearInterval(clockTimer);
+      document.removeEventListener('visibilitychange', updateClock);
       window.removeEventListener('rooms-changed', load);
       window.removeEventListener('hashchange', syncFromHash);
     };
@@ -592,12 +621,12 @@
             {#if canManage || (!a.acknowledged && canAckAlerts)}
               <div class="card-actions">
                 {#if canManage && targetA}
-                  <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
-                  <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
+                  <button class="secondary" type="button" disabled={busy || !canModifyBooking(targetA.o, nowSec)} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
+                  <button class="danger" type="button" disabled={busy || !canModifyBooking(targetA.o, nowSec)} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
                 {/if}
                 {#if canManage && targetB}
-                  <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
-                  <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
+                  <button class="secondary" type="button" disabled={busy || !canModifyBooking(targetB.o, nowSec)} onclick={() => editOccurrence(targetB.s, targetB.o)}>{t('Sửa buổi 2', 'Edit second')}</button>
+                  <button class="danger" type="button" disabled={busy || !canModifyBooking(targetB.o, nowSec)} onclick={() => cancelOccurrence(targetB.s, targetB.o)}>{t('Hủy buổi 2', 'Cancel second')}</button>
                 {/if}
                 {#if !a.acknowledged && canAckAlerts}
                   <button class="secondary" type="button" disabled={busy} onclick={() => acknowledge(a)}>{t('Xác nhận', 'Acknowledge')}</button>
@@ -842,11 +871,11 @@
       <div class="card-actions">
         {#if canManage && !item.canceled && !item.skipped}
           {#if item.kind === 'single'}
-            <button class="secondary" type="button" disabled={busy} aria-label={`${t('Sửa lịch', 'Edit booking')} ${item.title}`} onclick={() => edit(item.booking)}>{t('Sửa', 'Edit')}</button>
-            <button class="danger" type="button" disabled={busy} aria-label={`${t('Hủy lịch', 'Cancel booking')} ${item.title}`} onclick={() => cancel(item.booking)}>{t('Hủy lịch', 'Cancel booking')}</button>
+            <button class="secondary" type="button" disabled={busy || !canModifyBooking(item, nowSec)} aria-label={`${t('Sửa lịch', 'Edit booking')} ${item.title}`} onclick={() => edit(item.booking)}>{t('Sửa', 'Edit')}</button>
+            <button class="danger" type="button" disabled={busy || !canModifyBooking(item, nowSec)} aria-label={`${t('Hủy lịch', 'Cancel booking')} ${item.title}`} onclick={() => cancel(item.booking)}>{t('Hủy lịch', 'Cancel booking')}</button>
           {:else}
-            <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(item.series, item.occurrence)}>{t('Sửa buổi', 'Edit occurrence')}</button>
-            <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(item.series, item.occurrence)}>{t('Hủy buổi', 'Cancel occurrence')}</button>
+            <button class="secondary" type="button" disabled={busy || !canModifyBooking(item.occurrence, nowSec)} onclick={() => editOccurrence(item.series, item.occurrence)}>{t('Sửa buổi', 'Edit occurrence')}</button>
+            <button class="danger" type="button" disabled={busy || !canModifyBooking(item.occurrence, nowSec)} onclick={() => cancelOccurrence(item.series, item.occurrence)}>{t('Hủy buổi', 'Cancel occurrence')}</button>
             <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(item.series, 'from', item.occurrence)}>{t('Sửa từ buổi này', 'Edit from here')}</button>
             <button class="danger" type="button" disabled={busy} onclick={() => cancelSeries(item.series, 'from', item.originalStarts)}>{t('Hủy từ buổi này', 'Cancel from here')}</button>
           {/if}
@@ -1407,8 +1436,8 @@
                         </div>
                         {#if canManage && !s.canceled && !occurrence.canceled}
                           <div class="card-actions">
-                            <button class="secondary" type="button" disabled={busy} onclick={() => editOccurrence(s, occurrence)}>{t('Sửa buổi', 'Edit occurrence')}</button>
-                            <button class="danger" type="button" disabled={busy} onclick={() => cancelOccurrence(s, occurrence)}>{t('Hủy buổi', 'Cancel occurrence')}</button>
+                            <button class="secondary" type="button" disabled={busy || !canModifyBooking(occurrence, nowSec)} onclick={() => editOccurrence(s, occurrence)}>{t('Sửa buổi', 'Edit occurrence')}</button>
+                            <button class="danger" type="button" disabled={busy || !canModifyBooking(occurrence, nowSec)} onclick={() => cancelOccurrence(s, occurrence)}>{t('Hủy buổi', 'Cancel occurrence')}</button>
                             <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(s, 'from', occurrence)}>{t('Sửa từ buổi này', 'Edit from here')}</button>
                             <button class="danger" type="button" disabled={busy} onclick={() => cancelSeries(s, 'from', occurrence.original_starts)}>{t('Hủy từ buổi này', 'Cancel from here')}</button>
                           </div>

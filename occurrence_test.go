@@ -16,6 +16,66 @@ import (
 	"lee_schedule_display/recurrence"
 )
 
+func TestOccurrenceTimeBoundary(t *testing.T) {
+	if err := checkOccurrenceTimes(100, 101, false, 100); !errors.Is(err, errBookingEnded) {
+		t.Fatalf("end at now: %v", err)
+	}
+	if err := checkOccurrenceTimes(101, 100, false, 100); !errors.Is(err, errBookingEndInPast) {
+		t.Fatalf("new end at now: %v", err)
+	}
+	if err := checkOccurrenceTimes(101, 101, false, 100); err != nil {
+		t.Fatalf("active occurrence: %v", err)
+	}
+}
+
+func TestOccurrenceMutationRejectsEndedAndPastEnd(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "ended.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = migrate(&WriteDB{db}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("z", 43)
+	if _, err = db.Exec("INSERT INTO sessions VALUES (?,1,'csrf',?)", tokenHash(token), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	starts, ends := now.Add(-2*time.Hour).Unix(), now.Add(-time.Hour).Unix()
+	if _, err = db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id) VALUES(1,'meeting','admin',0,'{}',1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,?,?,?)", starts, starts, ends); err != nil {
+		t.Fatal(err)
+	}
+	move := booking{RoomID: 1, Title: "moved", Organizer: "admin", Starts: now.Add(time.Hour).Unix(), Ends: now.Add(2 * time.Hour).Unix(), Version: 1}
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, starts, move, false); !errors.Is(err, errBookingEnded) {
+		t.Fatalf("ended update: %v", err)
+	}
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, starts, booking{Version: 1}, true); !errors.Is(err, errBookingEnded) {
+		t.Fatalf("ended cancel: %v", err)
+	}
+	if _, err = db.Exec("UPDATE series_occurrences SET ends=? WHERE series_id=1", now.Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	move.Starts = now.Add(-time.Hour).Unix()
+	move.Ends = now.Unix()
+	if err = mutateOccurrence(&WriteDB{db}, token, "csrf", 1, starts, move, false); !errors.Is(err, errBookingEndInPast) {
+		t.Fatalf("past end: %v", err)
+	}
+	var version, audit int
+	if err = db.QueryRow("SELECT version FROM series_occurrences WHERE series_id=1").Scan(&version); err != nil || version != 1 {
+		t.Fatalf("version=%d err=%v", version, err)
+	}
+	if err = db.QueryRow("SELECT COUNT(*) FROM occurrence_audit").Scan(&audit); err != nil || audit != 0 {
+		t.Fatalf("audit=%d err=%v", audit, err)
+	}
+}
+
 func TestOccurrenceMutation(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "test.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -84,6 +144,61 @@ func TestOccurrenceMutation(t *testing.T) {
 	var audit int
 	if err = db.QueryRow("SELECT COUNT(*) FROM occurrence_audit").Scan(&audit); err != nil || audit != 3 {
 		t.Fatalf("audit: %d %v", audit, err)
+	}
+}
+
+func TestOccurrenceAPIEndedErrorContract(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "api-ended.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = migrate(&WriteDB{db}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO rooms(name) VALUES('room'); INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02')"); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("z", 43)
+	if _, err = db.Exec("INSERT INTO sessions VALUES (?,1,'csrf',?)", tokenHash(token), time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	starts, ends := now.Add(-2*time.Hour).Unix(), now.Add(-time.Hour).Unix()
+	if _, err = db.Exec("INSERT INTO booking_series(room_id,title,organizer,private,rule,actor_id) VALUES(1,'meeting','admin',0,'{}',1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO series_occurrences(series_id,original_starts,starts,ends) VALUES(1,?,?,?)", starts, starts, ends); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithAuth(db, "https://example.test", netip.Addr{})
+	request := func(path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "https://example.test"+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://example.test")
+		r.Header.Set("X-CSRF-Token", "csrf")
+		if strings.HasSuffix(path, "/cancel") {
+			r.Header.Set("If-Match", "1")
+		}
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	move := now.Add(time.Hour).Unix()
+	update := request(fmt.Sprintf("/api/series/1/occurrences/%d", starts), fmt.Sprintf(`{"room_id":1,"title":"meeting","organizer":"admin","starts":%d,"ends":%d,"version":1}`, move, move+3600))
+	if update.Code != http.StatusConflict || update.Body.String() != "booking_ended\n" {
+		t.Fatalf("ended update: status=%d body=%s", update.Code, update.Body.String())
+	}
+	cancel := request(fmt.Sprintf("/api/series/1/occurrences/%d/cancel", starts), "")
+	if cancel.Code != http.StatusConflict || cancel.Body.String() != "booking_ended\n" {
+		t.Fatalf("ended cancel: status=%d body=%s", cancel.Code, cancel.Body.String())
+	}
+	if _, err = db.Exec("UPDATE series_occurrences SET ends=? WHERE series_id=1", now.Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	pastEnd := request(fmt.Sprintf("/api/series/1/occurrences/%d", starts), fmt.Sprintf(`{"room_id":1,"title":"meeting","organizer":"admin","starts":%d,"ends":%d,"version":1}`, now.Add(-time.Hour).Unix(), now.Unix()))
+	if pastEnd.Code != http.StatusConflict || pastEnd.Body.String() != "booking_end_in_past\n" {
+		t.Fatalf("past end: status=%d body=%s", pastEnd.Code, pastEnd.Body.String())
 	}
 }
 

@@ -57,6 +57,64 @@ func doSeriesReq(t *testing.T, h http.Handler, method, path, token, csrf string,
 	return rec
 }
 
+func snapshotSeriesScope(t *testing.T, db *sql.DB, id int64) (string, string, string) {
+	t.Helper()
+	var series string
+	if err := db.QueryRow("SELECT room_id || ':' || title || ':' || version || ':' || canceled || ':' || rule FROM booking_series WHERE id=?", id).Scan(&series); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query("SELECT original_starts || ':' || starts || ':' || ends || ':' || version || ':' || canceled || ':' || skipped FROM series_occurrences WHERE series_id=? ORDER BY original_starts", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var occurrences strings.Builder
+	for rows.Next() {
+		var row string
+		if err := rows.Scan(&row); err != nil {
+			_ = rows.Close()
+			t.Fatal(err)
+		}
+		occurrences.WriteString(row)
+		occurrences.WriteByte(';')
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var audit string
+	if err := db.QueryRow("SELECT COUNT(*) || ':' || COALESCE(MAX(created_at),0) FROM series_audit WHERE series_id=?", id).Scan(&audit); err != nil {
+		t.Fatal(err)
+	}
+	return series, occurrences.String(), audit
+}
+
+func TestSeriesFromCannotCreateEndedOccurrence(t *testing.T) {
+	db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+	now := time.Now().UTC().Truncate(time.Second)
+	start := now.Add(48 * time.Hour)
+	created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{
+		"room_id": 1, "title": "Future", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
+	}, nil)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	beforeSeries, beforeOccurrences, beforeAudit := snapshotSeriesScope(t, db, 1)
+	response := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
+		"scope": "from", "original_starts": start.Add(24 * time.Hour).Unix(), "version": 1,
+		"room_id": 1, "title": "Moved", "organizer": "admin", "starts": now.Add(-2 * time.Hour).Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 2,
+	}, nil)
+	if response.Code != http.StatusConflict || strings.TrimSpace(response.Body.String()) != "booking_end_in_past" {
+		t.Fatalf("past replacement: %d %s", response.Code, response.Body.String())
+	}
+	series, occurrences, audit := snapshotSeriesScope(t, db, 1)
+	if series != beforeSeries || occurrences != beforeOccurrences || audit != beforeAudit {
+		t.Fatal("rejected update changed series")
+	}
+}
+
 func TestCurrentSeriesSchema(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -564,16 +622,18 @@ func TestUnboundedPastStartAndFarPrefixSplitConflict(t *testing.T) {
 	if err := materializeUnbounded(&WriteDB{db}, pastStart, now.AddDate(1, 0, 0)); err != nil {
 		t.Fatal(err)
 	}
-	// Update all keeping pastStart: past occurrences [pastStart, now) must NOT be deleted
-	if r := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
+	// Ended occurrences block all-scope edit; rejection leaves series and occurrence history unchanged.
+	beforeSeries, beforeOccurrences, beforeAudit := snapshotSeriesScope(t, db, 1)
+	endedEdit := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
 		"scope": "all", "version": 1, "room_id": 1, "title": "PastInf Edited", "organizer": "admin", "private": false,
 		"starts": pastStart.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1,
-	}, nil); r.Code != 204 {
-		t.Fatalf("update past inf: %d %s", r.Code, r.Body.String())
+	}, nil)
+	if endedEdit.Code != http.StatusConflict || endedEdit.Body.String() != "booking_ended\n" {
+		t.Fatalf("ended series edit: %d %q", endedEdit.Code, endedEdit.Body.String())
 	}
-	var pastCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM series_occurrences WHERE series_id=1 AND original_starts<?", now.Unix()).Scan(&pastCount); err != nil || pastCount < 3 {
-		t.Fatalf("lost past occurrences on unbounded edit: count=%d err=%v", pastCount, err)
+	afterSeries, afterOccurrences, afterAudit := snapshotSeriesScope(t, db, 1)
+	if beforeSeries != afterSeries || beforeOccurrences != afterOccurrences || beforeAudit != afterAudit {
+		t.Fatal("rejected edit changed series, occurrences, or audit")
 	}
 
 	// Finite series > 12m out: create 10 daily occurrences starting 15 months from now, convert to unbounded with exception at +15m

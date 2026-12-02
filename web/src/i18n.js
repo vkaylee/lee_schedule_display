@@ -1,4 +1,12 @@
 const zhCN = {
+  'The selected scope includes an ended occurrence; the series cannot be edited.': '所选范围包含已结束的场次，无法修改重复日程。',
+  'The selected scope includes an ended occurrence; the series cannot be canceled.': '所选范围包含已结束的场次，无法取消重复日程。',
+  'Occurrence end time must be in the future.': '场次结束时间必须晚于当前时间。',
+  'This occurrence has ended and cannot be canceled.': '该场次已结束，无法取消。',
+  'This occurrence has ended and cannot be edited.': '该场次已结束，无法修改。',
+  'This booking has ended and cannot be canceled.': '预订已结束，无法取消。',
+  'This booking has ended and cannot be edited.': '预订已结束，无法修改。',
+  'End time must be in the future.': '结束时间必须晚于当前时间。',
   'Show organizers': '显示组织者列表', 'No suggestions. You can enter a new name.': '没有建议，您可以输入新名称。',
   'Could not load timezone; preview is unavailable.': '无法加载时区，预览不可用。', 'Loading timezone…': '正在加载时区…', 'Content may be clipped; increase widget size.': '内容可能被裁剪；请增大组件尺寸。',
   'LDAP settings': 'LDAP 设置', 'Configure Active Directory sign-in over LDAP or LDAPS.': '配置通过 LDAP 或 LDAPS 登录 Active Directory。',
