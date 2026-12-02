@@ -69,6 +69,40 @@
   let roomId = $state('');
   let title = $state('');
   let organizer = $state('');
+  let organizerOpen = $state(false);
+  let organizerQuery = $state('');
+  let organizerActive = $state(-1);
+  let organizerInput = $state(null);
+  const matchingOrganizers = $derived(organizerOptions.filter(name => name.toLocaleLowerCase().includes(organizerQuery.toLocaleLowerCase())));
+
+  function selectOrganizer(name) {
+    organizer = name;
+    organizerOpen = false;
+    organizerActive = -1;
+    organizerInput?.focus();
+  }
+
+  function organizerKeydown(event) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!organizerOpen) {
+        organizerQuery = '';
+        organizerOpen = true;
+        organizerActive = event.key === 'ArrowDown' ? 0 : matchingOrganizers.length - 1;
+      } else if (matchingOrganizers.length) {
+        organizerActive = event.key === 'ArrowDown'
+          ? Math.min(organizerActive + 1, matchingOrganizers.length - 1)
+          : Math.max(organizerActive - 1, 0);
+      }
+    } else if (event.key === 'Enter' && organizerOpen && organizerActive >= 0 && matchingOrganizers[organizerActive]) {
+      event.preventDefault();
+      selectOrganizer(matchingOrganizers[organizerActive]);
+    } else if (event.key === 'Escape' && organizerOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      organizerOpen = false;
+    }
+  }
   let isPrivate = $state(false);
   let startDate = $state('');
   let startTime = $state('');
@@ -891,12 +925,23 @@
               <div class="form-grid-2">
                 <div>
                   <label for="composer-organizer">{t('Người tổ chức', 'Organizer')}</label>
-                  <input id="composer-organizer" bind:value={organizer} list="composer-organizer-options" maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} />
-                  <datalist id="composer-organizer-options">
-                    {#each organizerOptions as option (option)}
-                      <option value={option}></option>
-                    {/each}
-                  </datalist>
+                  <div class="organizer-combobox">
+                    <input id="composer-organizer" bind:this={organizerInput} bind:value={organizer} role="combobox" aria-autocomplete="list" aria-expanded={organizerOpen} aria-controls="composer-organizer-options" aria-activedescendant={organizerOpen && organizerActive >= 0 && matchingOrganizers[organizerActive] ? `organizer-option-${organizerActive}` : undefined} autocomplete="off" maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} oninput={() => { organizerQuery = organizer; organizerOpen = true; organizerActive = -1; }} onkeydown={organizerKeydown} onblur={() => { organizerOpen = false; organizerActive = -1; }} />
+                    <button type="button" class="organizer-toggle" tabindex="-1" aria-label={t('Hiện danh sách người tổ chức', 'Show organizers')} onpointerdown={(event) => event.preventDefault()} onclick={() => { organizerOpen = !organizerOpen; organizerQuery = ''; organizerActive = -1; organizerInput?.focus(); }}><Icon name="chevron-down" /></button>
+                    {#if organizerOpen}
+                      <div class="organizer-popup">
+                        <ul id="composer-organizer-options" role="listbox" aria-label={t('Người tổ chức', 'Organizer')}>
+                          {#each matchingOrganizers as option, index (option)}
+                            <!-- svelte-ignore a11y_click_events_have_key_events -->
+                            <li id={`organizer-option-${index}`} role="option" aria-selected={organizerActive === index} onpointerdown={(event) => event.preventDefault()} onclick={() => selectOrganizer(option)}>{option}</li>
+                          {/each}
+                        </ul>
+                        {#if matchingOrganizers.length === 0}
+                          <div class="organizer-empty">{t('Không có gợi ý. Bạn có thể nhập tên mới.', 'No suggestions. You can enter a new name.')}</div>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
                 </div>
                 <div class="private-col">
                   <label class="checkbox-card">
@@ -1521,6 +1566,45 @@
     gap: 0.3rem;
     min-width: 0;
   }
+
+  .organizer-combobox { position: relative; }
+  .organizer-combobox input { width: 100%; padding-right: 2.5rem; }
+  .organizer-combobox .organizer-toggle {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.25rem;
+    height: calc(100% - 0.5rem);
+    min-height: 0;
+    width: 2.25rem;
+    padding: 0;
+    border: 0;
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+    cursor: pointer;
+  }
+  .organizer-combobox .organizer-toggle:hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--ink-primary);
+  }
+  .organizer-toggle :global(svg) { width: 1.125rem; height: 1.125rem; }
+  .organizer-popup {
+    position: absolute;
+    z-index: 10;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: 14rem;
+    overflow-y: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    box-shadow: 0 4px 12px #0002;
+  }
+  .organizer-popup ul { list-style: none; padding: 0; margin: 0; }
+  .organizer-popup li, .organizer-empty { padding: 0.6rem 0.75rem; }
+  .organizer-popup li { cursor: pointer; overflow-wrap: anywhere; }
+  .organizer-popup li:hover, .organizer-popup li[aria-selected='true'] { background: var(--accent-soft); }
+  .organizer-empty { color: var(--ink-muted); font-size: 0.85rem; }
 
   .form-grid-2 {
     display: grid;
