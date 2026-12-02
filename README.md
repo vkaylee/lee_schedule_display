@@ -68,6 +68,21 @@ Compose mount `/etc/localtime` của host ở chế độ chỉ đọc để log
 
 Để ghi IP client và giới hạn đăng nhập theo IP qua proxy, đặt `TRUSTED_PROXY_IP` thành IP kết nối trực tiếp mà ứng dụng nhìn thấy, không nhất thiết là IP mạng của proxy. Nếu IP đó là Docker gateway dùng chung, chỉ tin gateway sau khi đã bảo đảm không có nguồn không tin cậy nào khác kết nối được backend qua gateway. Proxy phải ghi đè `X-Real-IP`; xem hướng dẫn trusted proxy ở trên. Bảo đảm proxy hỗ trợ SSE. Thay `APP_PORT` nếu cổng đã được dùng. `APP_ORIGIN` phải là origin HTTPS thực tế; đổi `APP_TIMEZONE` trước khi tạo lịch. Bảo vệ volume và bản sao lưu như secret. Không dùng `docker compose down -v` vì sẽ xóa dữ liệu.
 
+### Docker rootless trên Linux
+
+Nếu Docker rootless chạy bằng systemd user, bật linger cho tài khoản chạy Docker để daemon và container không dừng khi đóng phiên SSH cuối. Chạy bằng chính tài khoản đó; lệnh đầu cần quyền quản trị:
+
+```sh
+sudo loginctl enable-linger "$(id -un)"
+loginctl show-user "$(id -un)" -p Linger
+systemctl --user enable docker.service
+systemctl --user is-active docker.service
+```
+
+Kiểm tra `Linger=yes` và service đang `active`. Sau đó đóng tất cả phiên SSH của tài khoản, đăng nhập lại và xác nhận `systemctl --user is-active docker.service` và `docker ps` cho thấy service và container vẫn chạy. Nếu service chưa chạy, khởi động bằng `systemctl --user start docker.service` trước khi chạy Compose. `enable` cấu hình tự khởi động; không tự khởi động service đang dừng.
+
+### Thiết lập admin
+
 Tạo admin lần đầu qua giao diện web khi chưa có tài khoản nào:
 
 1. Khởi động container và xem mã thiết lập một lần trong log (`SETUP REQUIRED: open .../setup and use one-time setup token: ...`):
