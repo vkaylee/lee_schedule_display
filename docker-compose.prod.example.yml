@@ -10,6 +10,8 @@ services:
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
     volumes:
+      # On the Linux host: sudo timedatectl set-timezone Asia/Ho_Chi_Minh
+      # Recreate the container after changing the host timezone.
       - /etc/localtime:/etc/localtime:ro
       - schedule_data:/data
 
