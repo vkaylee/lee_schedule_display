@@ -37,6 +37,7 @@ func handlerWithRateLimits(writeDB *WriteDB, readDB *ReadDB, origin string, trus
 	}
 	files := http.FileServer(http.FS(dist))
 	mux := chi.NewRouter()
+	mux.Use(requestLogging(trustedProxy), recoverRequest)
 	mux.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))

@@ -693,26 +693,34 @@ func initSetupState(readDB *ReadDB) (*setupState, string, error) {
 	return state, token, nil
 }
 
-func clientRateLimitKey(r *http.Request, trustedProxy netip.Addr) (string, bool) {
+func clientIP(r *http.Request, trustedProxy netip.Addr) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return "", false
+		return netip.Addr{}, false
 	}
 	peer, err := netip.ParseAddr(host)
 	if err != nil || peer.Zone() != "" {
-		return "", false
+		return netip.Addr{}, false
 	}
 	client := peer.Unmap()
 	if trustedProxy.IsValid() && client == trustedProxy.Unmap() {
 		values := r.Header.Values("X-Real-IP")
 		if len(values) != 1 {
-			return "", false
+			return netip.Addr{}, false
 		}
 		client, err = netip.ParseAddr(values[0])
 		if err != nil || client.Zone() != "" {
-			return "", false
+			return netip.Addr{}, false
 		}
 		client = client.Unmap()
+	}
+	return client, true
+}
+
+func clientRateLimitKey(r *http.Request, trustedProxy netip.Addr) (string, bool) {
+	client, ok := clientIP(r, trustedProxy)
+	if !ok {
+		return "", false
 	}
 	// ponytail: /64 groups common IPv6 subnets; add a deployment-specific policy if prefixes vary.
 	if client.Is6() {
