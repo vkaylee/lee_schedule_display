@@ -10,6 +10,7 @@ services:
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
     volumes:
+      - /etc/localtime:/etc/localtime:ro
       - schedule_data:/data
 
 volumes:
