@@ -115,20 +115,34 @@ func hadPrivateState(changes []auditFieldChange) bool {
 	return false
 }
 
+const occurrenceSnapshotField = "_occurrence_snapshot"
+
+type occurrenceAuditSnapshot struct {
+	RoomName  string `json:"room_name"`
+	Title     string `json:"title"`
+	Organizer string `json:"organizer"`
+	Private   bool   `json:"private"`
+	Starts    int64  `json:"starts"`
+	Ends      int64  `json:"ends"`
+	Canceled  bool   `json:"canceled"`
+	Skipped   bool   `json:"skipped"`
+}
+
 type bookingAuditEntry struct {
-	Kind             string             `json:"kind"`
-	ID               int64              `json:"id"`
-	BookingID        int64              `json:"booking_id"`
-	SeriesID         int64              `json:"series_id"`
-	OriginalStarts   int64              `json:"original_starts"`
-	RoomName         string             `json:"room_name"`
-	Title            string             `json:"title"`
-	Private          bool               `json:"private"`
-	Action           string             `json:"action"`
-	Changes          []auditFieldChange `json:"changes,omitempty"`
-	ActorUsername    string             `json:"actor_username"`
-	ActorDisplayName string             `json:"actor_display_name"`
-	CreatedAt        int64              `json:"created_at"`
+	Kind             string                   `json:"kind"`
+	ID               int64                    `json:"id"`
+	BookingID        int64                    `json:"booking_id"`
+	SeriesID         int64                    `json:"series_id"`
+	OriginalStarts   int64                    `json:"original_starts"`
+	RoomName         string                   `json:"room_name"`
+	Title            string                   `json:"title"`
+	Private          bool                     `json:"private"`
+	Action           string                   `json:"action"`
+	Changes          []auditFieldChange       `json:"changes,omitempty"`
+	Snapshot         *occurrenceAuditSnapshot `json:"snapshot,omitempty"`
+	ActorUsername    string                   `json:"actor_username"`
+	ActorDisplayName string                   `json:"actor_display_name"`
+	CreatedAt        int64                    `json:"created_at"`
 }
 
 func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
@@ -227,8 +241,29 @@ func registerBookingHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			if detail != "" {
 				_ = json.Unmarshal([]byte(detail), &e.Changes)
 			}
+			if e.Kind == "occurrence" {
+				changes := e.Changes[:0]
+				for _, change := range e.Changes {
+					if change.Field != occurrenceSnapshotField {
+						changes = append(changes, change)
+						continue
+					}
+					raw, err := json.Marshal(change.New)
+					var snapshot occurrenceAuditSnapshot
+					if err != nil || json.Unmarshal(raw, &snapshot) != nil {
+						http.Error(w, "internal error", http.StatusInternalServerError)
+						return
+					}
+					e.Snapshot = &snapshot
+				}
+				e.Changes = changes
+				if e.Snapshot != nil {
+					e.RoomName, e.Title, e.Private = e.Snapshot.RoomName, e.Snapshot.Title, e.Snapshot.Private
+				}
+			}
 			if !canReadPrivate && (e.Private || hadPrivateState(e.Changes)) {
 				e.Changes = nil
+				e.Snapshot = nil
 			}
 			if e.Private && !canReadPrivate {
 				e.Title, e.ActorUsername, e.ActorDisplayName = "", "", ""

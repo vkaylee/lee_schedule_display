@@ -92,6 +92,179 @@ func snapshotSeriesScope(t *testing.T, db *sql.DB, id int64) (string, string, st
 	return series, occurrences.String(), audit
 }
 
+func TestCancelFromArchivesOccurrenceHistory(t *testing.T) {
+	for _, state := range []string{"active", "canceled", "canceled_without_audit", "skipped"} {
+		t.Run(state, func(t *testing.T) {
+			db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+			start := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+			original := start.Add(24 * time.Hour).Unix()
+			created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{
+				"room_id": 1, "title": "Series", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
+			}, nil)
+			if created.Code != 201 {
+				t.Fatal(created.Body.String())
+			}
+			if _, err := db.Exec("UPDATE series_occurrences SET room_id=2,title='Exception',organizer='Guest',private=1,starts=?,ends=?,version=2,canceled=?,skipped=? WHERE series_id=1 AND original_starts=?", original+3600, original+5400, state != "active", state == "skipped", original); err != nil {
+				t.Fatal(err)
+			}
+			if state == "active" || state == "canceled" {
+				if _, err := db.Exec("INSERT INTO users(username,salt,password_hash) VALUES('prior actor',X'01',X'02')"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(`INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,detail,created_at) VALUES(2,1,?,'update','[{"field":"title","old":"Before","new":"Exception"}]',123)`, original); err != nil {
+					t.Fatal(err)
+				}
+			}
+			response := doSeriesReq(t, h, "POST", "/api/series/1/cancel", token, csrf, map[string]any{"scope": "from", "original_starts": original}, map[string]string{"If-Match": "1"})
+			if response.Code != 204 {
+				t.Fatalf("cancel: %d %s", response.Code, response.Body.String())
+			}
+			var tailRows int
+			if err := db.QueryRow("SELECT COUNT(*) FROM series_occurrences WHERE series_id=1 AND original_starts>=?", original).Scan(&tailRows); err != nil || tailRows != 0 {
+				t.Fatalf("tail retained: %d %v", tailRows, err)
+			}
+			check := func(path string, privateReader bool) {
+				t.Helper()
+				r := doSeriesReq(t, h, "GET", path, token, csrf, nil, nil)
+				if r.Code != 200 {
+					t.Fatalf("audit: %d %s", r.Code, r.Body.String())
+				}
+				var entries []struct {
+					Kind     string             `json:"kind"`
+					Original int64              `json:"original_starts"`
+					Title    string             `json:"title"`
+					Room     string             `json:"room_name"`
+					Private  bool               `json:"private"`
+					Actor    string             `json:"actor_username"`
+					Action   string             `json:"action"`
+					Created  int64              `json:"created_at"`
+					Changes  []auditFieldChange `json:"changes"`
+					Snapshot map[string]any     `json:"snapshot"`
+				}
+				if err := json.Unmarshal(r.Body.Bytes(), &entries); err != nil {
+					t.Fatal(err)
+				}
+				found := 0
+				for _, e := range entries {
+					if e.Kind != "occurrence" || e.Original != original {
+						continue
+					}
+					found++
+					if !e.Private {
+						t.Fatal("archived private state lost")
+					}
+					if privateReader {
+						if e.Title != "Exception" || e.Room != "Room B" || e.Snapshot["organizer"] != "Guest" || e.Snapshot["starts"] != float64(original+3600) || e.Snapshot["ends"] != float64(original+5400) || e.Snapshot["canceled"] != true || e.Snapshot["skipped"] != (state == "skipped") {
+							t.Fatalf("snapshot lost: %+v", e)
+						}
+						if e.Action == "update" && (e.Created != 123 || e.Actor != "prior actor" || len(e.Changes) != 1 || e.Changes[0].Field != "title") {
+							t.Fatalf("provenance changed: %+v", e)
+						}
+						if (state == "skipped" || state == "canceled_without_audit") && e.Action != "archive" {
+							t.Fatalf("fabricated cancellation: %+v", e)
+						}
+					} else if e.Title != "" || e.Actor != "" || e.Snapshot != nil || len(e.Changes) != 0 {
+						t.Fatalf("private history leaked: %+v", e)
+					}
+				}
+				if found == 0 {
+					t.Fatal("archived occurrence missing")
+				}
+			}
+			check("/api/bookings/audit?series_id=1", true)
+			// Explicit extension may recreate the identity, but must not rewrite archived metadata.
+			extended := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
+				"scope": "all", "version": 2, "room_id": 1, "title": "Recreated", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
+			}, nil)
+			if extended.Code != 204 {
+				t.Fatalf("extend: %d %s", extended.Code, extended.Body.String())
+			}
+			check("/api/bookings/audit", true)
+			if _, err := db.Exec("UPDATE users SET is_admin=0 WHERE id=1; DELETE FROM user_roles WHERE user_id=1; INSERT INTO roles(name) VALUES('archive reader'); INSERT INTO role_permissions(role_id,permission) SELECT id,'bookings.read' FROM roles WHERE name='archive reader'; INSERT INTO user_roles(user_id,role_id) SELECT 1,id FROM roles WHERE name='archive reader'"); err != nil {
+				t.Fatal(err)
+			}
+			check("/api/bookings/audit", false)
+			check("/api/bookings/audit?series_id=1", false)
+		})
+	}
+}
+
+func TestCancelFromArchivePublicOverrideAndPastPrivateState(t *testing.T) {
+	db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+	start := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+	original := start.Add(24 * time.Hour).Unix()
+	created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{"room_id": 1, "title": "Private series", "organizer": "admin", "private": true, "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3}, nil)
+	if created.Code != 201 {
+		t.Fatal(created.Body.String())
+	}
+	if _, err := db.Exec("UPDATE series_occurrences SET title='Public exception',private=0 WHERE series_id=1 AND original_starts=?", original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,detail,created_at) VALUES(1,1,?,'update','[{"field":"private","old":true,"new":false},{"field":"title","old":"Secret before","new":"Public exception"}]',123)`, original); err != nil {
+		t.Fatal(err)
+	}
+	r := doSeriesReq(t, h, "POST", "/api/series/1/cancel", token, csrf, map[string]any{"scope": "from", "original_starts": original}, map[string]string{"If-Match": "1"})
+	if r.Code != 204 {
+		t.Fatal(r.Body.String())
+	}
+	if _, err := db.Exec("UPDATE users SET is_admin=0 WHERE id=1; DELETE FROM user_roles WHERE user_id=1; INSERT INTO roles(name) VALUES('archive reader'); INSERT INTO role_permissions(role_id,permission) SELECT id,'bookings.read' FROM roles WHERE name='archive reader'; INSERT INTO user_roles(user_id,role_id) SELECT 1,id FROM roles WHERE name='archive reader'"); err != nil {
+		t.Fatal(err)
+	}
+	r = doSeriesReq(t, h, "GET", "/api/bookings/audit", token, csrf, nil, nil)
+	if r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	var entries []bookingAuditEntry
+	if err := json.Unmarshal(r.Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range entries {
+		if e.Kind != "occurrence" || e.OriginalStarts != original {
+			continue
+		}
+		found = true
+		if e.Private || e.Title != "Public exception" {
+			t.Fatalf("public override lost: %+v", e)
+		}
+		if e.Action == "update" && (e.Snapshot != nil || len(e.Changes) != 0) {
+			t.Fatal("historical private state exposed")
+		}
+		if e.Action == "cancel" && (e.Snapshot == nil || e.Snapshot.Title != "Public exception") {
+			t.Fatal("public archive not visible")
+		}
+	}
+	if !found {
+		t.Fatal("public occurrence audit missing")
+	}
+}
+
+func TestCancelFromArchiveInvalidDetailRollsBack(t *testing.T) {
+	db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+	start := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+	created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{"room_id": 1, "title": "Series", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3}, nil)
+	if created.Code != 201 {
+		t.Fatal(created.Body.String())
+	}
+	original := start.Add(24 * time.Hour).Unix()
+	if _, err := db.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,detail,created_at) VALUES(1,1,?,'update','broken',123)", original); err != nil {
+		t.Fatal(err)
+	}
+	beforeS, beforeO, beforeA := snapshotSeriesScope(t, db, 1)
+	r := doSeriesReq(t, h, "POST", "/api/series/1/cancel", token, csrf, map[string]any{"scope": "from", "original_starts": original}, map[string]string{"If-Match": "1"})
+	if r.Code != 500 {
+		t.Fatalf("malformed audit accepted: %d %s", r.Code, r.Body.String())
+	}
+	s, o, a := snapshotSeriesScope(t, db, 1)
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM occurrence_audit").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if s != beforeS || o != beforeO || a != beforeA || count != 1 {
+		t.Fatal("archive failure left partial writes")
+	}
+}
+
 func TestSeriesScopeCannotCreateEndedOccurrence(t *testing.T) {
 	for _, scope := range []string{"all", "from"} {
 		t.Run(scope, func(t *testing.T) {

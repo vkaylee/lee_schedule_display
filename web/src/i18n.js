@@ -1,4 +1,6 @@
 const zhCN = {
+  'Archived occurrence': '已归档场次',
+  'State when archived': '归档时的状态',
   'The selected scope includes an ended occurrence; the series cannot be edited.': '所选范围包含已结束的场次，无法修改重复日程。',
   'The selected scope includes an ended occurrence; the series cannot be canceled.': '所选范围包含已结束的场次，无法取消重复日程。',
   'Occurrence end time must be in the future.': '场次结束时间必须晚于当前时间。',

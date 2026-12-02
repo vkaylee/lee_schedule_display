@@ -332,6 +332,7 @@
       case 'split_new': return t('Tách chuỗi (phần mới)', 'Split series (new)');
       case 'cancel_all': return t('Hủy toàn chuỗi', 'Canceled series');
       case 'cancel_from': return t('Hủy từ buổi', 'Canceled from occurrence');
+      case 'archive': return t('Lưu trữ buổi', 'Archived occurrence');
       case 'skip': return t('Bỏ qua buổi', 'Skipped occurrence');
       case 'override': return t('Đổi buổi', 'Overrode occurrence');
       default: return action;
@@ -956,6 +957,17 @@
     {/if}
   {/snippet}
 
+  {#snippet archivedState(snapshot)}
+    {#if snapshot}
+      <details>
+        <summary>{t('Trạng thái khi lưu trữ', 'State when archived')}</summary>
+        <p>{snapshot.room_name} · {snapshot.title} · {snapshot.organizer}</p>
+        <p class="mono">{zone ? localTime(snapshot.starts, zone) : snapshot.starts} — {zone ? localTime(snapshot.ends, zone) : snapshot.ends}</p>
+        <p>{snapshot.skipped ? t('Bỏ qua buổi', 'Skipped occurrence') : t('Đã hủy', 'Canceled')}</p>
+      </details>
+    {/if}
+  {/snippet}
+
   <div class="ui-view-body bookings-main">
     <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden={activeTab !== 'schedule'}>
       <div class="schedule-toolbar">
@@ -1492,6 +1504,7 @@
                   {/if}
                 </span>
                 {@render auditChangesList(entry.changes)}
+                {@render archivedState(entry.snapshot)}
               </div>
             </li>
           {/each}
@@ -1533,6 +1546,7 @@
                   {/if}
                 </span>
                 {@render auditChangesList(entry.changes)}
+                {@render archivedState(entry.snapshot)}
               </div>
             </li>
           {/each}

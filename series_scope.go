@@ -275,6 +275,77 @@ func rejectEndedOccurrences(tx *sql.Tx, id int64, scope string, splitOrig *int64
 	return nil
 }
 
+func archiveOccurrenceHistoryTx(tx *sql.Tx, id, from, actor, now int64) error {
+	rows, err := tx.Query(`SELECT o.original_starts,COALESCE(r.name,''),COALESCE(o.title,s.title),COALESCE(o.organizer,s.organizer),COALESCE(o.private,s.private),o.starts,o.ends,o.skipped,a.id,COALESCE(a.detail,'')
+		FROM series_occurrences o JOIN booking_series s ON s.id=o.series_id
+		LEFT JOIN rooms r ON r.id=COALESCE(o.room_id,s.room_id)
+		LEFT JOIN occurrence_audit a ON a.series_id=o.series_id AND a.original_starts=o.original_starts
+		WHERE o.series_id=? AND o.original_starts>=?`, id, from)
+	if err != nil {
+		return err
+	}
+	type archivedDetail struct {
+		original int64
+		auditID  sql.NullInt64
+		detail   string
+	}
+	var pending []archivedDetail
+	for rows.Next() {
+		var original int64
+		var auditID sql.NullInt64
+		var detail string
+		var snapshot occurrenceAuditSnapshot
+		if err := rows.Scan(&original, &snapshot.RoomName, &snapshot.Title, &snapshot.Organizer, &snapshot.Private, &snapshot.Starts, &snapshot.Ends, &snapshot.Skipped, &auditID, &detail); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		var changes []auditFieldChange
+		if detail != "" {
+			if err := json.Unmarshal([]byte(detail), &changes); err != nil {
+				_ = rows.Close()
+				return err
+			}
+		}
+		archived := false
+		for _, change := range changes {
+			if change.Field == occurrenceSnapshotField {
+				archived = true
+				break
+			}
+		}
+		if archived {
+			continue
+		}
+		// This is the state at tail removal, not the state at each prior audit event.
+		snapshot.Canceled = true
+		changes = append(changes, auditFieldChange{Field: occurrenceSnapshotField, New: snapshot})
+		raw, err := json.Marshal(changes)
+		if err != nil {
+			_ = rows.Close()
+			return err
+		}
+		pending = append(pending, archivedDetail{original: original, auditID: auditID, detail: string(raw)})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, item := range pending {
+		if item.auditID.Valid {
+			_, err = tx.Exec("UPDATE occurrence_audit SET detail=? WHERE id=?", item.detail, item.auditID.Int64)
+		} else {
+			_, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,detail,created_at) VALUES(?,?,?,'archive',?,?)", actor, id, item.original, item.detail, now)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in seriesCancelInput) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -391,6 +462,9 @@ func cancelSeriesScope(db *WriteDB, token, csrf string, id, version int64, in se
 		}
 	}
 	if _, err = tx.Exec("INSERT INTO occurrence_audit(actor_id,series_id,original_starts,action,created_at) SELECT ?,series_id,original_starts,'cancel',? FROM series_occurrences WHERE series_id=? AND original_starts>=? AND canceled=0", actor, now, id, splitOrig); err != nil {
+		return err
+	}
+	if err = archiveOccurrenceHistoryTx(tx, id, splitOrig, actor, now); err != nil {
 		return err
 	}
 	if _, err = tx.Exec("DELETE FROM series_occurrences WHERE series_id=? AND original_starts>=?", id, splitOrig); err != nil {

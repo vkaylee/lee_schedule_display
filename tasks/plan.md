@@ -9,6 +9,13 @@
 - Kiểm thử mốc trước/đúng/sau giờ kết thúc; giờ kết thúc mới quá khứ; đang diễn ra; ngoại lệ dời giờ; chuỗi trộn quá khứ và tương lai; rollback, version và audit. Chạy `leedevkit test go --unit-only` theo từng lát, `leedevkit test all --json` cuối cùng, và kiểm tra UI trên môi trường dev.
 - Kế hoạch chi tiết: `/home/elt1541/.claude/plans/cozy-puzzling-scone.md`. Checklist: [todo.md](todo.md#khóa-sửahủy-booking-đã-kết-thúc).
 
+## Bảo toàn lịch sử khi hủy phần đuôi
+
+- Người dùng chọn lưu snapshot trong audit: vẫn xóa row phần đuôi khi hủy `from`, vẫn cho phép chủ động mở rộng chuỗi để tạo lại cùng ngày. Không thêm tombstone hoặc migration.
+- Lưu metadata hiệu lực khi xóa trong `occurrence_audit.detail`; giữ actor/action/thời điểm và changes cũ. Buổi canceled/skipped chưa có audit dùng action `archive`, không tạo sự kiện cancel giả.
+- API đọc snapshot độc lập với buổi được tạo lại, áp dụng quyền private trước khi trả; UI hiển thị “Trạng thái khi lưu trữ”. Lỗi lưu audit phải rollback cả thao tác.
+- Test metadata, quyền, provenance, JSON sai, mở rộng lại chuỗi; chạy full suite và kiểm thử browser nếu có binary mới mà không xóa dữ liệu thử ngoài quyền đã cấp. Không khôi phục được metadata đã mất trước bản sửa.
+
 ## Context
 Xây MVP cho dưới 10 phòng trong mạng nội bộ: quản trị viên quản lý lịch, trình duyệt kiosk hiển thị trạng thái phòng. Lịch lặp nâng cao, bảo vệ dữ liệu và không báo phòng trống sai là yêu cầu cốt lõi. Lịch hiện nằm trong ứng dụng; chưa xây kết nối hệ thống ngoài.
 
