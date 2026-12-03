@@ -290,6 +290,8 @@ func archiveOccurrenceHistoryTx(tx *sql.Tx, id, from, actor, now int64) error {
 		detail   string
 	}
 	var pending []archivedDetail
+	archivedOnly := map[int64]archivedDetail{}
+	currentAudit := map[int64]bool{}
 	for rows.Next() {
 		var original int64
 		var auditID sql.NullInt64
@@ -313,18 +315,26 @@ func archiveOccurrenceHistoryTx(tx *sql.Tx, id, from, actor, now int64) error {
 				break
 			}
 		}
-		if archived {
-			continue
-		}
 		// This is the state at tail removal, not the state at each prior audit event.
 		snapshot.Canceled = true
+		if archived {
+			changes = nil
+		}
 		changes = append(changes, auditFieldChange{Field: occurrenceSnapshotField, New: snapshot})
 		raw, err := json.Marshal(changes)
 		if err != nil {
 			_ = rows.Close()
 			return err
 		}
-		pending = append(pending, archivedDetail{original: original, auditID: auditID, detail: string(raw)})
+		item := archivedDetail{original: original, auditID: auditID, detail: string(raw)}
+		if archived {
+			// A recreated skipped/canceled row may have only audits from an older cycle.
+			item.auditID = sql.NullInt64{}
+			archivedOnly[original] = item
+		} else {
+			currentAudit[original] = true
+			pending = append(pending, item)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -332,6 +342,11 @@ func archiveOccurrenceHistoryTx(tx *sql.Tx, id, from, actor, now int64) error {
 	}
 	if err := rows.Close(); err != nil {
 		return err
+	}
+	for original, item := range archivedOnly {
+		if !currentAudit[original] {
+			pending = append(pending, item)
+		}
 	}
 	for _, item := range pending {
 		if item.auditID.Valid {

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +186,129 @@ func TestCancelFromArchivesOccurrenceHistory(t *testing.T) {
 			}
 			check("/api/bookings/audit", false)
 			check("/api/bookings/audit?series_id=1", false)
+		})
+	}
+}
+
+func TestCancelFromArchiveRepeatedIdentity(t *testing.T) {
+	for _, scenario := range []struct {
+		name         string
+		firstPrivate bool
+		skipped      bool
+		canceled     bool
+	}{
+		{"public_to_private", false, false, false},
+		{"private_to_public", true, false, false},
+		{"recreated_skipped_without_audit", true, true, true},
+		{"recreated_canceled_without_audit", false, false, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			firstPrivate := scenario.firstPrivate
+			db, h, token, csrf := setupSeriesScopeTest(t, time.UTC)
+			start := time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+			original := start.Add(24 * time.Hour).Unix()
+			created := doSeriesReq(t, h, "POST", "/api/series", token, csrf, map[string]any{
+				"room_id": 1, "title": "Series", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
+			}, nil)
+			if created.Code != http.StatusCreated {
+				t.Fatal(created.Body.String())
+			}
+			if _, err := db.Exec("UPDATE series_occurrences SET title='First cycle',private=? WHERE series_id=1 AND original_starts=?", firstPrivate, original); err != nil {
+				t.Fatal(err)
+			}
+			cancel := func(actorToken, version string) {
+				t.Helper()
+				r := doSeriesReq(t, h, "POST", "/api/series/1/cancel", actorToken, csrf, map[string]any{"scope": "from", "original_starts": original}, map[string]string{"If-Match": version})
+				if r.Code != http.StatusNoContent {
+					t.Fatalf("cancel: %d %s", r.Code, r.Body.String())
+				}
+				var count int
+				if err := db.QueryRow("SELECT COUNT(*) FROM series_occurrences WHERE series_id=1 AND original_starts>=?", original).Scan(&count); err != nil || count != 0 {
+					t.Fatalf("tail retained: %d %v", count, err)
+				}
+			}
+			readAudit := func(path string) map[int64]bookingAuditEntry {
+				t.Helper()
+				r := doSeriesReq(t, h, "GET", path, token, csrf, nil, nil)
+				if r.Code != http.StatusOK {
+					t.Fatalf("audit: %d %s", r.Code, r.Body.String())
+				}
+				var entries []bookingAuditEntry
+				if err := json.Unmarshal(r.Body.Bytes(), &entries); err != nil {
+					t.Fatal(err)
+				}
+				result := map[int64]bookingAuditEntry{}
+				for _, e := range entries {
+					if e.Kind == "occurrence" && e.OriginalStarts == original {
+						result[e.ID] = e
+					}
+				}
+				return result
+			}
+			cancel(token, "1")
+			before := readAudit("/api/bookings/audit?series_id=1")
+			if len(before) != 1 {
+				t.Fatalf("first cycle audits: %+v", before)
+			}
+			for _, e := range before {
+				if e.Snapshot == nil || e.Snapshot.Title != "First cycle" || e.Private != firstPrivate || e.ActorUsername != "admin" {
+					t.Fatalf("first snapshot incorrect: %+v", e)
+				}
+			}
+			extended := doSeriesReq(t, h, "POST", "/api/series/1", token, csrf, map[string]any{
+				"scope": "all", "version": 2, "room_id": 1, "title": "Recreated", "organizer": "admin", "starts": start.Unix(), "duration_seconds": 1800, "frequency": 1, "interval": 1, "count": 3,
+			}, nil)
+			if extended.Code != http.StatusNoContent {
+				t.Fatalf("extend: %d %s", extended.Code, extended.Body.String())
+			}
+			if _, err := db.Exec("UPDATE series_occurrences SET room_id=2,title='Second cycle',organizer='Second organizer',private=?,starts=?,ends=?,canceled=?,skipped=? WHERE series_id=1 AND original_starts=?", !firstPrivate, original+3600, original+5400, scenario.canceled, scenario.skipped, original); err != nil {
+				t.Fatal(err)
+			}
+			secondToken := strings.Repeat("y", 43)
+			if _, err := db.Exec("INSERT INTO users(username,salt,password_hash,is_admin) VALUES('second actor',X'01',X'02',1); INSERT INTO sessions(token_hash,user_id,csrf,expires) SELECT ?,id,'csrf',? FROM users WHERE username='second actor'", tokenHash(secondToken), time.Now().Add(time.Hour).Unix()); err != nil {
+				t.Fatal(err)
+			}
+			cancel(secondToken, "3")
+			for _, path := range []string{"/api/bookings/audit", "/api/bookings/audit?series_id=1"} {
+				after := readAudit(path)
+				if len(after) != len(before)+1 {
+					t.Fatalf("second cycle audit missing: %+v", after)
+				}
+				for id, e := range after {
+					if old, exists := before[id]; exists {
+						if !reflect.DeepEqual(old, e) {
+							t.Fatalf("old audit rewritten: before=%+v after=%+v", old, e)
+						}
+						continue
+					}
+					want := occurrenceAuditSnapshot{RoomName: "Room B", Title: "Second cycle", Organizer: "Second organizer", Private: !firstPrivate, Starts: original + 3600, Ends: original + 5400, Canceled: true, Skipped: scenario.skipped}
+					action := "cancel"
+					if scenario.canceled {
+						action = "archive"
+					}
+					if e.Snapshot == nil || *e.Snapshot != want || e.Action != action || e.ActorUsername != "second actor" || e.Private != want.Private || len(e.Changes) != 0 {
+						t.Fatalf("second snapshot incorrect: %+v", e)
+					}
+				}
+			}
+			if _, err := db.Exec("UPDATE users SET is_admin=0 WHERE id=1; DELETE FROM user_roles WHERE user_id=1; INSERT INTO roles(name) VALUES('archive reader'); INSERT INTO role_permissions(role_id,permission) SELECT id,'bookings.read' FROM roles WHERE name='archive reader'; INSERT INTO user_roles(user_id,role_id) SELECT 1,id FROM roles WHERE name='archive reader'"); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{"/api/bookings/audit", "/api/bookings/audit?series_id=1"} {
+				entries := readAudit(path)
+				if len(entries) != 2 {
+					t.Fatalf("redacted audit missing: %+v", entries)
+				}
+				for _, e := range entries {
+					if e.Private {
+						if e.Title != "" || e.ActorUsername != "" || e.ActorDisplayName != "" || e.Snapshot != nil || len(e.Changes) != 0 {
+							t.Fatalf("private cycle leaked: %+v", e)
+						}
+					} else if e.Snapshot == nil || e.Title != e.Snapshot.Title || e.ActorUsername == "" {
+						t.Fatalf("public cycle hidden: %+v", e)
+					}
+				}
+			}
 		})
 	}
 }

@@ -14,7 +14,9 @@
 - Người dùng chọn lưu snapshot trong audit: vẫn xóa row phần đuôi khi hủy `from`, vẫn cho phép chủ động mở rộng chuỗi để tạo lại cùng ngày. Không thêm tombstone hoặc migration.
 - Lưu metadata hiệu lực khi xóa trong `occurrence_audit.detail`; giữ actor/action/thời điểm và changes cũ. Buổi canceled/skipped chưa có audit dùng action `archive`, không tạo sự kiện cancel giả.
 - API đọc snapshot độc lập với buổi được tạo lại, áp dụng quyền private trước khi trả; UI hiển thị “Trạng thái khi lưu trữ”. Lỗi lưu audit phải rollback cả thao tác.
-- Test metadata, quyền, provenance, JSON sai, mở rộng lại chuỗi; chạy full suite và kiểm thử browser nếu có binary mới mà không xóa dữ liệu thử ngoài quyền đã cấp. Không khôi phục được metadata đã mất trước bản sửa.
+- Test metadata, quyền, provenance, JSON sai, mở rộng lại chuỗi; thêm chu kỳ hủy lần hai cùng identity với privacy đổi hai hướng và actor khác. Nếu buổi canceled/skipped được tạo lại chỉ còn audit đã snapshot từ chu kỳ cũ, thêm event `archive` cho trạng thái mới, không ghi đè snapshot cũ hoặc tạo trùng khi đã có audit của chu kỳ hiện tại.
+- Chạy full suite và kiểm thử browser nếu có binary mới mà không xóa dữ liệu thử ngoài quyền đã cấp. Không khôi phục được metadata đã mất trước bản sửa.
+- Nghiệm thu chức năng ngày 2026-12-03: full suite đạt 3/3; browser build mới xác nhận chu kỳ hủy/tái tạo, nhãn archive cho skipped thiếu audit, snapshot cũ/mới độc lập trong lịch sử chuỗi và chung. Fixture DB thử được chuẩn bị riêng, thao tác nghiệp vụ qua UI; chi tiết và giới hạn review độc lập tại [todo.md](todo.md#khóa-sửahủy-booking-đã-kết-thúc).
 
 ## Context
 Xây MVP cho dưới 10 phòng trong mạng nội bộ: quản trị viên quản lý lịch, trình duyệt kiosk hiển thị trạng thái phòng. Lịch lặp nâng cao, bảo vệ dữ liệu và không báo phòng trống sai là yêu cầu cốt lõi. Lịch hiện nằm trong ứng dụng; chưa xây kết nối hệ thống ngoài.
