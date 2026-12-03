@@ -1,5 +1,22 @@
 # Checklist triển khai MVP
 
+## Chi tiết widget theo trạng thái
+
+- [x] Khảo sát JSON/API/clone, registry, renderer và inspector; ghi kế hoạch ngày 2026-12-03. Giữ preview bốn kịch bản chưa commit.
+- [x] Lát 1: RED trước schema/validation Go/JS `stateParts`; POST/GET/clone giữ `false`/`100`, reject sai scope/kiểu/unknown fields/null và widget khác; không đổi quyền hoặc DB schema.
+- [x] Lát 2: resolver từng thuộc tính dùng chung preview/public; show/hide, note riêng fallback `until` Chung; SSR bốn kịch bản, nhiều phòng, thiếu room/status, private; không mutate cấu hình gốc.
+- [x] Checkpoint A: focused unit xanh; rà hợp đồng, bổ sung từ chối null đồng nhất Go/JS và khóa prototype trong JS. Rà diff resolver trước inspector.
+- [x] Lát 3 (code): Chung/trạng thái, lọc theo preview, visibility ba lựa chọn, nhãn nguồn, reset thuộc tính/trạng thái/widget; vi/en/zh-CN. Helper tests giữ explicit 100/giá trị bằng Chung, xóa map rỗng và đổi scope không sửa config; save/reload đã kiểm chứng browser bên dưới.
+- [x] Checkpoint B tự động: test mutation xác nhận cô lập trạng thái, thay Chung không xóa override; SSR dùng canvas thật. Review độc lập phát hiện nhãn Kế thừa dùng giá trị hiệu lực; đã sửa dùng Common `hideParts` (note lấy `until`), không còn finding xác minh khác trong snapshot review.
+- [x] Chạy tuần tự unit, lint và `leedevkit test all --json` ngày 2026-12-03: unit/integration/lint đạt 3/3, không skip; frontend build qua setup gate. `git diff --check` sạch. API test đúng 32768 byte/vượt giới hạn và không lưu một phần; editor test quá giới hạn giữ draft/saved, báo 32 KiB.
+- [x] Browser ngày 2026-12-03: người dùng cho phép tạo lại riêng `ui-audit`, script mật khẩu thử tạm và cầu nối container Playwright. Build binary mới, đăng nhập bằng form; fixture phòng/thiết bị/booking tạo qua UI, không đổi DB dev chính. Script đăng nhập đã xóa sau dùng.
+  - Bốn preview busy/available/empty/unknown cho đúng nội dung và danh sách 8/8/4/4 chi tiết. Đổi preview sau lưu vẫn Synced. Chung ẩn title; busy hiện lại với màu `#b91c1c`, cỡ `100`; available vẫn ẩn title. Common until màu `#123456`/120 và ẩn; state until đỏ không kéo theo note; emptyMessage hiện riêng, kế thừa màu Common, override cỡ 100.
+  - Save trả `204`, payload giữ `100`, tải lại giữ màu/cỡ. Busy organizer `false` lưu và reload vẫn ẩn. Reset cỡ bằng Enter trở về 160 từ Chung; Home/Tab chọn kế thừa visibility trả về ẩn; reset busy giữ note available. Reset toàn widget bỏ cả Common/state; reload khôi phục bản đã lưu. Escape đóng inspector, trả focus nút thuộc tính.
+  - Public với booking đang họp dùng màu busy `rgb(185, 28, 28)` và scale 1. Đổi booking sang private qua UI, public chỉ hiện nhãn họp riêng tư, không lộ tiêu đề/organizer. Inspector ở viewport 320/768/1024/1440 nằm trong khung, không tràn ngang; ảnh rộng và inspector 320 đã đọc trực tiếp. Resolution 1920×1080 + Fit screen/Fit width/Zoom in giữ inspector trong viewport; bản đổi resolution không lưu. Tên phòng dài có trong fixture/select.
+  - Console chỉ ghi `401 /api/session` trước đăng nhập, không thấy runtime error mới. Chưa chạy browser đổi cả ba locale, nhiều phòng đồng thời, browser zoom cấp trình duyệt hoặc kiosk vật lý; nhiều phòng/private/locale còn có test tự động, không coi thay thế browser. Luồng thử dùng admin bootstrap, chưa đổi role least-privileged riêng trong lượt này.
+- [x] Bàn giao giới hạn: frontend/backend phải phát hành cùng bản; không round-trip cấu hình mới bằng phiên bản cũ. Không migration/dependency mới, không commit/push.
+- Chi tiết: [plan.md](plan.md#chi-tiết-widget-theo-trạng-thái).
+
 ## Admin xoá thiết bị đã thu hồi
 
 - [x] Lát 1: migration AUTOINCREMENT giữ nguyên dữ liệu/constraints/index; test DB mới/nâng cấp/migrate lặp và chống tái sử dụng ID.

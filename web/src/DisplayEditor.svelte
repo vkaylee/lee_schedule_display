@@ -7,7 +7,7 @@
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { translate } from './i18n.js';
-  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, validDisplayLayout } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout } from './display-layout.js';
   const resolutionPresets = [
     { width: 1920, height: 1080 },
     { width: 1280, height: 800 },
@@ -16,7 +16,7 @@
     { width: 1080, height: 1920 },
     { width: 800, height: 1280 }
   ];
-  import { WIDGET_DEFS } from './widgets/registry.js';
+  import { statusScenarios, WIDGET_DEFS } from './widgets/registry.js';
   const widgetIcons = {
     ...Object.fromEntries(Object.entries(WIDGET_DEFS).map(([k, v]) => [k, v.icon])),
     text: 'edit',
@@ -39,8 +39,15 @@
   let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
   let zoomMode = $state('width'), zoom = $state(1);
+  let previewScenario = $state('busy');
   let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
   let expandedPart = $state('');
+  let partScope = $state('state');
+  let editState = $derived(previewScenario === 'empty' ? 'available' : previewScenario);
+  let stateEditing = $derived(block?.type === 'status' && partScope === 'state');
+  let effectivePartBlock = $derived(block ? resolveStatusBlock(block, previewStatus) : null);
+  let inspectorParts = $derived((WIDGET_DEFS[block?.type]?.parts || []).filter(part =>
+    stateEditing ? statusScenarios[previewScenario].includes(part.id) : !part.stateOnly));
   let popoverEl = $state(null), stageEl = $state(null), popoverDrag = $state(null);
   let lastTrigger = null;
   let labels = $derived(Object.fromEntries(Object.entries({ clock:['Giờ và ngày','Clock & date'], branding:['Tổ chức','Organization'], room:['Tên phòng','Room name'], status:['Trạng thái','Status'], upcoming:['Lịch tiếp theo','Upcoming'], footer:['Kết nối','Connection'], text:['Chữ','Text'], rectangle:['Hình chữ nhật','Rectangle'] }).map(([key, values]) => [key, t(...values)])));
@@ -70,14 +77,16 @@
         { starts: previewNow + 3600, ends: previewNow + 5400, title: 'Đánh giá thiết kế Q4', organizer: 'Trần Lan' },
         { starts: previewNow + 7200, ends: previewNow + 9000, private: true }
       ]);
+  let scenarioEntries = $derived(previewScenario === 'busy' ? previewEntries : previewScenario === 'available' ? previewEntries.slice(1) : []);
+  let previewStatus = $derived(previewScenario === 'busy' ? 'Đang họp' : previewScenario === 'unknown' ? 'Không xác định' : 'Trống');
   let previewData = $derived({
     rooms: Object.fromEntries(rooms.map(room => [room.id, {
       room: room.name,
-      entries: room.active ? previewEntries : [],
+      entries: room.active ? scenarioEntries : [],
       unavailable: !room.active
     }]))
   });
-  let previewStatuses = $derived(Object.fromEntries(rooms.map(room => [room.id, room.active ? 'Đang họp' : 'Không xác định'])));
+  let previewStatuses = $derived(Object.fromEntries(rooms.map(room => [room.id, room.active ? previewStatus : 'Không xác định'])));
   const setMessage = (vi, en = '', kind = 'error') => { message = vi ? { text: [vi, en || vi], kind } : null; };
   function cleanBlock(b, updates) {
     const next = { ...b, ...updates };
@@ -98,6 +107,24 @@
       if (Object.keys(cleaned).length) next.partStyles = cleaned;
       else delete next.partStyles;
     }
+    if (next.stateParts) {
+      const states = {};
+      for (const [state, overrides] of Object.entries(next.stateParts)) {
+        const visibility = Object.fromEntries(Object.entries(overrides.visibility || {}).filter(([, value]) => typeof value === 'boolean'));
+        const partStyles = {};
+        for (const [part, style] of Object.entries(overrides.partStyles || {})) {
+          const entry = {};
+          if (style.textColor) entry.textColor = style.textColor;
+          if (Number.isInteger(style.fontScale) && style.fontScale >= 60) entry.fontScale = style.fontScale;
+          if (Object.keys(entry).length) partStyles[part] = entry;
+        }
+        const entry = {};
+        if (Object.keys(visibility).length) entry.visibility = visibility;
+        if (Object.keys(partStyles).length) entry.partStyles = partStyles;
+        if (Object.keys(entry).length) states[state] = entry;
+      }
+      if (Object.keys(states).length) next.stateParts = states; else delete next.stateParts;
+    }
     return next;
   }
   function replace(type, updates) {
@@ -107,20 +134,48 @@
   }
   function togglePart(part, visible) {
     if (!block) return;
+    if (block.type === 'status' && partScope === 'state') {
+      const stateParts = { ...block.stateParts };
+      const overrides = { ...stateParts[editState] };
+      const visibility = { ...overrides.visibility };
+      if (visible === undefined) delete visibility[part]; else visibility[part] = visible;
+      stateParts[editState] = { ...overrides, visibility };
+      replace(selected, { stateParts });
+      return;
+    }
     const current = block.hideParts || [];
     const hideParts = visible ? current.filter(p => p !== part) : [...new Set([...current, part])];
     replace(selected, { hideParts });
   }
   function setPartStyle(part, updates) {
     if (!block) return;
+    if (block.type === 'status' && partScope === 'state') {
+      const overrides = block.stateParts?.[editState] || {};
+      const partStyles = { ...overrides.partStyles, [part]: { ...overrides.partStyles?.[part], ...updates } };
+      replace(selected, { stateParts: { ...block.stateParts, [editState]: { ...overrides, partStyles } } });
+      return;
+    }
     const prev = block.partStyles?.[part] || {};
     replace(selected, { partStyles: { ...(block.partStyles || {}), [part]: { ...prev, ...updates } } });
   }
-  function resetPartStyle(part) {
-    if (!block?.partStyles?.[part]) return;
-    const partStyles = { ...block.partStyles };
-    delete partStyles[part];
-    replace(selected, { partStyles });
+  function resetPartStyle(part, property) {
+    if (!block) return;
+    const scoped = block.type === 'status' && partScope === 'state';
+    const overrides = block.stateParts?.[editState] || {};
+    const partStyles = { ...(scoped ? overrides.partStyles : block.partStyles) };
+    if (property) {
+      partStyles[part] = { ...partStyles[part] };
+      delete partStyles[part][property];
+    } else delete partStyles[part];
+    replace(selected, scoped
+      ? { stateParts: { ...block.stateParts, [editState]: { ...overrides, partStyles } } }
+      : { partStyles });
+  }
+  function resetStateParts() {
+    if (!block) return;
+    const stateParts = { ...block.stateParts };
+    delete stateParts[editState];
+    replace(selected, { stateParts });
   }
   function add(type) {
     if (config.blocks.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
@@ -256,6 +311,10 @@
     busy = true; setMessage('');
     try {
       const submitted = JSON.stringify(config);
+      if (new TextEncoder().encode(submitted).length > 32 * 1024) {
+        setMessage('Cấu hình vượt 32 KiB. Giảm tùy chỉnh trước khi lưu; bản chỉnh vẫn được giữ.', 'Configuration exceeds 32 KiB. Reduce overrides before saving; your draft is preserved.');
+        return;
+      }
       const response = await apiFetch(`/api/devices/${device.id}/display`, { method:'POST', headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf }, body:submitted });
       if (!response.ok) throw new Error();
       saved = submitted;
@@ -329,6 +388,18 @@
         {#if config.width}
           <p class="stage-hint">{t('Thu phóng không thay đổi bố cục đã lưu. Khi phóng lớn, cuộn ngang để xem toàn bộ chiều rộng.', 'Zoom does not affect the saved layout. When zoomed in, scroll horizontally to view full width.')}</p>
         {/if}
+        <div class="preview-controls">
+          <label>
+            <span>{t('Trạng thái xem trước', 'Preview state')}</span>
+            <select bind:value={previewScenario}>
+              <option value="busy">{t('Đang họp', 'In meeting')}</option>
+              <option value="available">{t('Trống — có lịch sắp tới', 'Available — upcoming meetings')}</option>
+              <option value="empty">{t('Trống — không có lịch', 'Available — no meetings')}</option>
+              <option value="unknown">{t('Không xác định', 'Unknown')}</option>
+            </select>
+          </label>
+          <p class="stage-hint">{t('Áp dụng cho tất cả phòng đang hoạt động trong bản xem trước. Không thay đổi dữ liệu thật hoặc bố cục đã lưu.', 'Applies to all active rooms in preview. Does not change live data or the saved layout.')}</p>
+        </div>
         {#if zone}
           <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={(type) => selected = type} oninspect={(type, point) => openPopover(type, point)} />
         {:else if zoneFailed}
@@ -554,19 +625,45 @@
               </select>
             </label>
 
-            {#if WIDGET_DEFS[block.type]?.parts?.length}
+            {#if block.type === 'status'}
+              <label>{t('Phạm vi chi tiết', 'Element scope')}
+                <select bind:value={partScope}>
+                  <option value="state">{t('Trạng thái đang xem', 'Preview state')}: {translate(previewStatus, previewStatus === 'Đang họp' ? 'In meeting' : previewStatus === 'Trống' ? 'Available' : 'Unknown', language)}</option>
+                  <option value="common">{t('Chung', 'Common')}</option>
+                </select>
+              </label>
+              <p class="stage-hint">{stateEditing
+                ? t('Kế thừa từ Chung; thông báo kế thừa Giờ kết thúc / tiếp theo ở Chung. Hiện không vượt qua điều kiện dữ liệu hoặc riêng tư.', 'Inherits Common; messages inherit Common End / next time. Show still respects data and privacy.')
+                : t('Áp dụng cho các trạng thái chưa ghi đè thuộc tính này.', 'Applies to states that inherit this property.')}</p>
+              {#if stateEditing && block.stateParts?.[editState]}
+                <button type="button" class="secondary" onclick={resetStateParts}>{t('Xóa tùy chỉnh trạng thái này', 'Clear this state’s overrides')}</button>
+              {/if}
+            {/if}
+            {#if inspectorParts.length}
               <div class="prop-group">
                 <span class="prop-label">{t('Thành phần hiển thị', 'Elements')}</span>
                 <div class="part-list">
-                  {#each WIDGET_DEFS[block.type].parts as part (part.id)}
+                  {#each inspectorParts as part (part.id)}
                     {@const partLabel = t(...part.label)}
-                    {@const partStyle = block.partStyles?.[part.id]}
-                    {@const hasPartStyle = Boolean(partStyle?.textColor || (partStyle?.fontScale && partStyle.fontScale !== 100))}
+                    {@const partStyle = stateEditing ? block.stateParts?.[editState]?.partStyles?.[part.id] : block.partStyles?.[part.id]}
+                    {@const effectiveStyle = stateEditing ? effectivePartBlock.partStyles?.[part.id] : partStyle}
+                    {@const visibilityOverride = stateEditing ? block.stateParts?.[editState]?.visibility?.[part.id] : undefined}
+                    {@const inheritedVisible = !block.hideParts?.includes(part.stateOnly ? 'until' : part.id)}
+                    {@const hasPartStyle = Boolean(partStyle?.textColor || partStyle?.fontScale)}
                     {@const isExpanded = expandedPart === part.id}
-                    {@const visible = !part.hideable || !block.hideParts?.includes(part.id)}
+                    {@const visible = !part.hideable || !(stateEditing ? effectivePartBlock : block).hideParts?.includes(part.id)}
                     <div class="part-item" class:is-expanded={isExpanded} class:is-hidden={!visible}>
                       <div class="part-item-head">
-                        {#if part.hideable}
+                        {#if part.hideable && stateEditing}
+                          <label class="part-toggle">
+                            <span>{partLabel}</span>
+                            <select value={visibilityOverride === undefined ? 'inherit' : String(visibilityOverride)} onchange={(e) => togglePart(part.id, e.currentTarget.value === 'inherit' ? undefined : e.currentTarget.value === 'true')}>
+                              <option value="inherit">{t('Kế thừa', 'Inherit')} — {inheritedVisible ? t('Hiện', 'Show') : t('Ẩn', 'Hide')}</option>
+                              <option value="true">{t('Hiện', 'Show')}</option>
+                              <option value="false">{t('Ẩn', 'Hide')}</option>
+                            </select>
+                          </label>
+                        {:else if part.hideable}
                           <label class="part-toggle">
                             <input type="checkbox" checked={visible} onchange={(e) => togglePart(part.id, e.currentTarget.checked)} />
                             <span>{partLabel}</span>
@@ -605,13 +702,14 @@
                               <span class="color-ctrl">
                                 <input
                                   type="color"
-                                  value={partStyle?.textColor || (part.visual ? block.accentColor : '') || block.textColor || '#0f172a'}
+                                  value={effectiveStyle?.textColor || (part.visual ? block.accentColor : '') || block.textColor || '#0f172a'}
                                   oninput={(e) => setPartStyle(part.id, { textColor: e.currentTarget.value })}
                                 />
                                 {#if partStyle?.textColor}
-                                  <button type="button" class="clear-btn" aria-label={part.visual ? t('Đặt lại màu', 'Reset color') : t('Đặt lại màu chữ', 'Reset text color')} onclick={() => setPartStyle(part.id, { textColor: '' })}>×</button>
+                                  <button type="button" class="clear-btn" aria-label={part.visual ? t('Đặt lại màu', 'Reset color') : t('Đặt lại màu chữ', 'Reset text color')} onclick={() => resetPartStyle(part.id, 'textColor')}>×</button>
                                 {/if}
                               </span>
+                              {#if stateEditing}<small>{partStyle?.textColor ? t('Ghi đè', 'Override') : t('Kế thừa', 'Inherit')}</small>{/if}
                             </label>
                             <label>
                               <span>{part.visual ? t('Tỷ lệ (%)', 'Scale (%)') : t('Cỡ chữ (%)', 'Font scale (%)')}</span>
@@ -620,19 +718,23 @@
                                 min="60"
                                 max="250"
                                 step="5"
-                                value={partStyle?.fontScale || 100}
+                                value={effectiveStyle?.fontScale || 100}
                                 onchange={(e) => {
                                   const input = e.currentTarget;
                                   const val = Math.round(Number(input.value));
                                   if (Number.isInteger(val) && val >= 60 && val <= 250) setPartStyle(part.id, { fontScale: val });
-                                  else input.value = String(partStyle?.fontScale || 100);
+                                  else input.value = String(effectiveStyle?.fontScale || 100);
                                 }}
                               />
+                              {#if stateEditing}<small>{partStyle?.fontScale ? t('Ghi đè', 'Override') : t('Kế thừa', 'Inherit')}</small>{/if}
                             </label>
+                            {#if partStyle?.fontScale}
+                              <button type="button" class="secondary" onclick={() => resetPartStyle(part.id, 'fontScale')}>{t('Kế thừa lại cỡ / tỷ lệ', 'Inherit scale again')}</button>
+                            {/if}
                           </div>
                           {#if hasPartStyle}
                             <button type="button" class="secondary part-reset-btn" onclick={() => resetPartStyle(part.id)}>
-                              {t('Đặt lại mặc định', 'Reset to default')}
+                              {stateEditing ? t('Kế thừa lại kiểu', 'Inherit style again') : t('Đặt lại mặc định', 'Reset to default')}
                             </button>
                           {/if}
                         </div>
@@ -643,7 +745,7 @@
               </div>
             {/if}
 
-            <button type="button" class="secondary reset-widget-btn" onclick={() => { expandedPart = ''; replace(selected, { bgColor: '', textColor: '', accentColor: '', fontScale: 100, letterSpacing: 0, padding: 0, align: '', valign: '', subLayout: '', hideParts: [], partStyles: {} }); }}>
+            <button type="button" class="secondary reset-widget-btn" onclick={() => { expandedPart = ''; replace(selected, { bgColor: '', textColor: '', accentColor: '', fontScale: 100, letterSpacing: 0, padding: 0, align: '', valign: '', subLayout: '', hideParts: [], partStyles: {}, stateParts: undefined }); }}>
               {t('Đặt lại kiểu mặc định cho widget này', 'Reset style for this widget')}
             </button>
           {:else}
@@ -808,6 +910,23 @@
 
   .stage-hint {
     margin-bottom: 0.65rem;
+  }
+
+  .preview-controls {
+    margin-block: 0.75rem;
+  }
+
+  .preview-controls label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }
+
+  .preview-controls select {
+    width: auto;
+    max-width: 100%;
   }
 
   .resolution-trigger {
@@ -1220,6 +1339,15 @@
     font-weight: 500;
     color: var(--ink-primary);
     cursor: pointer;
+  }
+
+  .part-toggle:has(select) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .part-toggle select {
+    width: 100%;
+    min-width: 0;
   }
 
   .part-fixed {

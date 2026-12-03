@@ -1,4 +1,4 @@
-import { widgetHideParts, widgetStyleParts } from './widgets/registry.js';
+import { statusStateParts, widgetHideParts, widgetStyleParts } from './widgets/registry.js';
 
 export const displayBlocks = ['clock', 'branding', 'room', 'status', 'upcoming', 'footer'];
 export const roomBlocks = ['room', 'status', 'upcoming'];
@@ -161,6 +161,45 @@ export function resizeEdges(block, edges, dx, dy, rows, cols = defaultDisplayCol
   return { x:left, y:top, w:right-left, h:bottom-top };
 }
 
+export function resolveStatusBlock(block, status) {
+  if (block.type !== 'status') return block;
+  const state = status === 'Đang họp' ? 'busy' : status === 'Trống' ? 'available' : 'unknown';
+  const override = block.stateParts?.[state];
+  const hidden = new Set(block.hideParts || []);
+  const partStyles = { ...block.partStyles };
+  // Legacy notes inherit Common until only, never state-specific time overrides.
+  for (const note of ['emptyMessage', 'unknownMessage']) {
+    if (hidden.has('until')) hidden.add(note);
+    if (block.partStyles?.until) partStyles[note] = { ...block.partStyles.until };
+  }
+  for (const [part, visible] of Object.entries(override?.visibility || {})) {
+    if (visible) hidden.delete(part); else hidden.add(part);
+  }
+  for (const [part, style] of Object.entries(override?.partStyles || {})) {
+    const effective = { ...partStyles[part] };
+    if (style.textColor) effective.textColor = style.textColor;
+    if (style.fontScale) effective.fontScale = style.fontScale;
+    partStyles[part] = effective;
+  }
+  return { ...block, hideParts: [...hidden], partStyles };
+}
+
+function validStateParts(block) {
+  if (block.stateParts === undefined) return true;
+  const object = v => v && typeof v === 'object' && !Array.isArray(v);
+  if (block.type !== 'status' || !object(block.stateParts)) return false;
+  return Object.entries(block.stateParts).every(([state, override]) => {
+    const allowed = statusStateParts[state];
+    if (!Object.hasOwn(statusStateParts, state) || !object(override) || Object.keys(override).some(k => !['visibility', 'partStyles'].includes(k))) return false;
+    if (override.visibility !== undefined && (!object(override.visibility) || !Object.entries(override.visibility).every(([part, visible]) =>
+      part !== 'state' && allowed.includes(part) && typeof visible === 'boolean'))) return false;
+    return override.partStyles === undefined || object(override.partStyles) && Object.entries(override.partStyles).every(([part, style]) =>
+      allowed.includes(part) && object(style) && Object.keys(style).every(k => ['textColor', 'fontScale'].includes(k)) &&
+      (style.textColor === undefined || style.textColor === '' || typeof style.textColor === 'string' && hexColorRe.test(style.textColor)) &&
+      (style.fontScale === undefined || style.fontScale === 0 || Number.isInteger(style.fontScale) && style.fontScale >= 60 && style.fontScale <= 250));
+  });
+}
+
 export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24) {
   if (!Array.isArray(blocks) || blocks.length > 32) return false;
   const seen = new Set();
@@ -203,7 +242,7 @@ export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24)
     );
     const key = block?.id || block?.type;
     const roomWidget = roomBlocks.includes(block?.type);
-    if (!block || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
+    if (!block || !validStateParts(block) || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
         (custom && (!block.id || !/^layer_[a-zA-Z0-9_-]{1,58}$/.test(block.id))) ||
         (roomWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
         (!custom && !roomWidget && block.id) ||

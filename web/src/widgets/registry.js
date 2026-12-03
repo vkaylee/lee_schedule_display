@@ -71,10 +71,27 @@ export const WIDGET_DEFS = {
   }
 };
 
+// ponytail: state overrides apply only to status; extend metadata when another widget needs them.
+export const statusScenarios = {
+  busy: ['pill', 'icon', 'state', 'title', 'organizer', 'until', 'remaining', 'progress'],
+  available: ['pill', 'icon', 'state', 'kicker', 'title', 'organizer', 'until', 'remaining'],
+  empty: ['pill', 'icon', 'state', 'emptyMessage'],
+  unknown: ['pill', 'icon', 'state', 'unknownMessage']
+};
+export const statusStateParts = {
+  busy: statusScenarios.busy,
+  available: [...new Set([...statusScenarios.available, ...statusScenarios.empty])],
+  unknown: statusScenarios.unknown
+};
+WIDGET_DEFS.status.parts.push(
+  { id: 'emptyMessage', hideable: true, stateOnly: true, label: ['Thông báo không có lịch', 'No meetings message'] },
+  { id: 'unknownMessage', hideable: true, stateOnly: true, label: ['Thông báo chờ xác minh', 'Verification message'] }
+);
+
 export const widgetStyleParts = Object.fromEntries(
-  Object.entries(WIDGET_DEFS).map(([type, def]) => [type, def.parts.map(p => p.id)])
+  Object.entries(WIDGET_DEFS).map(([type, def]) => [type, def.parts.filter(p => !p.stateOnly).map(p => p.id)])
 );
 
 export const widgetHideParts = Object.fromEntries(
-  Object.entries(WIDGET_DEFS).map(([type, def]) => [type, def.parts.filter(p => p.hideable).map(p => p.id)])
+  Object.entries(WIDGET_DEFS).map(([type, def]) => [type, def.parts.filter(p => p.hideable && !p.stateOnly).map(p => p.id)])
 );

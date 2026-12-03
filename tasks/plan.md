@@ -1,5 +1,33 @@
 # Kế hoạch: Quản lý lịch và màn hình phòng họp
 
+## Chi tiết widget theo trạng thái
+
+Kế hoạch ngày 2026-12-03. Đã triển khai ghi đè theo trạng thái, giữ preview bốn kịch bản. Kiểm chứng tự động đạt; browser bản build mới đã kiểm tra preview, ghi đè/kế thừa/reset, lưu/tải lại, public/private và inspector 320–1440 px/zoom canvas. Chi tiết và giới hạn tại checklist; chưa nghiệm thu trên kiosk vật lý.
+
+### Hành vi và hợp đồng
+- Widget `status` có phạm vi chỉnh **Chung / Trạng thái đang xem**, mặc định phạm vi trạng thái. Inspector theo preview và chỉ hiện chi tiết áp dụng; chuyển preview không làm dirty hoặc mất bản chỉnh.
+- Ba trạng thái cấu hình: `busy`, `available`, `unknown`. Preview `empty` dùng cấu hình `available`, với thông báo riêng `emptyMessage`; `unknown` có `unknownMessage`.
+- Giữ `hideParts`/`partStyles` chung. Thêm `stateParts[state].visibility` (boolean, thiếu khóa là kế thừa) và `stateParts[state].partStyles` (ghi đè từng thuộc tính). Cho phép hiện lại chi tiết bị Chung ẩn; không cho ẩn chữ trạng thái chính.
+- Thứ tự kiểu: ghi đè trạng thái, kiểu chi tiết chung, CSS mặc định. Giữ ghi đè `100` và giá trị bằng Chung; chỉ thao tác kế thừa mới xóa. Dọn map rỗng, không sao chép mặc định vào JSON.
+- Hai note parts chỉ cấu hình trong trạng thái tương ứng, không thêm vào `hideParts`/`partStyles` chung. Thuộc tính note chưa ghi đè kế thừa `until` **chung** để giữ giao diện cũ; ghi đè `until` của trạng thái chỉ áp dụng giờ, không kéo theo note.
+- Có reset từng thuộc tính, reset trạng thái và reset toàn widget. Bảo toàn riêng tư, điều kiện dữ liệu, cấu hình cũ; không thêm sửa văn bản, màu nền/layout từng trạng thái, mô phỏng offline hay dependency.
+- Validation Go/JS thống nhất và giới hạn 32 KiB giữ nguyên; chỉ chấp nhận trường/trạng thái/chi tiết đúng phạm vi, boolean và kiểu màu/tỷ lệ hợp lệ. Không đổi DB schema hoặc quyền.
+
+### Phụ thuộc và lát cắt
+1. **Lưu/tải/clone:** mở rộng `displayBlock`/validation trong `display.go`, mirror `validDisplayLayout`, test POST → GET → clone. Nghiệm thu cấu hình cũ giữ nguyên; `false`/`100` không mất; dữ liệu sai không lưu một phần. Phụ thuộc: không.
+2. **Render chung preview/public:** resolver thuần trong `display-layout.js`, metadata `widgets/registry.js`, CSS qua `DisplayCanvas.blockStyle`, visibility và note trong `StatusWidget.svelte`. Nghiệm thu kế thừa theo thuộc tính, show/hide, note độc lập, nhiều phòng/trạng thái và private; test SSR qua canvas thật. Phụ thuộc: 1.
+3. **Inspector:** tái sử dụng `cleanBlock`, `togglePart`, `setPartStyle`, `resetPartStyle` trong `DisplayEditor.svelte`; thêm phạm vi, visibility ba lựa chọn, nhãn nguồn kế thừa, reset, bản dịch vi/en/zh-CN. Nghiệm thu chỉnh A không đổi B; Chung chỉ tác động giá trị kế thừa; save/reload giữ ghi đè và đổi preview không dirty. Phụ thuộc: 2.
+4. **Nghiệm thu:** test regression trước code, kiểm tra browser preview/save/reload/public bằng bàn phím, khung hẹp/rộng, zoom/tên dài; báo rõ giới hạn. Phụ thuộc: 1–3.
+
+**Checkpoint A sau 1–2:** hợp đồng và resolver có test xanh, rà diff trước inspector. **Checkpoint B sau 3:** trải nghiệm chỉnh/khôi phục đúng và preview/public đồng nhất.
+
+### Kiểm chứng và rủi ro
+- Chạy tuần tự do shared bun-cache: `leedevkit test go --unit-only --json`, `leedevkit test go --lint-only --json`; cuối cùng `leedevkit test all --json`, `git diff --check`.
+- Browser tại `http://ui-audit:8080/` theo `docs/dev-accounts.md`; cần tài khoản thử có quyền thiết bị. Không đọc secrets hoặc tạo lại DB thử đang chạy để đổi mật khẩu nếu chưa được phép. SSR không thay thế kiểm thử tương tác.
+- Frontend/backend phát hành cùng bản. Server mới đọc cấu hình cũ; phiên bản cũ có thể từ chối/làm mất trường mới khi đọc-ghi lại. Không chỉnh/lưu cấu hình mới bằng phiên bản cũ; giữ bản sao hợp lệ trước rollback.
+- Khi vượt 32 KiB, báo lỗi và giữ bản chỉnh chưa lưu; không tăng giới hạn ngầm. Chưa khẳng định kiosk vật lý được kiểm thử.
+- Kế hoạch chi tiết: `/home/elt1541/.claude/plans/shiny-spinning-harbor.md`. Checklist: [todo.md](todo.md#chi-tiết-widget-theo-trạng-thái).
+
 ## Admin xoá thiết bị đã thu hồi
 
 - Chỉ admin được `DELETE /api/devices/{id}` với session, CSRF và Origin hợp lệ; đọc lại quyền và trạng thái trong transaction ghi. ID sai `400`, không quyền `403`, không tồn tại `404`, còn hoạt động `409`, thành công `204`.

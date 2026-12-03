@@ -88,11 +88,11 @@
         </div>
       </div>
     {/if}
-  {:else if status === 'Trống' && hasPart('until')}
-    <p class="status-note">{t('Không có lịch kế tiếp', 'No upcoming meetings')}</p>
+  {:else if status === 'Trống' && hasPart('emptyMessage')}
+    <p class="status-note" style="--note-fg:var(--p-emptyMessage-fg);--note-scale:var(--p-emptyMessage-scale, 1)">{t('Không có lịch kế tiếp', 'No upcoming meetings')}</p>
   {/if}
-{:else if status === 'Không xác định' && hasPart('until')}
-  <p class="status-note">{t('Đang chờ xác minh trạng thái', 'Awaiting server verification')}</p>
+{:else if status === 'Không xác định' && hasPart('unknownMessage')}
+  <p class="status-note" style="--note-fg:var(--p-unknownMessage-fg);--note-scale:var(--p-unknownMessage-scale, 1)">{t('Đang chờ xác minh trạng thái', 'Awaiting server verification')}</p>
 {/if}
 
 <style>
@@ -287,9 +287,9 @@
     margin: 0;
     padding-top: 0.55rem;
     border-top: 1px solid rgba(15, 23, 42, 0.08);
-    font-size: calc(clamp(0.82rem, 2.8cqi, 1rem) * var(--w-font-scale, 1) * var(--p-until-scale, 1));
+    font-size: calc(clamp(0.82rem, 2.8cqi, 1rem) * var(--w-font-scale, 1) * var(--note-scale, 1));
     font-weight: 600;
-    color: var(--p-until-fg, var(--ink-secondary, #334155));
+    color: var(--note-fg, var(--ink-secondary, #334155));
   }
   :global(.canvas.fixed) .state {
     font-size: calc(clamp(1.5rem, min(10.5cqi, 7cqh), 4.6rem) * var(--w-font-scale, 1) * var(--p-state-scale, 1));
@@ -306,7 +306,7 @@
   :global(.block.has-custom-fg) .status-booking-kicker { color: var(--p-kicker-fg, color-mix(in srgb, var(--w-fg) 76%, transparent)); }
   :global(.block.has-custom-fg) .status-booking-organizer { color: var(--p-organizer-fg, color-mix(in srgb, var(--w-fg) 76%, transparent)); }
   :global(.block.has-custom-fg) .status-note {
-    color: var(--p-until-fg, color-mix(in srgb, var(--w-fg) 76%, transparent));
+    color: var(--note-fg, color-mix(in srgb, var(--w-fg) 76%, transparent));
     border-color: color-mix(in srgb, var(--w-fg) 16%, transparent);
   }
   :global(.block.has-custom-fg) .status-meta {

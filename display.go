@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
@@ -18,6 +19,46 @@ import (
 type displayPartStyle struct {
 	TextColor string `json:"textColor,omitempty"`
 	FontScale int    `json:"fontScale,omitempty"`
+}
+
+type displayStatePartsMap map[string]displayStateParts
+
+func (states *displayStatePartsMap) UnmarshalJSON(data []byte) error {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	var containsNull func(any) bool
+	containsNull = func(value any) bool {
+		if value == nil {
+			return true
+		}
+		if object, ok := value.(map[string]any); ok {
+			for _, child := range object {
+				if containsNull(child) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if containsNull(value) {
+		return errors.New("null state parts value")
+	}
+	type plain displayStatePartsMap
+	var decoded plain
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
+		return err
+	}
+	*states = displayStatePartsMap(decoded)
+	return nil
+}
+
+type displayStateParts struct {
+	Visibility map[string]*bool            `json:"visibility,omitempty"`
+	PartStyles map[string]displayPartStyle `json:"partStyles,omitempty"`
 }
 
 type displayBlock struct {
@@ -43,6 +84,7 @@ type displayBlock struct {
 	SubLayout     string                      `json:"subLayout,omitempty"`
 	HideParts     []string                    `json:"hideParts,omitempty"`
 	PartStyles    map[string]displayPartStyle `json:"partStyles,omitempty"`
+	StateParts    displayStatePartsMap        `json:"stateParts,omitempty"`
 	Organization  string                      `json:"organization,omitempty"`
 	Logo          string                      `json:"logo,omitempty"`
 }
@@ -189,6 +231,38 @@ func validPartStyles(widgetType string, styles map[string]displayPartStyle) bool
 	return true
 }
 
+var statusStateParts = map[string]map[string]bool{
+	"busy":      {"pill": true, "icon": true, "state": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
+	"available": {"pill": true, "icon": true, "state": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "emptyMessage": true},
+	"unknown":   {"pill": true, "icon": true, "state": true, "unknownMessage": true},
+}
+
+func validStateParts(widgetType string, states map[string]displayStateParts) bool {
+	if states == nil {
+		return true
+	}
+	if widgetType != "status" {
+		return false
+	}
+	for state, overrides := range states {
+		allowed := statusStateParts[state]
+		if allowed == nil {
+			return false
+		}
+		for part, visible := range overrides.Visibility {
+			if !allowed[part] || part == "state" || visible == nil {
+				return false
+			}
+		}
+		for part, style := range overrides.PartStyles {
+			if !allowed[part] || !validHexOpt(style.TextColor) || style.FontScale < 0 || style.FontScale > 250 || (style.FontScale > 0 && style.FontScale < 60) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func validDisplayConfig(c displayConfig) bool {
 	if c.Blocks == nil || len(c.Blocks) > 32 {
 		return false
@@ -210,6 +284,9 @@ func validDisplayConfig(c displayConfig) bool {
 	}
 	seen := map[string]bool{}
 	for _, a := range c.Blocks {
+		if !validStateParts(a.Type, a.StateParts) {
+			return false
+		}
 		key := a.Type
 		switch a.Type {
 		case "clock", "branding", "room", "status", "upcoming", "footer":

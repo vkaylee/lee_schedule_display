@@ -12,6 +12,81 @@ import (
 	"time"
 )
 
+func TestDisplayStatePartsAPI(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := migrate(&WriteDB{db}); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("a", 43)
+	if _, err := db.Exec(`INSERT INTO users(username,salt,password_hash) VALUES('admin',X'01',X'02'); INSERT INTO devices(name) VALUES('panel');`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,csrf,expires) VALUES(?,1,'csrf',?)`, tokenHash(token), time.Now().Unix()+3600); err != nil {
+		t.Fatal(err)
+	}
+	h := handlerWithAuth(db, "https://example.test", netip.Addr{})
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://example.test"+path, strings.NewReader(body))
+		r.Header.Set("Origin", "https://example.test")
+		r.Header.Set("X-CSRF-Token", "csrf")
+		r.AddCookie(&http.Cookie{Name: "__Host-session", Value: token})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	path := "/api/devices/1/display"
+	prefix := `{"blocks":[{"type":"status","id":"status","x":0,"y":0,"w":1,"h":1,"stateParts":`
+	states := `{"busy":{"visibility":{"title":false},"partStyles":{"state":{"fontScale":100},"progress":{"fontScale":0}}},"available":{"visibility":{"emptyMessage":true},"partStyles":{"emptyMessage":{"textColor":"#123456"}}},"unknown":{"visibility":{"unknownMessage":false}}}`
+	payload := prefix + states + `}]}`
+	if w := request("POST", path, payload); w.Code != 204 {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	saved := request("GET", path, "")
+	if saved.Code != 200 || !strings.Contains(saved.Body.String(), `"title":false`) || !strings.Contains(saved.Body.String(), `"fontScale":100`) {
+		t.Fatalf("load: %d %s", saved.Code, saved.Body.String())
+	}
+	if w := request("POST", "/api/devices/1/clone", `{"name":"copy"}`); w.Code != 201 {
+		t.Fatalf("clone: %d %s", w.Code, w.Body.String())
+	}
+	clone := request("GET", "/api/devices/2/display", "")
+	if clone.Code != 200 || clone.Body.String() != saved.Body.String() {
+		t.Fatalf("clone mismatch: %d %s", clone.Code, clone.Body.String())
+	}
+	for _, invalid := range []string{
+		`null`, `{"busy":null}`, `{"busy":{"visibility":null}}`, `{"busy":{"partStyles":null}}`, `{"busy":{"partStyles":{"title":null}}}`, `{"busy":{"partStyles":{"title":{"textColor":null}}}}`, `{"busy":{"partStyles":{"title":{"fontScale":null}}}}`, `{"other":{}}`, `{"busy":{"visibility":{"state":false}}}`, `{"busy":{"visibility":{"title":null}}}`, `{"busy":{"visibility":{"title":1}}}`,
+		`{"busy":{"visibility":{"kicker":true}}}`, `{"available":{"partStyles":{"progress":{}}}}`, `{"unknown":{"visibility":{"title":true}}}`,
+		`{"busy":{"unknown":{}}}`, `{"busy":{"partStyles":{"title":{"bad":1}}}}`, `{"busy":{"partStyles":{"title":{"fontScale":59}}}}`, `{"busy":{"partStyles":{"title":{"textColor":"red"}}}}`,
+	} {
+		if w := request("POST", path, prefix+invalid+`}]}`); w.Code != 400 {
+			t.Errorf("accepted %s: %d %s", invalid, w.Code, w.Body.String())
+		}
+		if after := request("GET", path, ""); after.Code != 200 || after.Body.String() != saved.Body.String() {
+			t.Fatalf("invalid save changed config: %s", invalid)
+		}
+	}
+	wrongWidget := strings.Replace(payload, `"type":"status"`, `"type":"room"`, 1)
+	if w := request("POST", path, wrongWidget); w.Code != 400 {
+		t.Errorf("wrong widget: %d", w.Code)
+	}
+	// Pad valid JSON to exercise the exact request-body limit without changing its meaning.
+	exact := payload + strings.Repeat(" ", 32768-len(payload))
+	if w := request("POST", path, exact); w.Code != 204 {
+		t.Errorf("boundary: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("POST", path, exact+" "); w.Code != 400 && w.Code != 413 {
+		t.Errorf("oversize: %d %s", w.Code, w.Body.String())
+	}
+	after := request("GET", path, "")
+	if after.Code != 200 || after.Body.String() != saved.Body.String() {
+		t.Fatalf("failed save changed config: %d %s", after.Code, after.Body.String())
+	}
+}
+
 func TestDisplayLayerValidation(t *testing.T) {
 	c := defaultDisplayConfig()
 	c.Blocks = append(c.Blocks, displayBlock{Type: "rectangle", ID: "layer_box", X: 0, Y: 0, W: 4, H: 2, Color: "#ffffff"}, displayBlock{Type: "text", ID: "layer_text", X: 0, Y: 0, W: 4, H: 1, Text: "Hello"})

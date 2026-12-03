@@ -5,9 +5,9 @@
   import StatusWidget from './widgets/StatusWidget.svelte';
   import UpcomingWidget from './widgets/UpcomingWidget.svelte';
   import FooterWidget from './widgets/FooterWidget.svelte';
-  import { widgetStyleParts } from './widgets/registry.js';
+  import { WIDGET_DEFS } from './widgets/registry.js';
   import { displaySchedule } from './display-schedule.js';
-  import { canvasScale, gridCell, gridForConfig, hexColorRe, moveBlock, resizeEdges } from './display-layout.js';
+  import { canvasScale, gridCell, gridForConfig, hexColorRe, moveBlock, resizeEdges, resolveStatusBlock } from './display-layout.js';
   import { translate } from './i18n.js';
 
   let { config, data, statuses = {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
@@ -77,7 +77,7 @@
     if (block.align) { parts.push(`text-align:${block.align}`); parts.push(`--w-items-x:${xMap[block.align] || 'flex-start'}`); }
     if (block.valign) parts.push(`--w-items-y:${yMap[block.valign] || 'center'}`);
     if (block.partStyles) {
-      for (const part of widgetStyleParts[block.type] || []) {
+      for (const { id: part } of WIDGET_DEFS[block.type]?.parts || []) {
         const ps = block.partStyles[part];
         if (!ps) continue;
         if (hexColorRe.test(ps.textColor || '')) parts.push(`--p-${part}-fg:${ps.textColor}`);
@@ -191,6 +191,7 @@
   {#each config.blocks as block (key(block))}
     {@const roomData = data?.rooms?.[block.roomId]}
     {@const status = statuses[block.roomId] || 'Không xác định'}
+    {@const effectiveBlock = resolveStatusBlock(block, status)}
     {@const statusText = ({ 'Không xác định':t('Không xác định', 'Unknown'), 'Đang họp':t('Đang họp', 'In meeting'), 'Trống':t('Trống', 'Available') }[status] || status)}
     {@const schedule = displaySchedule(roomData?.entries || [], scheduleNow ?? (stale ? data?.now : 0), stale ? null : roomData?.valid_until)}
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
@@ -208,7 +209,7 @@
       class:no-accent-bar={block.type === 'room' && !hasPart(block, 'accentBar')}
       class:is-selected={editing && selected === key(block)}
       class:drag-preview={dragPreview?.key === key(block)}
-      style={blockStyle(block)}
+      style={blockStyle(effectiveBlock)}
       draggable={editing}
       use:warnClipping={key(block)}
       ondragstart={(event) => startDrag(event, block)}
@@ -232,7 +233,7 @@
       {:else if block.type === 'room'}
         <RoomWidget {block} {roomData} {language} />
       {:else if block.type === 'status'}
-        <StatusWidget {block} {status} {statusText} {schedule} {scheduleNow} {zone} {locale} {language} />
+        <StatusWidget block={effectiveBlock} {status} {statusText} {schedule} {scheduleNow} {zone} {locale} {language} />
       {:else if block.type === 'upcoming'}
         <UpcomingWidget {block} {status} {schedule} {scheduleNow} {zone} {locale} {language} {stale} snapshotNow={data?.now} />
       {:else if block.type === 'text'}

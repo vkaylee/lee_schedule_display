@@ -112,6 +112,58 @@ assert.equal(contrastRatio('#000000', '#ffffff') > 20, true);
 assert.equal(contrastRatio('#777777', '#888888') < 2, true);
 assert.equal(contrastRatio('bad', '#ffffff'), null);
 
+const statusBase = { id: 'status', type: 'status', x: 0, y: 0, w: 6, h: 4 };
+const stateParts = {
+  busy: { visibility: { organizer: false }, partStyles: { title: { textColor: '#123456', fontScale: 100 } } },
+  available: { visibility: { title: true, emptyMessage: true }, partStyles: { emptyMessage: { fontScale: 100 } } },
+  unknown: { partStyles: { unknownMessage: { textColor: '#abcdef' } } }
+};
+assert.equal(validDisplayLayout([{ ...statusBase, stateParts }]), true);
+for (const invalid of [
+  null, [], { empty: {} }, { constructor: {} }, { toString: {} }, { busy: null }, { busy: [] }, { busy: { extra: {} } },
+  { busy: { visibility: null } }, { busy: { partStyles: null } },
+  { busy: { partStyles: { title: null } } },
+  { busy: { partStyles: { title: { textColor: null } } } },
+  { busy: { partStyles: { title: { fontScale: null } } } },
+  { busy: { visibility: { state: false } } }, { busy: { visibility: { title: null } } },
+  { busy: { visibility: { title: 'false' } } }, { unknown: { visibility: { title: true } } },
+  { busy: { partStyles: { emptyMessage: { fontScale: 100 } } } },
+  { available: { partStyles: { unknownMessage: {} } } },
+  { available: { partStyles: { title: { textColor: 'red' } } } },
+  { busy: { partStyles: { title: { fontScale: 59 } } } },
+  { busy: { partStyles: { title: { fontScale: 251 } } } },
+  { busy: { partStyles: { title: { typo: 100 } } } },
+]) assert.equal(validDisplayLayout([{ ...statusBase, stateParts: invalid }]), false, JSON.stringify(invalid));
+for (const type of ['clock', 'text', 'rectangle']) {
+  const sample = type === 'clock' ? { type, x: 0, y: 0, w: 1, h: 1 } : { type, id: 'layer_state', x: 0, y: 0, w: 1, h: 1 };
+  assert.equal(validDisplayLayout([{ ...sample, stateParts: {} }]), false, type);
+}
+assert.equal(validDisplayLayout([{ ...statusBase, hideParts: ['emptyMessage'] }]), false);
+assert.equal(validDisplayLayout([{ ...statusBase, partStyles: { unknownMessage: {} } }]), false);
+
+const inheritedStatus = {
+  ...statusBase, hideParts: ['title', 'until'],
+  partStyles: { title: { textColor: '#112233', fontScale: 140 }, until: { textColor: '#334455', fontScale: 120 } },
+  stateParts: {
+    busy: { visibility: { title: true }, partStyles: { title: { fontScale: 100 } } },
+    available: { visibility: { emptyMessage: true }, partStyles: { until: { textColor: '#ff0000' }, emptyMessage: { fontScale: 100 } } }
+  }
+};
+const originalStatus = JSON.stringify(inheritedStatus);
+const resolvedBusy = layoutHelpers.resolveStatusBlock(inheritedStatus, 'Đang họp');
+assert.deepEqual(resolvedBusy.partStyles.title, { textColor: '#112233', fontScale: 100 });
+assert.equal(resolvedBusy.hideParts.includes('title'), false);
+const resolvedAvailable = layoutHelpers.resolveStatusBlock(inheritedStatus, 'Trống');
+assert.equal(resolvedAvailable.hideParts.includes('title'), true);
+assert.equal(resolvedAvailable.hideParts.includes('emptyMessage'), false);
+assert.deepEqual(resolvedAvailable.partStyles.emptyMessage, { textColor: '#334455', fontScale: 100 });
+assert.deepEqual(resolvedAvailable.partStyles.until, { textColor: '#ff0000', fontScale: 120 });
+const resolvedUnknown = layoutHelpers.resolveStatusBlock(inheritedStatus, undefined);
+assert.equal(resolvedUnknown.hideParts.includes('unknownMessage'), true);
+assert.deepEqual(resolvedUnknown.partStyles.unknownMessage, inheritedStatus.partStyles.until);
+assert.equal(JSON.stringify(inheritedStatus), originalStatus, 'resolver must not mutate persisted block');
+assert.equal(layoutHelpers.resolveStatusBlock(roomA, 'Đang họp'), roomA);
+
 const vp = { width: 1280, height: 800 };
 const pop = { width: 380, height: 400 };
 assert.deepEqual(clampPopoverPos({ x: -50, y: 900 }, pop, vp), { x: 12, y: 388 });
@@ -145,7 +197,65 @@ assert.deepEqual(placePopover(null, pop, vp, { x: 100, y: 150 }), { x: 100, y: 1
 
 // ponytail: renders the editor's select in isolation; use browser tests for interactive flows.
 const editor = readFileSync(new URL('./DisplayEditor.svelte', import.meta.url), 'utf8');
-const roomSelect = editor.match(/<select\b[^]*?onchange=\{\(e\) => replace\(selected, \{ roomId:[^]*?<\/select>/)?.[0];
+// ponytail: runs editor mutations directly; browser checks still required for event wiring and focus.
+const editorMutations = editor.slice(editor.indexOf('  function cleanBlock('), editor.indexOf('  function add('));
+const editStatus = new Function('validDisplayLayout', `
+  let config = { blocks: [${JSON.stringify(inheritedStatus)}] };
+  let selected = 'status', block = config.blocks[0], partScope = 'state', editState = 'busy';
+  const grid = { cols: 12, rows: 7 }, key = b => b.id || b.type;
+  const setMessage = () => {};
+  ${editorMutations}
+  return {
+    get: () => config.blocks[0],
+    scope: (scope, state = 'busy') => { partScope = scope; editState = state; block = config.blocks[0]; },
+    style: (part, updates) => { block = config.blocks[0]; setPartStyle(part, updates); },
+    visible: (part, value) => { block = config.blocks[0]; togglePart(part, value); },
+    reset: (part, property) => { block = config.blocks[0]; resetPartStyle(part, property); },
+    resetState: () => { block = config.blocks[0]; resetStateParts(); }
+  };
+`)(validDisplayLayout);
+editStatus.style('title', { textColor: '#112233', fontScale: 100 });
+assert.deepEqual(editStatus.get().stateParts.busy.partStyles.title, { textColor: '#112233', fontScale: 100 });
+assert.equal(editStatus.get().partStyles.title.fontScale, 140);
+editStatus.visible('organizer', false);
+assert.equal(editStatus.get().stateParts.busy.visibility.organizer, false);
+editStatus.scope('state', 'available');
+editStatus.style('title', { fontScale: 100 });
+assert.equal(editStatus.get().stateParts.available.partStyles.title.fontScale, 100);
+editStatus.scope('common');
+editStatus.style('title', { fontScale: 160 });
+assert.equal(editStatus.get().stateParts.busy.partStyles.title.fontScale, 100);
+editStatus.scope('state');
+editStatus.reset('title', 'textColor');
+assert.deepEqual(editStatus.get().stateParts.busy.partStyles.title, { fontScale: 100 });
+editStatus.reset('title', 'fontScale');
+assert.equal(editStatus.get().stateParts.busy.partStyles, undefined);
+editStatus.visible('title', undefined);
+assert.equal(editStatus.get().stateParts.busy.visibility.title, undefined);
+editStatus.resetState();
+assert.equal(editStatus.get().stateParts.busy, undefined);
+assert.equal(editStatus.get().stateParts.available.partStyles.title.fontScale, 100);
+const untouchedScope = JSON.stringify(editStatus.get());
+editStatus.scope('state', 'unknown');
+assert.equal(JSON.stringify(editStatus.get()), untouchedScope, 'switching scope is not an edit');
+
+const saveScript = editor.slice(editor.indexOf('  async function save()'), editor.indexOf('  async function close()'));
+const oversizedDraft = { blocks: [], padding: 'x'.repeat(32768) };
+const savedBeforeError = JSON.stringify({ blocks: [] });
+const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', `
+  let config = ${JSON.stringify(oversizedDraft)}, saved = ${JSON.stringify(savedBeforeError)};
+  let busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
+  const setMessage = (vi, en) => { message = en; };
+  ${saveScript}
+  return async () => { await save(); return { config, saved, busy, message }; };
+`)(() => { throw new Error('oversize must not submit'); }, () => false);
+const rejectedDraft = await saveDraft();
+assert.deepEqual(rejectedDraft.config, oversizedDraft);
+assert.equal(rejectedDraft.saved, savedBeforeError);
+assert.equal(rejectedDraft.busy, false);
+assert.match(rejectedDraft.message, /32 KiB/);
+
+const roomSelect = editor.match(/<select\b[^>]*?onchange=\{\(e\) => replace\(selected, \{ roomId:[^]*?<\/select>/)?.[0];
 assert.ok(roomSelect, 'widget room select exists');
 const source = `<script>let { block, rooms } = $props(); const t = (vi, en) => en; const replace = () => {}; let selected = '';</script>${roomSelect}`;
 const compiled = compile(source, { generate: 'server' }).js.code;
@@ -212,7 +322,66 @@ const widgetComps = {
   FooterWidget: compileComponent('./widgets/FooterWidget.svelte', { Icon: IconComp }),
 };
 const DisplayCanvasComp = compileComponent('./DisplayCanvas.svelte', widgetComps);
+// ponytail: renders editor sample data through the real canvas; browser checks cover switching controls.
+const previewScript = editor.slice(editor.indexOf('  let previewLanguage ='), editor.indexOf('  const setMessage ='));
+const previewSource = `<script>
+  let { rooms, previewScenario, config, language = 'en', device = {} } = $props();
+  ${previewScript}
+</script>
+<DisplayCanvas {config} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} language={previewLanguage} zone="UTC" />`;
+const previewCode = compile(previewSource, { generate: 'server' }).js.code
+  .replace("import * as $ from 'svelte/internal/server';", '')
+  .replace('export default function', 'return function');
+const Preview = new Function('$', 'DisplayCanvas', previewCode)(server, DisplayCanvasComp);
+const previewConfig = { blocks: [
+  { type: 'status', roomId: 1, x: 0, y: 0, w: 6, h: 4 },
+  { type: 'upcoming', roomId: 1, x: 6, y: 0, w: 6, h: 4 },
+] };
+for (const [previewScenario, expected, absent] of [
+  ['busy', /In meeting/, /Free until/],
+  ['available', /Available[^]*Free until[^]*Design Review Q4/, /Weekly Product Sync|status-progress/],
+  ['empty', /Available[^]*No upcoming meetings/, /Weekly Product Sync|Design Review Q4|status-progress/],
+  ['unknown', /Unknown[^]*Schedule cannot be verified/, /Weekly Product Sync|Design Review Q4|Free until|status-progress/],
+]) {
+  const html = render(Preview, { props: { config: previewConfig, rooms: roomOptions, previewScenario } }).body;
+  assert.match(html, expected, previewScenario);
+  assert.doesNotMatch(html, absent, previewScenario);
+  const inactive = render(Preview, { props: { config: previewConfig, rooms: [{ ...roomOptions[0], active: false }], previewScenario } }).body;
+  assert.match(inactive, /Unknown/);
+  assert.doesNotMatch(inactive, /Weekly Product Sync|Design Review Q4/);
+}
+const noteConfig = { blocks: [{ ...inheritedStatus, roomId: 1 }] };
+const emptyNote = render(Preview, { props: { config: noteConfig, rooms: roomOptions, previewScenario: 'empty' } }).body;
+assert.match(emptyNote, /No upcoming meetings/);
+assert.match(emptyNote, /--p-emptyMessage-fg:#334455;--p-emptyMessage-scale:1/);
+assert.doesNotMatch(render(Preview, { props: { config: noteConfig, rooms: roomOptions, previewScenario: 'unknown' } }).body, /Awaiting server verification/);
+const busyOverride = render(Preview, { props: { config: noteConfig, rooms: roomOptions, previewScenario: 'busy' } }).body;
+assert.match(busyOverride, /Weekly Product Sync/);
+assert.match(busyOverride, /--p-title-fg:#112233;--p-title-scale:1/);
 const nowSec = 1_700_000_000;
+const multiRoom = render(DisplayCanvasComp, { props: {
+  config: { blocks: [
+    { ...inheritedStatus, id: 'busy_room', roomId: 1 },
+    { ...inheritedStatus, id: 'empty_room', roomId: 2 },
+    { ...statusBase, id: 'missing_room', roomId: 3, stateParts: { unknown: { visibility: { unknownMessage: false } } } }
+  ] },
+  data: { rooms: {
+    1: { entries: [{ starts: nowSec - 60, ends: nowSec + 600, private: true, title: 'Secret title', organizer: 'Secret organizer' }] },
+    2: { entries: [] }
+  } },
+  statuses: { 1: 'Đang họp', 2: 'Trống' }, scheduleNow: nowSec, language: 'en'
+} }).body;
+assert.match(multiRoom, /Private meeting/);
+assert.match(multiRoom, /No upcoming meetings/);
+assert.match(multiRoom, /Unknown/);
+assert.doesNotMatch(multiRoom, /Secret title|Secret organizer|Awaiting server verification/);
+assert.equal((multiRoom.match(/class="status-progress\s/g) || []).length, 1);
+for (const [scenario, parts] of Object.entries(widgetRegistry.statusScenarios)) {
+  assert.deepEqual(widgetRegistry.WIDGET_DEFS.status.parts.filter(p => parts.includes(p.id)).map(p => p.id).sort(), [...parts].sort(), scenario);
+}
+assert.equal(widgetRegistry.widgetStyleParts.status.includes('emptyMessage'), false);
+assert.equal(widgetRegistry.widgetHideParts.status.includes('unknownMessage'), false);
+
 const staleCanvas = render(DisplayCanvasComp, { props: {
   config: { blocks: [
     { type: 'status', roomId: 1, x: 0, y: 0, w: 6, h: 2 },
