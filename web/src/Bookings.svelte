@@ -1684,17 +1684,20 @@
 
   .room-strip-top {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 0.5rem;
   }
 
+  .room-strip-top .ui-pill {
+    flex-shrink: 0;
+  }
+
   .room-strip-name {
+    min-width: 0;
     font-size: 0.98rem;
     color: var(--ink-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .room-strip-info {
@@ -1987,11 +1990,10 @@
   }
 
   .tl-room-cell strong {
+    min-width: 0;
     font-size: 0.88rem;
     color: var(--ink-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .tl-room-cell small {

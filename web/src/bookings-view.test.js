@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import {
   normalizeBookings,
   canModifyBooking,
@@ -15,6 +16,14 @@ import {
   buildTimelineModel,
 } from './bookings-view.js';
 import { instant } from './timezone.js';
+
+// Room names must remain readable in availability cards and timeline rows.
+const bookingsSource = readFileSync(new URL('./Bookings.svelte', import.meta.url), 'utf8');
+for (const selector of ['.room-strip-name', '.tl-room-cell strong']) {
+  const rule = bookingsSource.slice(bookingsSource.indexOf(`  ${selector} {`)).split('}')[0];
+  assert.match(rule, /overflow-wrap: anywhere;/, `${selector} must wrap long names`);
+  assert.doesNotMatch(rule, /text-overflow: ellipsis|white-space: nowrap|overflow: hidden/);
+}
 
 const now = 1796000000; // fixed epoch seconds
 assert.equal(canModifyBooking({ ends: now - 1 }, now), false);
