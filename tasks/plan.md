@@ -1,5 +1,15 @@
 # Kế hoạch: Quản lý lịch và màn hình phòng họp
 
+## Admin xoá thiết bị đã thu hồi
+
+- Chỉ admin được `DELETE /api/devices/{id}` với session, CSRF và Origin hợp lệ; đọc lại quyền và trạng thái trong transaction ghi. ID sai `400`, không quyền `403`, không tồn tại `404`, còn hoạt động `409`, thành công `204`.
+- Thêm migration `devices.id` sang `INTEGER PRIMARY KEY AUTOINCREMENT`, giữ dữ liệu và constraints/index, tránh tab cũ thao tác nhầm thiết bị mới khi ID bị dùng lại. Không sửa migration đã phát hành.
+- Lát 1: migration + regression test và endpoint admin-only + test từ chối/rollback/ID cũ. Lát 2: truyền `session.is_admin` xuống Devices, nút Xoá vĩnh viễn cạnh Kích hoạt lại trên thiết bị thu hồi, xác nhận tên/cảnh báo mất cấu hình, xử lý lỗi và tải lại danh sách.
+- Không mở quyền `devices.manage`, không xoá hàng loạt, soft delete, framework mới hay thay đổi lịch. `ConfirmDialog.ask(text)` và các mẫu mutation/API hiện có được tái sử dụng.
+- Checkpoint: `leedevkit test go --unit-only` mỗi lát; cuối cùng `leedevkit test all --json`, `git diff --check` và browser trên fixture riêng. Không xoá dữ liệu có sẵn hoặc tạo lại stack thử nếu chưa được phép.
+- Kế hoạch chi tiết đã duyệt: `/home/elt1541/.claude/plans/melodic-popping-moore.md`. Checklist: [todo.md](todo.md#admin-xoá-thiết-bị-đã-thu-hồi).
+- Kết quả ngày 2026-12-03: full gate đạt 3/3 không skip, review độc lập chưa phát hiện lỗi xác minh được. Sau khi người dùng cho phép tạo lại riêng stack UI thử và tạo role/tài khoản thử, browser binary mới xác nhận admin xoá `204`, huỷ không gửi DELETE, non-admin chỉ có `devices.manage` không thấy nút xoá nhưng vẫn thu hồi/kích hoạt lại, hai tab đổi trạng thái thì DELETE `409` giữ thiết bị và banner lỗi sau reload. Bổ sung test rollback riêng migration sau drop/rename, full gate vẫn 3/3; browser hồi quy clone/rename/save/public link, xoá bằng bàn phím và editor cũ trả `404` sau delete/create ID mới. Chi tiết/giới hạn tại checklist. Chưa commit, chưa áp dụng migration vào dữ liệu vận hành.
+
 ## Khóa sửa/hủy booking đã kết thúc
 
 - Áp dụng cho lịch đơn và từng buổi trong chuỗi: cho phép sửa/hủy khi đang diễn ra, từ chối khi giờ kết thúc đã lưu `<=` giờ server; khi sửa, giờ kết thúc mới phải lớn hơn giờ server. Không đổi quy tắc tạo mới.

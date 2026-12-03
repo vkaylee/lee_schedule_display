@@ -10,7 +10,7 @@
   let confirmDialog = $state();
   let editing = $state(null);
   import { translate } from './i18n.js';
-  let { csrf, language = 'vi', canReadRooms = false, canManageDevices = false, canManageDisplays = false } = $props();
+  let { csrf, language = 'vi', isAdmin = false, canReadRooms = false, canManageDevices = false, canManageDisplays = false } = $props();
   const t = (vi, en) => translate(vi, en, language);
   let devices = $state([]), rooms = $state([]), loading = $state(true), name = $state(''), error = $state(''), busy = $state(false);
   let createModalOpen = $state(false), createError = $state(''), cloneSource = $state(null), renameTarget = $state(null);
@@ -102,6 +102,23 @@
       if (!response.ok) throw new Error();
       await load();
     } catch { error = ['Không thể thu hồi thiết bị.', 'Could not revoke device.']; }
+    finally { busy = false; }
+  }
+  async function deleteDevice(device) {
+    if (busy || !isAdmin || !device.revoked) return;
+    const warning = t('Cấu hình sẽ bị xoá và không thể khôi phục.', 'Its configuration will be deleted and cannot be recovered.');
+    if (!await confirmDialog.ask(`${t('Xoá vĩnh viễn', 'Permanently delete')} ‘${device.name}’? ${warning}`)) return;
+    busy = true; error = '';
+    try {
+      const response = await apiFetch(`/api/devices/${device.id}`, {method:'DELETE', headers:{'X-CSRF-Token':csrf}});
+      if (response.status === 409) {
+        await load();
+        error = ['Thiết bị đã được kích hoạt lại. Thu hồi thiết bị trước khi xoá.', 'The device has been reactivated. Revoke it before deleting.'];
+        return;
+      }
+      if (!response.ok) throw new Error();
+      await load();
+    } catch { error = ['Không thể xoá thiết bị. Tải lại danh sách và thử lại.', 'Could not delete device. Reload the list and try again.']; }
     finally { busy = false; }
   }
   async function reactivate(device) {
@@ -220,6 +237,11 @@
                   <button class="secondary" type="button" disabled={busy} aria-label={`${t('Kích hoạt lại', 'Reactivate')} ${device.name}`} onclick={() => reactivate(device)}>
                     {t('Kích hoạt lại', 'Reactivate')}
                   </button>
+                  {#if isAdmin}
+                    <button class="danger" type="button" disabled={busy || editing !== null} aria-label={`${t('Xoá vĩnh viễn', 'Permanently delete')} ${device.name}`} onclick={() => deleteDevice(device)}>
+                      {t('Xoá vĩnh viễn', 'Permanently delete')}
+                    </button>
+                  {/if}
                 {/if}
               </div>
             {/if}

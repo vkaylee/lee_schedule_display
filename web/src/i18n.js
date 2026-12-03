@@ -1,4 +1,8 @@
 const zhCN = {
+  'Permanently delete': '永久删除',
+  'Its configuration will be deleted and cannot be recovered.': '配置将被删除，且无法恢复。',
+  'The device has been reactivated. Revoke it before deleting.': '设备已重新启用，请先撤销设备再删除。',
+  'Could not delete device. Reload the list and try again.': '无法删除设备，请重新加载列表后重试。',
   'Archived occurrence': '已归档场次',
   'State when archived': '归档时的状态',
   'The selected scope includes an ended occurrence; the series cannot be edited.': '所选范围包含已结束的场次，无法修改重复日程。',

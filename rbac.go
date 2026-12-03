@@ -107,7 +107,8 @@ func routeAllowed(pattern string, isAdmin bool) bool {
 		"GET /api/roles",
 		"POST /api/roles",
 		"PUT /api/roles/{id}",
-		"DELETE /api/roles/{id}":
+		"DELETE /api/roles/{id}",
+		"DELETE /api/devices/{id}":
 		return isAdmin
 	case "GET /api/rooms",
 		"POST /api/rooms",

@@ -203,8 +203,8 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				return
 			}
 			var actor int64
-			var allowed bool
-			err = tx.QueryRow(`SELECT users.id, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &allowed)
+			var allowed, isAdmin bool
+			err = tx.QueryRow(`SELECT users.id, users.is_admin, users.is_admin OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id WHERE ur.user_id=users.id AND rp.permission='devices.manage') FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN refresh_sessions ON refresh_sessions.session_hash=sessions.token_hash WHERE ((sessions.token_hash=? AND (refresh_sessions.access_hash IS NULL OR refresh_sessions.access_hash=?)) OR refresh_sessions.access_hash=?) AND sessions.csrf=? AND sessions.expires>? AND users.active=1`, tokenHash(token), tokenHash(token), tokenHash(token), csrf, time.Now().Unix()).Scan(&actor, &isAdmin, &allowed)
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
@@ -213,7 +213,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 				http.Error(w, "internal error", 500)
 				return
 			}
-			if !allowed {
+			if !allowed || (action == "delete" && !isAdmin) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
@@ -222,6 +222,22 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			} else {
 				var result sql.Result
 				switch action {
+				case "delete":
+					var revoked bool
+					err = tx.QueryRow("SELECT revoked FROM devices WHERE id=?", id).Scan(&revoked)
+					if errors.Is(err, sql.ErrNoRows) {
+						http.Error(w, "not found", http.StatusNotFound)
+						return
+					}
+					if err != nil {
+						http.Error(w, "internal error", http.StatusInternalServerError)
+						return
+					}
+					if !revoked {
+						http.Error(w, "device is active", http.StatusConflict)
+						return
+					}
+					result, err = tx.Exec("DELETE FROM devices WHERE id=? AND revoked=1", id)
 				case "rename":
 					result, err = tx.Exec("UPDATE devices SET name=? WHERE id=?", name, id)
 				case "reactivate":
@@ -253,6 +269,7 @@ func registerDeviceHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB 
 			}
 		})
 	}
+	mux.HandleFunc("DELETE /api/devices/{id}", mutate("delete"))
 	mux.HandleFunc("POST /api/devices", mutate("create"))
 	mux.HandleFunc("POST /api/devices/{id}/clone", post(cloneDevice(db, session)))
 	mux.HandleFunc("PUT /api/devices/{id}/name", mutate("rename"))

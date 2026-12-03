@@ -1,5 +1,22 @@
 # Checklist triển khai MVP
 
+## Admin xoá thiết bị đã thu hồi
+
+- [x] Lát 1: migration AUTOINCREMENT giữ nguyên dữ liệu/constraints/index; test DB mới/nâng cấp/migrate lặp và chống tái sử dụng ID.
+- [x] Lát 1: DELETE chỉ admin, kiểm tra session/CSRF/Origin/quyền/trạng thái trong transaction; test status, dữ liệu không đổi khi từ chối, quyền/trạng thái đổi và request editor cũ. Thêm route admin-only trong `rbac.go`; request cũ sau xoá/tạo/clone không tác động thiết bị mới. Test đổi quyền/trạng thái/session xác định tại ranh giới sau session check, trước transaction; không tuyên bố đã kiểm chứng mọi thứ tự cạnh tranh hai kết nối.
+- [x] Checkpoint 1: RED ghi nhận DELETE `404` thay vì `204` và ID bị dùng lại thành `1`; sau thay đổi `leedevkit test go --unit-only --json` đạt unit (integration/lint chủ động skip ở lượt focused).
+- [x] Lát 2: nút xoá admin-only + revoked, xác nhận tên/mất cấu hình, huỷ không gửi request; xử lý success/error/409 và busy. Bổ sung bản dịch zh-CN theo gate i18n, không chỉ Việt/Anh.
+- [x] Checkpoint 2 tự động ngày 2026-12-03: `leedevkit test all --json` đạt unit/integration/lint 3/3, không skip, frontend build qua setup gate; `git diff --check` sạch. Review độc lập đọc diff checkout chính không tìm lỗi correctness/security/data-loss đã xác minh; review không chạy tests/browser.
+- [x] Browser ngày 2026-12-03 trên binary mới: người dùng cho phép tạo lại riêng service `ui-audit` (DB tmpfs thử bị xoá), truyền mật khẩu thử qua browser và tạo role/tài khoản thử chỉ `devices.manage`. Mọi fixture nghiệp vụ tạo qua UI, đăng nhập bình thường, đóng context trước đổi role; không đụng DB dev chính.
+  - Admin: thiết bị Active không có nút xoá; sau thu hồi hiện Xoá vĩnh viễn cạnh Kích hoạt lại. Dialog có đúng tên, cảnh báo cấu hình không thể khôi phục và focus mặc định Cancel. Huỷ giữ dòng và không gửi DELETE; xác nhận lần sau gửi `DELETE /api/devices/1` trả `204`, danh sách rỗng.
+  - Non-admin `device-audit`, role `Device manager audit` chỉ `devices.manage`: tạo fixture `Manager fixture 20261203`, thu hồi và kích hoạt lại thành công; khi revoked chỉ có Rename/Reactivate, không có nút xoá.
+  - Hai tab admin: tab đầu mở xác nhận xoá fixture ID `2`, tab sau kích hoạt lại; xác nhận tab đầu nhận `409`, banner “The device has been reactivated. Revoke it before deleting.” còn hiển thị sau reload; dòng Active còn nguyên và các nút không kẹt busy.
+  - Bổ sung hồi quy: clone thiết bị `2` trả `201`, đổi tên thiết bị `3` trả `204`, tải editor `200`, lưu layout `204`, link công khai mang đúng tên và hiển thị được. Tab editor giữ thiết bị `3` trong lúc tab khác thu hồi/xoá `204`, tạo replacement mới ID `4`; editor cũ lưu trả `404`, hiện lỗi và không gọi endpoint ID `4`. Link công khai thiết bị `3` sau xoá hiện cảnh báo không còn hoạt động.
+  - Bàn phím luồng xoá: Escape huỷ dialog và trả focus nút xoá; Enter mở lại, mặc định focus Cancel; Tab sang Confirm, Enter gửi DELETE `204`. Kiểm tra bằng accessibility snapshot và network; chưa chứng nhận toàn bộ điều hướng ứng dụng hoặc visual review vì ảnh lưu phía MCP chưa đọc được. Viewport nhỏ và cả ba locale chưa kiểm tra riêng qua browser, catalog được gate i18n kiểm tra.
+  - Test `TestDeviceIDMigrationRollsBack`: chèn lỗi ngay sau `DROP TABLE devices` và ngay sau rename; row/cấu hình/index còn nguyên, version giữ `7`, không rò bảng `devices_next`, chạy lại migration gốc thành công. `leedevkit test all --json` sau bổ sung test tiếp tục đạt 3/3 không skip ngày 2026-12-03.
+  - Console chỉ thấy các `401 /api/session` trước đăng nhập và `409`/`404` cố ý ở luồng cạnh tranh/editor cũ/link đã xoá; không thấy lỗi runtime mới.
+- Chi tiết: [plan.md](plan.md#admin-xoá-thiết-bị-đã-thu-hồi).
+
 ## Khóa sửa/hủy booking đã kết thúc
 
 - [x] Lịch đơn: chặn backend, xử lý UI và test các mốc thời gian, lỗi, audit và version. Browser ngày 2026-12-02 xác nhận sửa/hủy khi đang diễn ra, chặn giờ kết thúc mới quá khứ; form mở trước khi lịch hết hạn, gửi sau giờ kết thúc cũ trả `409 booking_ended`, thông báo đúng, giờ đã lưu không đổi và nút sửa/hủy bị vô hiệu hóa.

@@ -919,7 +919,7 @@
         <div class="view" hidden={activeView !== 'bookings'}><Bookings csrf={session.csrf_token} language={session.language} defaultOrganizer={session.display_name || session.username} canReadRooms={canReadRooms} canManage={canManageBookings} canReadAlerts={canReadAlerts} canAckAlerts={canAckAlerts} /></div>
       {/if}
       {#if canReadDevices}
-        <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} canReadRooms={canReadRooms} canManageDevices={canManageDevices} canManageDisplays={canManageDisplays} /></div>
+        <div class="view" hidden={activeView !== 'devices'}><Devices csrf={session.csrf_token} language={session.language} isAdmin={session.is_admin} canReadRooms={canReadRooms} canManageDevices={canManageDevices} canManageDisplays={canManageDisplays} /></div>
       {/if}
 
       {#if session.is_admin && activeView === 'roles'}
