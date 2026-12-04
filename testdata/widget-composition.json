@@ -1,0 +1,614 @@
+{
+  "valid": [
+    {
+      "blocks": []
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_a",
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 4,
+          "cols": 4,
+          "rows": 4,
+          "children": [],
+          "bgColor": "#112233",
+          "padding": 4
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_a",
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 4,
+          "cols": 4,
+          "rows": 4,
+          "children": [
+            {
+              "type": "clock",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_parent2",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "cols": 4,
+          "rows": 4,
+          "children": [
+            {
+              "type": "container",
+              "id": "layer_parent1",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "cols": 4,
+              "rows": 4,
+              "children": [
+                {
+                  "type": "container",
+                  "id": "layer_parent0",
+                  "x": 0,
+                  "y": 0,
+                  "w": 1,
+                  "h": 1,
+                  "cols": 4,
+                  "rows": 4,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "layer_leaf",
+                      "x": 0,
+                      "y": 0,
+                      "w": 1,
+                      "h": 1,
+                      "text": "nested"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "version": 3,
+      "blocks": []
+    },
+    {
+      "version": 1,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_a",
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 4,
+          "cols": 4,
+          "rows": 4,
+          "children": []
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "clock",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "children": []
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_a",
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 4,
+          "cols": 4,
+          "rows": 4
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_a",
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 4,
+          "cols": 4,
+          "rows": 4,
+          "children": [
+            {
+              "type": "clock",
+              "x": 4,
+              "y": 0,
+              "w": 1,
+              "h": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_parent3",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "cols": 4,
+          "rows": 4,
+          "children": [
+            {
+              "type": "container",
+              "id": "layer_parent2",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "cols": 4,
+              "rows": 4,
+              "children": [
+                {
+                  "type": "container",
+                  "id": "layer_parent1",
+                  "x": 0,
+                  "y": 0,
+                  "w": 1,
+                  "h": 1,
+                  "cols": 4,
+                  "rows": 4,
+                  "children": [
+                    {
+                      "type": "container",
+                      "id": "layer_parent0",
+                      "x": 0,
+                      "y": 0,
+                      "w": 1,
+                      "h": 1,
+                      "cols": 4,
+                      "rows": 4,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "layer_leaf",
+                          "x": 0,
+                          "y": 0,
+                          "w": 1,
+                          "h": 1,
+                          "text": "nested"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_parent0",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "cols": 4,
+          "rows": 4,
+          "children": [
+            {
+              "type": "text",
+              "id": "layer_0",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_1",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_2",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_3",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_4",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_5",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_6",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_7",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_8",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_9",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_10",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_11",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_12",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_13",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_14",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_15",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_16",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_17",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_18",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_19",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_20",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_21",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_22",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_23",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_24",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_25",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_26",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_27",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_28",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_29",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_30",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            },
+            {
+              "type": "text",
+              "id": "layer_31",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_parent0",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "cols": 4,
+          "rows": 4,
+          "children": [
+            {
+              "type": "text",
+              "id": "layer_parent0",
+              "x": 0,
+              "y": 0,
+              "w": 1,
+              "h": 1,
+              "text": "nested"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "blocks": [
+        {
+          "type": "rectangle",
+          "id": "layer_leaf",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "text": "",
+          "color": ""
+        }
+      ]
+    },
+    {
+      "blocks": [
+        {
+          "type": "rectangle",
+          "id": "layer_leaf",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "text": ""
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "blocks": [
+        {
+          "type": "container",
+          "id": "layer_parent0",
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1,
+          "cols": 4,
+          "rows": 4,
+          "children": null
+        }
+      ]
+    },
+    {
+      "blocks": [],
+      "width": 8193,
+      "height": 100
+    }
+  ]
+}

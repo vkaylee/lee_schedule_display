@@ -8,6 +8,51 @@ import * as widgetRegistry from './widgets/registry.js';
 import * as i18nHelpers from './i18n.js';
 const { blockKey, canvasScale, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, fitBlocksToGrid, gridCell, gridForConfig, gridForResolution, hasInvalidRoomAssignment, moveBlock, placePopover, resizeEdges, validDisplayLayout } = layoutHelpers;
 
+const compositionFixtures = JSON.parse(readFileSync(new URL('../../testdata/widget-composition.json', import.meta.url), 'utf8'));
+for (const config of compositionFixtures.valid) assert.equal(layoutHelpers.validDisplayConfig(config), true, JSON.stringify(config));
+for (const config of compositionFixtures.invalid) assert.equal(layoutHelpers.validDisplayConfig(config), false, JSON.stringify(config));
+
+// Nested nodes share one identity space and use their immediate parent's grid.
+const nestedText = { id: 'layer_nested', type: 'text', text: 'Nested', x: 0, y: 0, w: 2, h: 1 };
+const nestedLayout = [{ id: 'layer_group', type: 'container', x: 0, y: 0, w: 6, h: 4, cols: 4, rows: 3, children: [nestedText] }];
+assert.equal(validDisplayLayout(nestedLayout), true);
+assert.equal(layoutHelpers.validDisplayConfig({ version: 2, blocks: nestedLayout }), true);
+assert.equal(layoutHelpers.validDisplayConfig({ blocks: nestedLayout }), false);
+assert.equal(layoutHelpers.validDisplayConfig({ version: 3, blocks: [] }), false);
+assert.equal(layoutHelpers.validDisplayConfig({ blocks: [null] }), false);
+assert.equal(layoutHelpers.validDisplayConfig({ blocks: [], width: 100, height: 0 }), false);
+assert.equal(layoutHelpers.validDisplayConfig({ blocks: [], width: 8193, height: 100 }), false);
+assert.equal(layoutHelpers.validDisplayConfig({ blocks: [], cols: 12 }), false);
+assert.equal(validDisplayLayout([{ ...nestedLayout[0], children: [{ ...nestedText, x: 3 }] }]), false);
+assert.equal(validDisplayLayout([...nestedLayout, nestedText]), false);
+assert.equal(validDisplayLayout([{ ...nestedText, children: [] }]), false);
+assert.equal(validDisplayLayout([{ ...nestedText, type: 'rectangle', text: undefined, color: '' }]), false);
+assert.equal(validDisplayLayout([{ ...nestedLayout[0], cols: 33 }]), false);
+assert.equal(validDisplayLayout([{ ...nestedLayout[0], children: null }]), false);
+assert.equal(validDisplayLayout([{ ...nestedText, text: 'é'.repeat(257) }]), false);
+const branch = (child, id) => ({ ...nestedLayout[0], id: `layer_${id}`, cols: 12, rows: 7, children: [child] });
+assert.equal(validDisplayLayout([branch(branch(branch(nestedText, 'a'), 'b'), 'c')]), true);
+assert.equal(validDisplayLayout([branch(branch(branch(branch(nestedText, 'a'), 'b'), 'c'), 'd')]), false);
+assert.equal(validDisplayLayout([{ ...nestedLayout[0], children: Array.from({ length: 32 }, (_, i) => ({ ...nestedText, id: `layer_${i}` })) }]), false);
+assert.equal(layoutHelpers.findBlock(nestedLayout, 'layer_nested').parent.id, 'layer_group');
+assert.equal(layoutHelpers.findBlock(nestedLayout, 'absent'), null);
+const updatedTree = layoutHelpers.updateBlock(nestedLayout, 'layer_nested', b => ({ ...b, text: 'Changed' }));
+assert.equal(updatedTree[0].children[0].text, 'Changed');
+assert.equal(nestedLayout[0].children[0].text, 'Nested');
+assert.equal(layoutHelpers.removeBlock(nestedLayout, 'layer_group').length, 0);
+assert.equal(layoutHelpers.removeBlock(nestedLayout, 'layer_nested')[0].children.length, 0);
+const peer = { ...nestedText, id: 'layer_peer', x: 8, y: 6, w: 4, h: 1 };
+const reparented = layoutHelpers.reparentBlock([...nestedLayout, peer], peer.id, 'layer_group', 12, 7);
+assert.equal(reparented.length, 1);
+assert.deepEqual(reparented[0].children[1], { ...peer, x: 0, y: 2 });
+assert.equal(layoutHelpers.reparentBlock(nestedLayout, 'layer_group', 'layer_group', 12, 7), nestedLayout);
+assert.equal(layoutHelpers.reparentBlock([branch(nestedLayout[0], 'outer')], 'layer_outer', 'layer_group', 12, 7)[0].id, 'layer_outer');
+const siblings = [{ ...nestedLayout[0], children: [nestedText, { ...nestedText, id: 'layer_second' }] }];
+assert.equal(layoutHelpers.reorderBlock(siblings, 'layer_nested', 1)[0].children[1].id, 'layer_nested');
+assert.equal(hasInvalidRoomAssignment([{ ...nestedLayout[0], children: [{ id: 'room', type: 'room', roomId: 9 }] }], [], []), true);
+assert.equal(hasInvalidRoomAssignment([{ ...nestedLayout[0], children: [{ id: 'room', type: 'room', roomId: 9 }] }], [], [{ id: 'room', type: 'room', roomId: 9 }]), false);
+assert.deepEqual(fitBlocksToGrid(nestedLayout, 12, 7, 24, 14)[0].children, [nestedText]);
+
 assert.equal(canvasScale(1080, 1920, 810, 700, 'width'), 0.75);
 assert.equal(canvasScale(1080, 1920, 810, 700, 'fit'), 700 / 1920);
 assert.equal(canvasScale(1080, 1920, 810, 700, 'width', 1.5), 1.125);
@@ -199,7 +244,7 @@ assert.deepEqual(placePopover(null, pop, vp, { x: 100, y: 150 }), { x: 100, y: 1
 const editor = readFileSync(new URL('./DisplayEditor.svelte', import.meta.url), 'utf8');
 // ponytail: runs editor mutations directly; browser checks still required for event wiring and focus.
 const editorMutations = editor.slice(editor.indexOf('  function cleanBlock('), editor.indexOf('  function add('));
-const editStatus = new Function('validDisplayLayout', `
+const editStatus = new Function('validDisplayLayout', 'updateBlock', `
   let config = { blocks: [${JSON.stringify(inheritedStatus)}] };
   let selected = 'status', block = config.blocks[0], partScope = 'state', editState = 'busy';
   const grid = { cols: 12, rows: 7 }, key = b => b.id || b.type;
@@ -213,7 +258,7 @@ const editStatus = new Function('validDisplayLayout', `
     reset: (part, property) => { block = config.blocks[0]; resetPartStyle(part, property); },
     resetState: () => { block = config.blocks[0]; resetStateParts(); }
   };
-`)(validDisplayLayout);
+`)(validDisplayLayout, layoutHelpers.updateBlock);
 editStatus.style('title', { textColor: '#112233', fontScale: 100 });
 assert.deepEqual(editStatus.get().stateParts.busy.partStyles.title, { textColor: '#112233', fontScale: 100 });
 assert.equal(editStatus.get().partStyles.title.fontScale, 140);
@@ -242,13 +287,13 @@ assert.equal(JSON.stringify(editStatus.get()), untouchedScope, 'switching scope 
 const saveScript = editor.slice(editor.indexOf('  async function save()'), editor.indexOf('  async function close()'));
 const oversizedDraft = { blocks: [], padding: 'x'.repeat(32768) };
 const savedBeforeError = JSON.stringify({ blocks: [] });
-const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', `
+const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', 'validDisplayConfig', `
   let config = ${JSON.stringify(oversizedDraft)}, saved = ${JSON.stringify(savedBeforeError)};
   let busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
   const setMessage = (vi, en) => { message = en; };
   ${saveScript}
   return async () => { await save(); return { config, saved, busy, message }; };
-`)(() => { throw new Error('oversize must not submit'); }, () => false);
+`)(() => { throw new Error('oversize must not submit'); }, () => false, layoutHelpers.validDisplayConfig);
 const rejectedDraft = await saveDraft();
 assert.deepEqual(rejectedDraft.config, oversizedDraft);
 assert.equal(rejectedDraft.saved, savedBeforeError);
@@ -292,15 +337,16 @@ function compileComponent(relPath, extraArgs = {}) {
   const values = [server];
   for (const [pattern, name, value] of [
     [/import Icon from ['"][^'"]*Icon\.svelte['"];/, 'Icon', extraArgs.Icon],
-    [/import ClockWidget from ['"]\.\/widgets\/ClockWidget\.svelte['"];/, 'ClockWidget', extraArgs.ClockWidget],
-    [/import BrandingWidget from ['"]\.\/widgets\/BrandingWidget\.svelte['"];/, 'BrandingWidget', extraArgs.BrandingWidget],
-    [/import RoomWidget from ['"]\.\/widgets\/RoomWidget\.svelte['"];/, 'RoomWidget', extraArgs.RoomWidget],
-    [/import StatusWidget from ['"]\.\/widgets\/StatusWidget\.svelte['"];/, 'StatusWidget', extraArgs.StatusWidget],
-    [/import UpcomingWidget from ['"]\.\/widgets\/UpcomingWidget\.svelte['"];/, 'UpcomingWidget', extraArgs.UpcomingWidget],
-    [/import FooterWidget from ['"]\.\/widgets\/FooterWidget\.svelte['"];/, 'FooterWidget', extraArgs.FooterWidget],
+    [/import WidgetNode from ['"][^'"]*WidgetNode\.svelte['"];/, 'WidgetNode', extraArgs.WidgetNode],
+    [/import ClockWidget from ['"]\.\/(?:widgets\/)?ClockWidget\.svelte['"];/, 'ClockWidget', extraArgs.ClockWidget],
+    [/import BrandingWidget from ['"]\.\/(?:widgets\/)?BrandingWidget\.svelte['"];/, 'BrandingWidget', extraArgs.BrandingWidget],
+    [/import RoomWidget from ['"]\.\/(?:widgets\/)?RoomWidget\.svelte['"];/, 'RoomWidget', extraArgs.RoomWidget],
+    [/import StatusWidget from ['"]\.\/(?:widgets\/)?StatusWidget\.svelte['"];/, 'StatusWidget', extraArgs.StatusWidget],
+    [/import UpcomingWidget from ['"]\.\/(?:widgets\/)?UpcomingWidget\.svelte['"];/, 'UpcomingWidget', extraArgs.UpcomingWidget],
+    [/import FooterWidget from ['"]\.\/(?:widgets\/)?FooterWidget\.svelte['"];/, 'FooterWidget', extraArgs.FooterWidget],
     [/import \{([^}]+)\} from ['"][^'"]*display-schedule\.js['"];/, 'scheduleHelpers', scheduleHelpers],
     [/import \{([^}]+)\} from ['"][^'"]*display-layout\.js['"];/, 'layoutHelpers', layoutHelpers],
-    [/import \{([^}]+)\} from ['"][^'"]*widgets\/registry\.js['"];/, 'widgetRegistry', widgetRegistry],
+    [/import \{([^}]+)\} from ['"][^'"]*registry\.js['"];/, 'widgetRegistry', widgetRegistry],
     [/import \{([^}]+)\} from ['"][^'"]*i18n\.js['"];/, 'i18nHelpers', i18nHelpers],
   ]) {
     if (pattern.test(code)) {
@@ -321,7 +367,14 @@ const widgetComps = {
   UpcomingWidget: compileComponent('./widgets/UpcomingWidget.svelte', { Icon: IconComp }),
   FooterWidget: compileComponent('./widgets/FooterWidget.svelte', { Icon: IconComp }),
 };
-const DisplayCanvasComp = compileComponent('./DisplayCanvas.svelte', widgetComps);
+let WidgetNodeComp;
+WidgetNodeComp = compileComponent('./widgets/WidgetNode.svelte', { ...widgetComps, WidgetNode: (...args) => WidgetNodeComp(...args) });
+const DisplayCanvasComp = compileComponent('./DisplayCanvas.svelte', { WidgetNode: WidgetNodeComp });
+const nestedRendered = render(DisplayCanvasComp, { props: { config: { version: 2, blocks: nestedLayout }, language: 'en' } });
+assert.match(nestedRendered.body, /Nested/);
+assert.match(nestedRendered.body, /child-grid/);
+const zeroPadding = render(DisplayCanvasComp, { props: { config: { version: 2, blocks: [{ ...nestedLayout[0], padding: 0 }] }, language: 'en' } });
+assert.match(zeroPadding.body, /padding:0px/);
 // ponytail: renders editor sample data through the real canvas; browser checks cover switching controls.
 const previewScript = editor.slice(editor.indexOf('  let previewLanguage ='), editor.indexOf('  const setMessage ='));
 const previewSource = `<script>

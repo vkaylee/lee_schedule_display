@@ -62,6 +62,12 @@ type displayStateParts struct {
 }
 
 type displayBlock struct {
+	Children      []displayBlock `json:"children,omitempty"`
+	Cols          *int           `json:"cols,omitempty"`
+	Rows          *int           `json:"rows,omitempty"`
+	hasChildren   bool
+	hasCols       bool
+	hasRows       bool
 	Type          string                      `json:"type"`
 	X             int                         `json:"x"`
 	Y             int                         `json:"y"`
@@ -88,12 +94,73 @@ type displayBlock struct {
 	Organization  string                      `json:"organization,omitempty"`
 	Logo          string                      `json:"logo,omitempty"`
 }
+
+func (b *displayBlock) UnmarshalJSON(raw []byte) error {
+	type block displayBlock
+	var v block
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&v); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	*b = displayBlock(v)
+	_, b.hasChildren = fields["children"]
+	_, b.hasCols = fields["cols"]
+	_, b.hasRows = fields["rows"]
+	return nil
+}
+
+func (b displayBlock) MarshalJSON() ([]byte, error) {
+	type block displayBlock
+	raw, err := json.Marshal(block(b))
+	if err != nil {
+		return nil, err
+	}
+	if b.Type != "container" {
+		return raw, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	children, err := json.Marshal(b.Children)
+	if err != nil {
+		return nil, err
+	}
+	fields["children"] = children
+	return json.Marshal(fields)
+}
+
 type displayConfig struct {
-	Blocks []displayBlock `json:"blocks"`
-	Width  int            `json:"width,omitempty"`
-	Height int            `json:"height,omitempty"`
-	Cols   int            `json:"cols,omitempty"`
-	Rows   int            `json:"rows,omitempty"`
+	Version int            `json:"version,omitempty"`
+	Blocks  []displayBlock `json:"blocks"`
+	Width   int            `json:"width,omitempty"`
+	Height  int            `json:"height,omitempty"`
+	Cols    int            `json:"cols,omitempty"`
+	Rows    int            `json:"rows,omitempty"`
+}
+
+func (c *displayConfig) UnmarshalJSON(raw []byte) error {
+	type config displayConfig
+	decoded := config(*c)
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	if version, ok := fields["version"]; ok && (string(version) == "null" || decoded.Version < 1 || decoded.Version > 2) {
+		return errors.New("invalid display version")
+	}
+	*c = displayConfig(decoded)
+	return nil
 }
 
 const (
@@ -264,7 +331,7 @@ func validStateParts(widgetType string, states map[string]displayStateParts) boo
 }
 
 func validDisplayConfig(c displayConfig) bool {
-	if c.Blocks == nil || len(c.Blocks) > 32 {
+	if c.Blocks == nil || c.Version < 0 || c.Version > 2 {
 		return false
 	}
 	if (c.Width == 0) != (c.Height == 0) || c.Width < 0 || c.Height < 0 || c.Width > 8192 || c.Height > 8192 {
@@ -283,77 +350,111 @@ func validDisplayConfig(c displayConfig) bool {
 		maxCols, maxRows = autoCols, autoRows
 	}
 	seen := map[string]bool{}
-	for _, a := range c.Blocks {
-		if !validStateParts(a.Type, a.StateParts) {
-			return false
-		}
-		key := a.Type
-		switch a.Type {
-		case "clock", "branding", "room", "status", "upcoming", "footer":
-			if a.Type == "branding" {
-				if len(a.Organization) > 128 || len(a.Logo) > 256 {
-					return false
-				}
-				if a.Logo != "" {
-					u, err := url.Parse(a.Logo)
-					if err != nil || u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(a.Logo, "/") || strings.HasPrefix(a.Logo, "//") || strings.ContainsAny(a.Logo, "\\%") {
-						return false
-					}
-				}
-			} else if a.Organization != "" || a.Logo != "" {
+	count := 0
+	var validate func([]displayBlock, int, int, int) bool
+	validate = func(blocks []displayBlock, maxCols, maxRows, depth int) bool {
+		for _, a := range blocks {
+			count++
+			if !validStateParts(a.Type, a.StateParts) {
 				return false
 			}
-			roomWidget := a.Type == "room" || a.Type == "status" || a.Type == "upcoming"
-			if roomWidget {
-				if !widgetID.MatchString(a.ID) || a.RoomID < 0 || a.RoomID > 9007199254740991 {
+			if count > 32 || depth > 4 {
+				return false
+			}
+			if a.Type == "container" {
+				if c.Version != 2 || !layerID.MatchString(a.ID) || !a.hasChildren || a.Children == nil || a.Cols == nil || a.Rows == nil || *a.Cols < 1 || *a.Cols > 32 || *a.Rows < 1 || *a.Rows > 32 || !validHexOpt(a.BgColor) || a.Padding < 0 || a.Padding > 128 || a.RoomID != 0 || a.Text != "" || a.Color != "" || a.TextColor != "" || a.AccentColor != "" || a.FontSize != 0 || a.FontScale != 0 || a.LetterSpacing != 0 || a.Margin != 0 || a.Align != "" || a.VAlign != "" || a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 || a.Organization != "" || a.Logo != "" || seen[a.ID] || a.X < 0 || a.Y < 0 || a.W < 1 || a.H < 1 || a.X >= maxCols || a.Y >= maxRows || a.W > maxCols-a.X || a.H > maxRows-a.Y {
+					return false
+				}
+				seen[a.ID] = true
+				if !validate(a.Children, *a.Cols, *a.Rows, depth+1) {
+					return false
+				}
+				continue
+			}
+			if a.hasChildren || a.hasCols || a.hasRows || a.Children != nil || a.Cols != nil || a.Rows != nil {
+				return false
+			}
+			key := a.Type
+			switch a.Type {
+			case "clock", "branding", "room", "status", "upcoming", "footer":
+				if a.Type == "branding" {
+					if len(a.Organization) > 128 || len(a.Logo) > 256 {
+						return false
+					}
+					if a.Logo != "" {
+						u, err := url.Parse(a.Logo)
+						if err != nil || u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(a.Logo, "/") || strings.HasPrefix(a.Logo, "//") || strings.ContainsAny(a.Logo, "\\%") {
+							return false
+						}
+					}
+				} else if a.Organization != "" || a.Logo != "" {
+					return false
+				}
+				roomWidget := a.Type == "room" || a.Type == "status" || a.Type == "upcoming"
+				if roomWidget {
+					if !widgetID.MatchString(a.ID) || a.RoomID < 0 || a.RoomID > 9007199254740991 {
+						return false
+					}
+					key = a.ID
+				} else if a.ID != "" || a.RoomID != 0 {
+					return false
+				}
+				if a.Text != "" || a.Color != "" || a.FontSize != 0 || a.Margin != 0 ||
+					!validHexOpt(a.BgColor) || !validHexOpt(a.TextColor) || !validHexOpt(a.AccentColor) ||
+					a.FontScale < 0 || a.FontScale > 250 || (a.FontScale > 0 && a.FontScale < 60) ||
+					a.LetterSpacing < -4 || a.LetterSpacing > 20 ||
+					a.Padding < 0 || a.Padding > 128 ||
+					(a.Align != "" && a.Align != "left" && a.Align != "center" && a.Align != "right") ||
+					(a.VAlign != "" && a.VAlign != "top" && a.VAlign != "center" && a.VAlign != "bottom") ||
+					(a.SubLayout != "" && a.SubLayout != "default" && a.SubLayout != "reverse" && a.SubLayout != "compact") ||
+					!validHideParts(a.Type, a.HideParts) ||
+					!validPartStyles(a.Type, a.PartStyles) {
+					return false
+				}
+			case "text":
+				if a.RoomID != 0 || !layerID.MatchString(a.ID) || len(a.Text) > 512 || a.Color != "" ||
+					!validHexOpt(a.BgColor) || !validHexOpt(a.TextColor) || a.AccentColor != "" ||
+					a.FontScale != 0 || a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 ||
+					a.LetterSpacing < -4 || a.LetterSpacing > 20 ||
+					a.FontSize < 0 || a.FontSize > 256 || (a.FontSize > 0 && a.FontSize < 8) ||
+					a.Padding < 0 || a.Padding > 128 || a.Margin < 0 || a.Margin > 128 ||
+					(a.Align != "" && a.Align != "left" && a.Align != "center" && a.Align != "right") ||
+					(a.VAlign != "" && a.VAlign != "top" && a.VAlign != "center" && a.VAlign != "bottom") {
 					return false
 				}
 				key = a.ID
-			} else if a.ID != "" || a.RoomID != 0 {
+			case "rectangle":
+				if a.RoomID != 0 || !layerID.MatchString(a.ID) || !layerColor.MatchString(a.Color) || a.Text != "" ||
+					a.BgColor != "" || a.TextColor != "" || a.AccentColor != "" ||
+					a.FontSize != 0 || a.FontScale != 0 || a.LetterSpacing != 0 ||
+					a.Padding != 0 || a.Margin != 0 || a.Align != "" || a.VAlign != "" ||
+					a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 {
+					return false
+				}
+				key = a.ID
+			default:
 				return false
 			}
-			if a.Text != "" || a.Color != "" || a.FontSize != 0 || a.Margin != 0 ||
-				!validHexOpt(a.BgColor) || !validHexOpt(a.TextColor) || !validHexOpt(a.AccentColor) ||
-				a.FontScale < 0 || a.FontScale > 250 || (a.FontScale > 0 && a.FontScale < 60) ||
-				a.LetterSpacing < -4 || a.LetterSpacing > 20 ||
-				a.Padding < 0 || a.Padding > 128 ||
-				(a.Align != "" && a.Align != "left" && a.Align != "center" && a.Align != "right") ||
-				(a.VAlign != "" && a.VAlign != "top" && a.VAlign != "center" && a.VAlign != "bottom") ||
-				(a.SubLayout != "" && a.SubLayout != "default" && a.SubLayout != "reverse" && a.SubLayout != "compact") ||
-				!validHideParts(a.Type, a.HideParts) ||
-				!validPartStyles(a.Type, a.PartStyles) {
+			if seen[key] || a.X < 0 || a.Y < 0 || a.W < 1 || a.H < 1 || a.X >= maxCols || a.Y >= maxRows || a.W > maxCols-a.X || a.H > maxRows-a.Y {
 				return false
 			}
-		case "text":
-			if a.RoomID != 0 || !layerID.MatchString(a.ID) || len(a.Text) > 512 || a.Color != "" ||
-				!validHexOpt(a.BgColor) || !validHexOpt(a.TextColor) || a.AccentColor != "" ||
-				a.FontScale != 0 || a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 ||
-				a.LetterSpacing < -4 || a.LetterSpacing > 20 ||
-				a.FontSize < 0 || a.FontSize > 256 || (a.FontSize > 0 && a.FontSize < 8) ||
-				a.Padding < 0 || a.Padding > 128 || a.Margin < 0 || a.Margin > 128 ||
-				(a.Align != "" && a.Align != "left" && a.Align != "center" && a.Align != "right") ||
-				(a.VAlign != "" && a.VAlign != "top" && a.VAlign != "center" && a.VAlign != "bottom") {
-				return false
-			}
-			key = a.ID
-		case "rectangle":
-			if a.RoomID != 0 || !layerID.MatchString(a.ID) || !layerColor.MatchString(a.Color) || a.Text != "" ||
-				a.BgColor != "" || a.TextColor != "" || a.AccentColor != "" ||
-				a.FontSize != 0 || a.FontScale != 0 || a.LetterSpacing != 0 ||
-				a.Padding != 0 || a.Margin != 0 || a.Align != "" || a.VAlign != "" ||
-				a.SubLayout != "" || len(a.HideParts) > 0 || len(a.PartStyles) > 0 {
-				return false
-			}
-			key = a.ID
-		default:
-			return false
+			seen[key] = true
 		}
-		if seen[key] || a.X < 0 || a.Y < 0 || a.W < 1 || a.H < 1 || a.X >= maxCols || a.Y >= maxRows || a.W > maxCols-a.X || a.H > maxRows-a.Y {
-			return false
-		}
-		seen[key] = true
+		return true
 	}
-	return true
+	return validate(c.Blocks, maxCols, maxRows, 1)
+}
+
+func walkDisplayBlocks(blocks []displayBlock, visit func(*displayBlock) error) error {
+	for i := range blocks {
+		if err := visit(&blocks[i]); err != nil {
+			return err
+		}
+		if err := walkDisplayBlocks(blocks[i].Children, visit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
@@ -468,24 +569,40 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
-		oldRooms := make(map[string]displayBlock)
-		for _, block := range previous.Blocks {
-			if block.RoomID > 0 {
-				oldRooms[block.ID] = block
-			}
+		if previous.Version == 2 && c.Version != 2 {
+			http.Error(w, "version conflict", http.StatusConflict)
+			return
 		}
-		for _, block := range c.Blocks {
+		oldRooms := make(map[string]displayBlock)
+		_ = walkDisplayBlocks(previous.Blocks, func(block *displayBlock) error {
+			if block.RoomID > 0 {
+				oldRooms[block.ID] = *block
+			}
+			return nil
+		})
+		err = walkDisplayBlocks(c.Blocks, func(block *displayBlock) error {
 			old := oldRooms[block.ID]
 			if block.RoomID == 0 || old.RoomID == block.RoomID && old.Type == block.Type {
-				continue
+				return nil
 			}
 			var active bool
-			err = tx.QueryRow("SELECT active FROM rooms WHERE id=?", block.RoomID).Scan(&active)
+			err := tx.QueryRow("SELECT active FROM rooms WHERE id=?", block.RoomID).Scan(&active)
 			if errors.Is(err, sql.ErrNoRows) || err == nil && !active {
-				http.Error(w, "invalid room", 400)
-				return
+				return errors.New("invalid room")
 			}
-			if err != nil {
+			return err
+		})
+		if err != nil {
+			if err.Error() == "invalid room" {
+				http.Error(w, "invalid room", 400)
+			} else {
+				http.Error(w, "internal error", 500)
+			}
+			return
+		}
+
+		if c.Version == 2 {
+			if _, err = tx.Exec("INSERT INTO display_config_backups(device_id,display_config) VALUES(?,?) ON CONFLICT(device_id) DO NOTHING", id, previousRaw); err != nil {
 				http.Error(w, "internal error", 500)
 				return
 			}
@@ -541,16 +658,15 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		}
 		now := time.Now().Unix()
 		rooms := make(map[string]publicRoom)
-		for _, block := range c.Blocks {
-			if block.RoomID <= 0 {
-				continue
+		_ = walkDisplayBlocks(c.Blocks, func(block *displayBlock) error {
+			if block.RoomID > 0 {
+				key := strconv.FormatInt(block.RoomID, 10)
+				if _, ok := rooms[key]; !ok {
+					rooms[key] = loadPublicRoom(tx, block.RoomID, now)
+				}
 			}
-			key := strconv.FormatInt(block.RoomID, 10)
-			if _, ok := rooms[key]; ok {
-				continue
-			}
-			rooms[key] = loadPublicRoom(tx, block.RoomID, now)
-		}
+			return nil
+		})
 		if err = tx.Commit(); err != nil {
 			http.Error(w, "internal error", 500)
 			return

@@ -70,19 +70,21 @@ func cloneDevice(db *WriteDB, session sessionCheck) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		for i := range config.Blocks {
-			roomID := config.Blocks[i].RoomID
-			if roomID == 0 {
-				continue
+		err = walkDisplayBlocks(config.Blocks, func(block *displayBlock) error {
+			if block.RoomID == 0 {
+				return nil
 			}
 			var active bool
-			err = tx.QueryRow("SELECT active=1 FROM rooms WHERE id=?", roomID).Scan(&active)
-			if errors.Is(err, sql.ErrNoRows) || (err == nil && !active) {
-				config.Blocks[i].RoomID = 0
-			} else if err != nil {
-				http.Error(w, "internal error", http.StatusInternalServerError)
-				return
+			err := tx.QueryRow("SELECT active=1 FROM rooms WHERE id=?", block.RoomID).Scan(&active)
+			if errors.Is(err, sql.ErrNoRows) || err == nil && !active {
+				block.RoomID = 0
+				return nil
 			}
+			return err
+		})
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
 		}
 		clonedConfig, err := json.Marshal(config)
 		if err != nil {

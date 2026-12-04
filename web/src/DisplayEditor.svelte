@@ -7,7 +7,7 @@
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { translate } from './i18n.js';
-  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock } from './display-layout.js';
   const resolutionPresets = [
     { width: 1920, height: 1080 },
     { width: 1280, height: 800 },
@@ -50,11 +50,24 @@
     stateEditing ? statusScenarios[previewScenario].includes(part.id) : !part.stateOnly));
   let popoverEl = $state(null), stageEl = $state(null), popoverDrag = $state(null);
   let lastTrigger = null;
-  let labels = $derived(Object.fromEntries(Object.entries({ clock:['Giờ và ngày','Clock & date'], branding:['Tổ chức','Organization'], room:['Tên phòng','Room name'], status:['Trạng thái','Status'], upcoming:['Lịch tiếp theo','Upcoming'], footer:['Kết nối','Connection'], text:['Chữ','Text'], rectangle:['Hình chữ nhật','Rectangle'] }).map(([key, values]) => [key, t(...values)])));
+  let labels = $derived(Object.fromEntries(Object.entries(WIDGET_DEFS).map(([key, def]) => [key, t(...def.label)])));
   const key = blockKey;
   let grid = $derived(gridForConfig(config));
   let previewGrid = $derived(Number.isInteger(Number(width)) && Number.isInteger(Number(height)) && width >= 1 && height >= 1 && width <= 8192 && height <= 8192 ? gridForResolution(Number(width), Number(height)) : grid);
-  let block = $derived(config?.blocks.find(b => key(b) === selected));
+  let collapsed = $state({});
+  let tree = $derived(config ? flattenBlocks(config.blocks) : []);
+  let selectedNode = $derived(config ? findBlock(config.blocks, selected) : null);
+  let block = $derived(selectedNode?.block);
+  let parentGrid = $derived(selectedNode?.parent || { cols: grid.cols, rows: config?.width ? grid.rows : 24 });
+  let parentOptions = $derived(tree.filter(({ block: b, depth }) => b.type === 'container' && depth < 4 && key(b) !== selected && !(block?.type === 'container' && findBlock(block.children, key(b)))));
+  function visibleLayers(blocks, depth = 0) {
+    return [...blocks].reverse().flatMap(b => [{ block: b, depth }, ...(b.type === 'container' && !collapsed[key(b)] ? visibleLayers(b.children, depth + 1) : [])]);
+  }
+  function selectLayer(target) {
+    selected = target;
+    const parents = tree.filter(({ block: b }) => b.type === 'container' && findBlock(b.children, target));
+    collapsed = { ...collapsed, ...Object.fromEntries(parents.map(({ block: b }) => [key(b), false])) };
+  }
   let contrastWarning = $derived(block && block.bgColor && block.textColor ? (contrastRatio(block.bgColor, block.textColor) ?? 21) < 4.5 : false);
   let resolutionPending = $derived(config && (String(width || '') !== String(config.width || '') || String(height || '') !== String(config.height || '')));
   let dirty = $derived(config && (resolutionPending || JSON.stringify(config) !== saved));
@@ -93,7 +106,7 @@
     for (const k of ['bgColor', 'textColor', 'accentColor', 'align', 'valign', 'subLayout']) if (!next[k]) delete next[k];
     if (!next.fontScale || next.fontScale === 100) delete next.fontScale;
     if (!next.letterSpacing) delete next.letterSpacing;
-    if (!next.padding && next.type !== 'text') delete next.padding;
+    if (!next.padding && next.type !== 'text' && next.type !== 'container') delete next.padding;
     if (!next.hideParts?.length) delete next.hideParts;
     if (next.partStyles) {
       const cleaned = {};
@@ -128,7 +141,7 @@
     return next;
   }
   function replace(type, updates) {
-    const blocks = config.blocks.map(b => key(b) === type ? cleanBlock(b, updates) : b);
+    const blocks = updateBlock(config.blocks, type, b => cleanBlock(b, updates));
     const maxRows = config.width ? grid.rows : 24;
     if (validDisplayLayout(blocks, grid.cols, maxRows)) { config = { ...config, blocks }; setMessage(''); } else setMessage('Vị trí hoặc kích thước không hợp lệ.', 'Invalid position or size.');
   }
@@ -178,33 +191,43 @@
     replace(selected, { stateParts });
   }
   function add(type) {
-    if (config.blocks.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
+    if (tree.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
     const template = defaultDisplayLayout.find(b => b.type === type);
-    if (template && !roomBlocks.includes(type) && config.blocks.some(b => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
-    const scaled = template ? fitBlocksToGrid([template], 12, 7, grid.cols, grid.rows)[0] : null;
+    if (template && !roomBlocks.includes(type) && tree.some(({ block: b }) => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
+    const target = block?.type === 'container' ? block : selectedNode?.parent;
+    const targetGrid = target || grid;
+    const scaled = template ? fitBlocksToGrid([template], 12, 7, targetGrid.cols, targetGrid.rows)[0] : null;
     const layer = scaled
       ? { ...scaled, ...(roomBlocks.includes(type) ? { id } : {}), y: 0 }
-      : { id, type, x: 0, y: 0, w: Math.min(4, grid.cols), h: Math.min(2, grid.rows), ...(type === 'text' ? { text: t('Văn bản', 'Text') } : { color: '#e2e8f0' }) };
-    config = { ...config, blocks:[...config.blocks, layer] }; selected = key(layer); popoverTab = 'style'; setMessage('');
+      : { id, type, x: 0, y: 0, w: Math.min(4, targetGrid.cols), h: Math.min(2, targetGrid.rows),
+        ...(type === 'text' ? { text: t('Văn bản', 'Text') } : type === 'container' ? { cols: 4, rows: 3, children: [], padding: 4 } : { color: '#e2e8f0' }) };
+    const blocks = target ? updateBlock(config.blocks, key(target), b => ({ ...b, children: [...b.children, layer] })) : [...config.blocks, layer];
+    if (!validDisplayLayout(blocks, grid.cols, config.width ? grid.rows : 24)) { setMessage('Cây widget tối đa 4 cấp; chọn khung cha khác.', 'Widget tree supports at most 4 levels; select another parent.'); return; }
+    config = { ...config, ...(type === 'container' ? { version: 2 } : {}), blocks };
+    selectLayer(key(layer)); popoverTab = 'style'; setMessage('');
   }
   function reorder(delta) {
-    const blocks = [...config.blocks], index = blocks.findIndex(b => key(b) === selected), next = index + delta;
-    if (index < 0 || next < 0 || next >= blocks.length) return;
-    [blocks[index], blocks[next]] = [blocks[next], blocks[index]]; config = { ...config, blocks };
+    config = { ...config, blocks: reorderBlock(config.blocks, selected, delta) };
+  }
+  function changeParent(parentKey) {
+    const blocks = reparentBlock(config.blocks, selected, parentKey, grid.cols, config.width ? grid.rows : 24);
+    if (blocks === config.blocks) { setMessage('Không thể chuyển widget: kiểm tra giới hạn 4 cấp và khung cha.', 'Cannot move widget: check the 4-level limit and parent container.'); return; }
+    config = { ...config, blocks }; selectLayer(selected); setMessage('');
   }
   async function removeSelectedLayer() {
     if (!block) return;
     const target = selected;
-    if (!await confirmDialog.ask(t('Xóa lớp này?', 'Delete this layer?'))) return;
-    config = { ...config, blocks:config.blocks.filter(b => key(b) !== target) };
-    selected = config.blocks.length ? key(config.blocks[0]) : '';
+    const parentKey = selectedNode?.parent ? key(selectedNode.parent) : '';
+    if (!await confirmDialog.ask(block.type === 'container' ? t('Xóa khung chứa và tất cả widget con?', 'Delete container and all child widgets?') : t('Xóa lớp này?', 'Delete this layer?'))) return;
+    config = { ...config, blocks: removeBlock(config.blocks, target) };
+    selected = parentKey || (config.blocks.length ? key(config.blocks[0]) : '');
     popoverOpen = false;
   }
   async function openPopover(targetKey, point = null, triggerEl = null) {
     if (selected !== targetKey) expandedPart = '';
-    selected = targetKey;
-    const targetBlock = config?.blocks.find(b => key(b) === targetKey);
+    selectLayer(targetKey);
+    const targetBlock = config ? findBlock(config.blocks, targetKey)?.block : null;
     if (!targetBlock) return;
     if (targetBlock.type === 'text' && popoverTab === 'details') popoverTab = 'style';
     lastTrigger = triggerEl || document.activeElement;
@@ -307,6 +330,7 @@
   }
   async function save() {
     if (resolutionPending) { setMessage('Áp dụng độ phân giải trước khi lưu.', 'Apply resolution before saving.', 'warning'); return; }
+    if (!validDisplayConfig(config)) { setMessage('Cây widget không hợp lệ; kiểm tra kích thước, số lớp và độ sâu.', 'Invalid widget tree; check dimensions, node count and depth.'); return; }
     if (hasInvalidRoomAssignment(config.blocks, rooms, JSON.parse(saved).blocks)) { setMessage('Chọn phòng đang hoạt động hoặc bỏ chọn phòng không khả dụng.', 'Select an active room or clear the unavailable room.', 'warning'); return; }
     busy = true; setMessage('');
     try {
@@ -333,7 +357,9 @@
     }).catch(() => { zoneFailed = true; });
     apiFetch(`/api/devices/${device.id}/display`, { cache:'no-store' }).then(async r => {
       if (!r.ok) throw new Error();
-      config = await r.json(); width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
+      const loaded = await r.json();
+      if (!validDisplayConfig(loaded)) throw new Error();
+      config = loaded; width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
     }).catch(() => { setMessage('Không thể tải bố cục.', 'Could not load layout.'); });
   });
 </script>
@@ -401,7 +427,7 @@
           <p class="stage-hint">{t('Áp dụng cho tất cả phòng đang hoạt động trong bản xem trước. Không thay đổi dữ liệu thật hoặc bố cục đã lưu.', 'Applies to all active rooms in preview. Does not change live data or the saved layout.')}</p>
         </div>
         {#if zone}
-          <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={(type) => selected = type} oninspect={(type, point) => openPopover(type, point)} />
+          <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
         {:else if zoneFailed}
           <p role="alert">{t('Không thể tải múi giờ; không thể hiển thị bản xem trước.', 'Could not load timezone; preview is unavailable.')}</p>
         {:else}
@@ -414,7 +440,7 @@
           <legend>{t('Widget hiển thị', 'Display widgets')}</legend>
           <div class="toggle-grid">
             {#each displayBlocks as type (type)}
-              <button class="secondary" type="button" disabled={config.blocks.length >= 32} onclick={() => add(type)}>
+              <button class="secondary" type="button" disabled={tree.length >= 32} onclick={() => add(type)}>
                 <Icon name={widgetIcons[type]} />
                 <span>+ {labels[type]}</span>
               </button>
@@ -428,14 +454,20 @@
             <button class="secondary" type="button" onclick={() => add('text')}>{t('+ Thêm chữ', '+ Add text')}</button>
             <button class="secondary" type="button" onclick={() => add('rectangle')}>{t('+ Hình chữ nhật', '+ Rectangle')}</button>
           </div>
+          <button class="secondary" type="button" disabled={tree.length >= 32} onclick={() => add('container')}>{t('+ Khung chứa', '+ Container')}</button>
+          <p class="stage-hint">{t('Thêm widget vào khung đang chọn hoặc cùng cấp với widget đang chọn.', 'Widgets are added inside the selected container or beside the selected widget.')}</p>
           <ul class="layer-list" aria-label={t('Danh sách lớp', 'Layer stack')}>
-            {#each [...config.blocks].reverse() as b (key(b))}
+            {#each visibleLayers(config.blocks) as { block: b, depth } (key(b))}
               {@const k = key(b)}
-              <li class="layer-row" class:is-selected={selected === k}>
+              <li class="layer-row" class:is-selected={selected === k} style={`margin-left:${depth * 16}px`}>
+                {#if b.type === 'container'}
+                  <button type="button" class="layer-inspect-btn" aria-expanded={!collapsed[k]} aria-label={`${t('Thu gọn / mở rộng', 'Collapse / expand')}: ${labels[b.type]}`} onclick={() => collapsed = { ...collapsed, [k]: !collapsed[k] }}>{collapsed[k] ? '▸' : '▾'}</button>
+                {/if}
                 <button
                   type="button"
                   class="layer-select-btn"
-                  onclick={() => selected = k}
+                  aria-pressed={selected === k}
+                  onclick={() => selectLayer(k)}
                   ondblclick={(e) => openPopover(k, { x: e.clientX - 380, y: e.clientY }, e.currentTarget)}
                 >
                   <Icon name={widgetIcons[b.type]} />
@@ -544,7 +576,31 @@
       {/if}
 
       <div class="popover-body">
-        {#if displayBlocks.includes(block.type)}
+        <label>{t('Khung cha', 'Parent container')}
+          <select value={selectedNode?.parent ? key(selectedNode.parent) : ''} onchange={(e) => changeParent(e.currentTarget.value)}>
+            <option value="">{t('Màn hình (gốc)', 'Display (root)')}</option>
+            {#each parentOptions as { block: parent, depth } (key(parent))}
+              <option value={key(parent)}>{'· '.repeat(depth)}{labels.container} ({key(parent).slice(-4)})</option>
+            {/each}
+          </select>
+        </label>
+        {#if block.type === 'container'}
+          <div class="grid-2">
+            <label>{t('Số cột trong khung', 'Container columns')} <input type="number" min="1" max="32" value={block.cols} onchange={(e) => { replace(selected, { cols: Number(e.currentTarget.value) }); e.currentTarget.value = String(block.cols); }} /></label>
+            <label>{t('Số hàng trong khung', 'Container rows')} <input type="number" min="1" max="32" value={block.rows} onchange={(e) => { replace(selected, { rows: Number(e.currentTarget.value) }); e.currentTarget.value = String(block.rows); }} /></label>
+            <label>{t('Màu nền', 'Background')} <input type="color" value={block.bgColor || '#ffffff'} oninput={(e) => replace(selected, { bgColor: e.currentTarget.value })} /></label>
+            <label>{t('Khoảng đệm (px)', 'Padding (px)')} <input type="number" min="0" max="128" value={block.padding ?? 0} onchange={(e) => replace(selected, { padding: Number(e.currentTarget.value) })} /></label>
+          </div>
+          {#if block.bgColor}<button class="secondary" type="button" onclick={() => replace(selected, { bgColor: '' })}>{t('Xóa màu nền', 'Clear background')}</button>{/if}
+          <p class="stage-hint">{t('Widget con dùng lưới riêng của khung; đổi độ phân giải không đổi lưới này.', 'Child widgets use the container grid; screen resolution does not change this grid.')}</p>
+          <div class="coordinates">
+            {#each ['x','y','w','h'] as field (field)}
+              <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
+                <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? parentGrid.cols : parentGrid.rows} value={block[field]} onchange={(e) => { replace(selected, { [field]: Number(e.currentTarget.value) }); e.currentTarget.value = String(block[field]); }} />
+              </label>
+            {/each}
+          </div>
+        {:else if displayBlocks.includes(block.type)}
           {#if roomBlocks.includes(block.type)}
             <label>{t('Phòng của widget', 'Widget room')}
               <select value={String(block.roomId || '')} onchange={(e) => replace(selected, { roomId: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })}>
@@ -773,7 +829,7 @@
             <div class="coordinates">
               {#each ['x','y','w','h'] as field (field)}
                 <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
-                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? grid.cols : (config.width ? grid.rows : 24)} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
+                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? parentGrid.cols : parentGrid.rows} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(findBlock(config.blocks, selected).block[field]); }} />
                 </label>
               {/each}
             </div>
@@ -823,7 +879,7 @@
             <div class="coordinates">
               {#each ['x','y','w','h'] as field (field)}
                 <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
-                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? grid.cols : (config.width ? grid.rows : 24)} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
+                  <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? parentGrid.cols : parentGrid.rows} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(findBlock(config.blocks, selected).block[field]); }} />
                 </label>
               {/each}
             </div>
@@ -833,7 +889,7 @@
           <div class="coordinates">
             {#each ['x','y','w','h'] as field (field)}
               <label>{({ x:t('Cột','Col'), y:t('Hàng','Row'), w:t('Rộng','Width'), h:t('Cao','Height') })[field]}
-                <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? grid.cols : (config.width ? grid.rows : 24)} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(config.blocks.find(b => key(b) === selected)[field]); }} />
+                <input type="number" min={field === 'x' || field === 'y' ? 0 : 1} max={field === 'x' || field === 'w' ? parentGrid.cols : parentGrid.rows} value={block[field]} onchange={(e) => { const input = e.currentTarget; replace(selected, { [field]:Number(input.value) }); input.value = String(findBlock(config.blocks, selected).block[field]); }} />
               </label>
             {/each}
           </div>

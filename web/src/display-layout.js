@@ -7,10 +7,59 @@ export { widgetHideParts as widgetParts, widgetStyleParts };
 export const hexColorRe = /^#[a-fA-F0-9]{6}$/;
 export const blockKey = block => block.id || block.type;
 
+export function flattenBlocks(blocks, parent = null, depth = 1) {
+  return blocks.flatMap(block => [{ block, parent, depth }, ...flattenBlocks(block.children || [], block, depth + 1)]);
+}
+
+export function findBlock(blocks, key) {
+  for (const block of blocks) {
+    if (blockKey(block) === key) return { block, parent: null };
+    const found = block.type === 'container' && findBlock(block.children, key);
+    if (found) return { ...found, parent: found.parent || block };
+  }
+  return null;
+}
+
+export function updateBlock(blocks, key, update) {
+  return blocks.map(block => blockKey(block) === key ? update(block) :
+    block.type === 'container' ? { ...block, children: updateBlock(block.children, key, update) } : block);
+}
+
+export function removeBlock(blocks, key) {
+  return blocks.filter(block => blockKey(block) !== key).map(block => block.type === 'container'
+    ? { ...block, children: removeBlock(block.children, key) } : block);
+}
+
+export function reorderBlock(blocks, key, delta) {
+  const index = blocks.findIndex(block => blockKey(block) === key);
+  if (index < 0) return blocks.map(block => block.type === 'container'
+    ? { ...block, children: reorderBlock(block.children, key, delta) } : block);
+  const next = index + delta;
+  if (next < 0 || next >= blocks.length) return blocks;
+  const reordered = [...blocks];
+  [reordered[index], reordered[next]] = [reordered[next], reordered[index]];
+  return reordered;
+}
+
+export function reparentBlock(blocks, key, parentKey, cols, rows) {
+  const source = findBlock(blocks, key);
+  const target = parentKey ? findBlock(blocks, parentKey)?.block : null;
+  if (!source || parentKey && (!target || target.type !== 'container') ||
+      parentKey === key || source.block.type === 'container' && findBlock(source.block.children, parentKey) ||
+      (source.parent ? blockKey(source.parent) : '') === parentKey) return blocks;
+  const grid = target || { cols, rows };
+  const w = Math.min(source.block.w, grid.cols), h = Math.min(source.block.h, grid.rows);
+  const moved = { ...source.block, w, h, x: Math.min(source.block.x, grid.cols - w), y: Math.min(source.block.y, grid.rows - h) };
+  const without = removeBlock(blocks, key);
+  const result = target ? updateBlock(without, parentKey, b => ({ ...b, children: [...b.children, moved] })) : [...without, moved];
+  return validDisplayLayout(result, cols, rows) ? result : blocks;
+}
+
 export function hasInvalidRoomAssignment(blocks, rooms, savedBlocks) {
-  return blocks.some(block => roomBlocks.includes(block.type) && block.roomId &&
+  const savedNodes = flattenBlocks(savedBlocks);
+  return flattenBlocks(blocks).some(({ block }) => roomBlocks.includes(block.type) && block.roomId &&
     !rooms.some(room => room.id === block.roomId && room.active) &&
-    !savedBlocks.some(saved => saved.id === block.id && saved.type === block.type && saved.roomId === block.roomId));
+    !savedNodes.some(({ block: saved }) => saved.id === block.id && saved.type === block.type && saved.roomId === block.roomId));
 }
 
 export function contrastRatio(hexA, hexB) {
@@ -200,59 +249,87 @@ function validStateParts(block) {
   });
 }
 
-export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24) {
-  if (!Array.isArray(blocks) || blocks.length > 32) return false;
+export function validDisplayConfig(config) {
+  if (!config || ![undefined, 1, 2].includes(config.version) || !Array.isArray(config.blocks)) return false;
+  const width = config.width ?? 0, height = config.height ?? 0;
+  if (![width, height].every(v => Number.isInteger(v) && v >= 0 && v <= 8192) || Boolean(width) !== Boolean(height)) return false;
+  const cols = config.cols ?? 0, rows = config.rows ?? 0;
+  const grid = gridForResolution(width, height);
+  if (![cols, rows].every(Number.isInteger) || (!width && (cols !== 0 || rows !== 0)) ||
+      (width && (cols !== 0 && cols !== grid.cols || rows !== 0 && rows !== grid.rows))) return false;
+  if (!width) { grid.cols = defaultDisplayCols; grid.rows = 24; }
+  return validDisplayLayout(config.blocks, grid.cols, config.width ? grid.rows : 24, config.version || 1);
+}
+
+export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24, version = 2) {
   const seen = new Set();
-  for (const block of blocks) {
-    const custom = block?.type === 'text' || block?.type === 'rectangle';
-    const optHex = (v) => v === undefined || v === '' || hexColorRe.test(v);
-    const optAlign = (v) => v === undefined || v === '' || ['left', 'center', 'right'].includes(v);
-    const optValign = (v) => v === undefined || v === '' || ['top', 'center', 'bottom'].includes(v);
-    const optPadding = (v) => v === undefined || Number.isInteger(v) && v >= 0 && v <= 128;
-    const optLs = (v) => v === undefined || Number.isInteger(v) && v >= -4 && v <= 20;
-    const optPartStyles = (v, type) => {
-      if (v === undefined) return true;
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-      const entries = Object.entries(v);
-      const allowed = widgetStyleParts[type] || [];
-      return entries.length <= allowed.length && entries.every(([part, s]) =>
-        allowed.includes(part) && s && typeof s === 'object' && !Array.isArray(s) &&
-        optHex(s.textColor) &&
-        (s.fontScale === undefined || s.fontScale === 0 || (Number.isInteger(s.fontScale) && s.fontScale >= 60 && s.fontScale <= 250))
+  let count = 0;
+  function visit(nodes, cols, rows, depth) {
+    if (!Array.isArray(nodes) || depth > 4 && nodes.length) return false;
+    for (const block of nodes) {
+      if (++count > 32) return false;
+      const container = block?.type === 'container';
+      if (container) {
+        if (version !== 2 || ![block.cols, block.rows].every(v => Number.isInteger(v) && v >= 1 && v <= 32) ||
+            !Array.isArray(block.children) || !visit(block.children, block.cols, block.rows, depth + 1)) return false;
+      } else if (block && ['children', 'cols', 'rows'].some(field => Object.hasOwn(block, field))) return false;
+      const custom = container || block?.type === 'text' || block?.type === 'rectangle';
+      const optHex = (v) => v === undefined || v === '' || hexColorRe.test(v);
+      const optAlign = (v) => v === undefined || v === '' || ['left', 'center', 'right'].includes(v);
+      const optValign = (v) => v === undefined || v === '' || ['top', 'center', 'bottom'].includes(v);
+      const optPadding = (v) => v === undefined || Number.isInteger(v) && v >= 0 && v <= 128;
+      const optLs = (v) => v === undefined || Number.isInteger(v) && v >= -4 && v <= 20;
+      const optPartStyles = (v, type) => {
+        if (v === undefined) return true;
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+        const entries = Object.entries(v);
+        const allowed = widgetStyleParts[type] || [];
+        return entries.length <= allowed.length && entries.every(([part, s]) =>
+          allowed.includes(part) && s && typeof s === 'object' && !Array.isArray(s) &&
+          optHex(s.textColor) &&
+          (s.fontScale === undefined || s.fontScale === 0 || (Number.isInteger(s.fontScale) && s.fontScale >= 60 && s.fontScale <= 250))
+        );
+      };
+      const containerStyleValid = !container || (
+        optHex(block.bgColor) && optPadding(block.padding) &&
+        ['roomId', 'partStyles', 'stateParts', 'hideParts', 'text', 'color', 'fontSize', 'margin', 'fontScale', 'letterSpacing', 'align', 'valign', 'subLayout', 'textColor', 'accentColor'].every(field => block[field] === undefined)
       );
-    };
-    const widgetStyleValid = custom || (
-      optHex(block?.bgColor) && optHex(block?.textColor) && optHex(block?.accentColor) &&
-      (block?.fontScale === undefined || block.fontScale === 0 || Number.isInteger(block.fontScale) && block.fontScale >= 60 && block.fontScale <= 250) &&
-      optLs(block?.letterSpacing) && optPadding(block?.padding) &&
-      optAlign(block?.align) && optValign(block?.valign) &&
-      (block?.subLayout === undefined || block.subLayout === '' || ['default', 'reverse', 'compact'].includes(block.subLayout)) &&
-      (block?.hideParts === undefined || Array.isArray(block.hideParts) && block.hideParts.length <= (widgetHideParts[block.type] || []).length &&
-        new Set(block.hideParts).size === block.hideParts.length &&
-        block.hideParts.every(p => (widgetHideParts[block.type] || []).includes(p))) &&
-      optPartStyles(block?.partStyles, block?.type)
-    );
-    const textStyleValid = block?.type !== 'text' || (
-      optHex(block.bgColor) && optHex(block.textColor) && optLs(block.letterSpacing) &&
-      (block.fontSize === undefined || Number.isInteger(block.fontSize) && block.fontSize >= 8 && block.fontSize <= 256) &&
-      optPadding(block.padding) &&
-      (block.margin === undefined || Number.isInteger(block.margin) && block.margin >= 0 && block.margin <= 128) &&
-      optAlign(block.align) && optValign(block.valign) &&
-      block.partStyles === undefined
-    );
-    const key = block?.id || block?.type;
-    const roomWidget = roomBlocks.includes(block?.type);
-    if (!block || !validStateParts(block) || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
-        (custom && (!block.id || !/^layer_[a-zA-Z0-9_-]{1,58}$/.test(block.id))) ||
-        (roomWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
-        (!custom && !roomWidget && block.id) ||
-        (roomWidget && block.roomId !== undefined && (!Number.isSafeInteger(block.roomId) || block.roomId <= 0)) ||
-        (!roomWidget && block.roomId !== undefined) || !widgetStyleValid || !textStyleValid ||
-        (block.type === 'rectangle' && block.partStyles !== undefined) ||
-        ![block.x, block.y, block.w, block.h].every(Number.isSafeInteger) ||
-        block.x < 0 || block.y < 0 || block.w < 1 || block.h < 1 ||
-        block.x + block.w > cols || block.y + block.h > rows) return false;
-    seen.add(key);
+      const widgetStyleValid = custom || (
+        optHex(block?.bgColor) && optHex(block?.textColor) && optHex(block?.accentColor) &&
+        (block?.fontScale === undefined || block.fontScale === 0 || Number.isInteger(block.fontScale) && block.fontScale >= 60 && block.fontScale <= 250) &&
+        optLs(block?.letterSpacing) && optPadding(block?.padding) &&
+        optAlign(block?.align) && optValign(block?.valign) &&
+        (block?.subLayout === undefined || block.subLayout === '' || ['default', 'reverse', 'compact'].includes(block.subLayout)) &&
+        (block?.hideParts === undefined || Array.isArray(block.hideParts) && block.hideParts.length <= (widgetHideParts[block.type] || []).length &&
+          new Set(block.hideParts).size === block.hideParts.length &&
+          block.hideParts.every(p => (widgetHideParts[block.type] || []).includes(p))) &&
+        optPartStyles(block?.partStyles, block?.type)
+      );
+      const textStyleValid = block?.type !== 'text' || (
+        optHex(block.bgColor) && optHex(block.textColor) && optLs(block.letterSpacing) &&
+        (block.fontSize === undefined || Number.isInteger(block.fontSize) && block.fontSize >= 8 && block.fontSize <= 256) &&
+        optPadding(block.padding) &&
+        (block.margin === undefined || Number.isInteger(block.margin) && block.margin >= 0 && block.margin <= 128) &&
+        optAlign(block.align) && optValign(block.valign) &&
+        block.partStyles === undefined
+      );
+      const key = block?.id || block?.type;
+      const roomWidget = roomBlocks.includes(block?.type);
+      if (!block || !validStateParts(block) || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
+          (custom && (!block.id || !/^layer_[a-zA-Z0-9_-]{1,58}$/.test(block.id))) ||
+          (roomWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
+          (!custom && !roomWidget && block.id) ||
+          (roomWidget && block.roomId !== undefined && (!Number.isSafeInteger(block.roomId) || block.roomId <= 0)) ||
+          (!roomWidget && block.roomId !== undefined) || !widgetStyleValid || !textStyleValid || !containerStyleValid ||
+          (block.type === 'text' && (block.text !== undefined && typeof block.text !== 'string' || new TextEncoder().encode(block.text || '').length > 512)) ||
+          (block.type === 'rectangle' && !hexColorRe.test(block.color || '')) ||
+          (block.type === 'rectangle' && block.partStyles !== undefined) ||
+          ![block.x, block.y, block.w, block.h].every(Number.isSafeInteger) ||
+          block.x < 0 || block.y < 0 || block.w < 1 || block.h < 1 ||
+          block.x + block.w > cols || block.y + block.h > rows) return false;
+      seen.add(key);
+    }
+    return true;
   }
-  return true;
+  return visit(blocks, cols, rows, 1);
 }

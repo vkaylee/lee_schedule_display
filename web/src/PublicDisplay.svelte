@@ -4,7 +4,7 @@
   import { roomStatuses } from './kiosk-time.js';
   import { coalescedReload } from './reload.js';
   import DisplayCanvas from './DisplayCanvas.svelte';
-  import { defaultDisplayLayout } from './display-layout.js';
+  import { defaultDisplayLayout, validDisplayConfig } from './display-layout.js';
   import { translate } from './i18n.js';
   let { id } = $props();
   let data = $state(null), config = $state({ blocks:defaultDisplayLayout }), zone = $state('UTC'), statuses = $state({}), clock = $state(new Date()), scheduleNow = $state(null), language = $state('vi'), error = $state(''), stale = $state(false), lastUpdated = $state(null);
@@ -21,6 +21,7 @@
         throw new Error();
       }
       const result = await response.json();
+      if (!validDisplayConfig(result.config)) throw new Error();
       const elapsed = performance.now() - start, wallElapsed = Date.now() - wall;
       if (current !== generation || document.hidden || elapsed < 0 || wallElapsed < 0 || Math.abs(elapsed - wallElapsed) > 1000) throw new Error();
       data = result; config = result.config; document.title = result.name || document.title; language = ['en', 'zh-CN'].includes(result.language) ? result.language : 'vi'; document.documentElement.lang = language; syncClock = performance.now(); syncWall = Date.now(); serverNow = result.now; uncertainty = Math.max(elapsed, wallElapsed); lastUpdated = new Date(result.now * 1000); stale = false; error = ''; tick();

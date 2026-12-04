@@ -1,4 +1,7 @@
 export const WIDGET_DEFS = {
+  container: { label: ['Khung chứa', 'Container'], icon: 'grid', roomBound: false, parts: [] },
+  text: { label: ['Chữ', 'Text'], icon: 'text', roomBound: false, parts: [] },
+  rectangle: { label: ['Hình chữ nhật', 'Rectangle'], icon: 'square', roomBound: false, parts: [] },
   clock: {
     label: ['Giờ và ngày', 'Clock & date'],
     icon: 'clock',
