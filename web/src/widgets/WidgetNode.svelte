@@ -8,9 +8,9 @@
   import FooterWidget from './FooterWidget.svelte';
   import { WIDGET_DEFS } from './registry.js';
   import { displaySchedule } from '../display-schedule.js';
-  import { hexColorRe, resolveStatusBlock } from '../display-layout.js';
+  import { hexColorRe, resolveStatusBlock, previewScenarios } from '../display-layout.js';
   import { translate } from '../i18n.js';
-  let { block, parentGrid, cols, rows, data, statuses, zone, clock, scheduleNow, language, stale, editing, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
+  let { block, parentGrid, cols, rows, data, statuses, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone, clock, scheduleNow, language, stale, editing, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
   let childGrid = $state();
   let clipped = $state({});
   let locale = $derived(language === 'en' ? 'en-US' : language === 'zh-CN' ? 'zh-CN' : 'vi-VN');
@@ -77,10 +77,11 @@
 </script>
 {#if block}
   {@const roomData = data?.rooms?.[block.roomId]}
-    {@const status = statuses[block.roomId] || 'Không xác định'}
+    {@const preview = editing && block.type === 'status' && selected === key(block) && statusPreview?.key === key(block) ? statusPreview : null}
+    {@const status = preview?.status || statuses[block.roomId] || 'Không xác định'}
     {@const effectiveBlock = resolveStatusBlock(block, status)}
     {@const statusText = ({ 'Không xác định':t('Không xác định', 'Unknown'), 'Đang họp':t('Đang họp', 'In meeting'), 'Trống':t('Trống', 'Available') }[status] || status)}
-    {@const schedule = displaySchedule(roomData?.entries || [], scheduleNow ?? (stale ? data?.now : 0), stale ? null : roomData?.valid_until)}
+    {@const schedule = displaySchedule(preview?.entries || roomData?.entries || [], scheduleNow ?? (stale ? data?.now : 0), stale ? null : roomData?.valid_until)}
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
     <!-- Keyboard actions are available on the label button. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -112,6 +113,9 @@
       {#if editing}
         <div class="block-actions">
           <button type="button" class="block-label" onpointerdown={(event) => startTouchDrag(event, block, parentGrid, cols, rows)} onpointermove={moveTouchDrag} onpointerup={finishTouchDrag} onpointercancel={cancelTouchDrag} onlostpointercapture={cancelTouchDrag} onkeydown={(event) => handleKeyNudge(event, block, cols, rows)} onclick={(event) => { event.stopPropagation(); onselect(key(block)); }}>{labels[block.type]}</button>
+          {#if block.type === 'status' && selected === key(block)}
+            <button type="button" class="block-preview-btn" aria-haspopup="dialog" aria-expanded={previewOpen} onpointerdown={(event) => event.stopPropagation()} onclick={(event) => { event.stopPropagation(); onpreview(key(block), event.currentTarget); }}>{t('Xem thử:', 'Preview:')} {t(...previewScenarios[previewScenario])} ▾</button>
+          {/if}
           {#if clipped[key(block)]}<span class="clip-warning" role="status" aria-label={t('Nội dung có thể bị cắt; hãy tăng kích thước widget.', 'Content may be clipped; increase widget size.')} title={t('Nội dung có thể bị cắt; hãy tăng kích thước widget.', 'Content may be clipped; increase widget size.')}>!</span>{/if}
           <button type="button" class="block-inspect-btn" aria-label={`${t('Thuộc tính', 'Properties')}: ${labels[block.type]}`} title={t('Nhấp phải hoặc bấm để chỉnh thuộc tính', 'Right-click or click to edit properties')} onclick={(event) => openInspect(event, block)}>⚙</button>
         </div>
@@ -138,7 +142,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="child-grid" bind:this={childGrid} style={`--child-cols:${block.cols};--child-rows:${block.rows}`} ondragover={previewDrag} ondrop={drop}>
           {#each block.children || [] as child (key(child))}
-            <WidgetNode block={child} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+            <WidgetNode block={child} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
           {/each}
         </div>
       {/if}
@@ -276,6 +280,14 @@
     line-height: 1.2;
     cursor: pointer;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+  .block-preview-btn {
+    min-height: 32px;
+    max-width: 240px;
+    padding: 0.25rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    white-space: normal;
   }
   .block-inspect-btn {
     padding: 0.16rem 0.42rem !important;

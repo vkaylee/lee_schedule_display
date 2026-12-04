@@ -4,7 +4,7 @@
   import { translate } from './i18n.js';
   import { WIDGET_DEFS } from './widgets/registry.js';
 
-  let { config, data, statuses = {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
+  let { config, data, statuses = {}, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
 
   const t = (vi, en) => translate(vi, en, language);
   let viewportWidth = $state(0), windowHeight = $state(0);
@@ -152,7 +152,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="canvas" bind:this={canvas} class:editing class:fixed={!!config.width} style={`--cols:${colCount};--rows:${rowCount};${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}`} ondragover={previewDrag} ondrop={drop}>
   {#each config.blocks as block (key(block))}
-    <WidgetNode {block} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} fixed={!!config.width} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+    <WidgetNode {block} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} fixed={!!config.width} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
   {/each}
 </div>
 </div>

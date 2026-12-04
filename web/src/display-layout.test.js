@@ -12,6 +12,20 @@ const compositionFixtures = JSON.parse(readFileSync(new URL('../../testdata/widg
 for (const config of compositionFixtures.valid) assert.equal(layoutHelpers.validDisplayConfig(config), true, JSON.stringify(config));
 for (const config of compositionFixtures.invalid) assert.equal(layoutHelpers.validDisplayConfig(config), false, JSON.stringify(config));
 
+const previewStorage = new Map();
+const storage = { getItem: key => previewStorage.get(key) ?? null, setItem: (key, value) => previewStorage.set(key, value) };
+layoutHelpers.savePreviewScenarios(1, { status: 'empty', other_status: 'unknown' }, storage);
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(1, storage), { status: 'empty', other_status: 'unknown' });
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(2, storage), {}, 'preview preferences are device-specific');
+layoutHelpers.savePreviewScenarios(1, { status: 'invalid', other_status: 'available' }, storage);
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(1, storage), { other_status: 'available' }, 'unknown scenarios rejected');
+const brokenStorage = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('quota'); } };
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(1, brokenStorage), {});
+assert.equal(layoutHelpers.savePreviewScenarios(1, { status: 'empty' }, brokenStorage), false);
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(1, { getItem: () => '{bad json' }), {});
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(1, { getItem: () => '[]' }), {});
+assert.deepEqual(layoutHelpers.loadPreviewScenarios(1, { getItem: () => '{"status":"invalid","other_status":"empty"}' }), { other_status: 'empty' });
+
 // Nested nodes share one identity space and use their immediate parent's grid.
 const nestedText = { id: 'layer_nested', type: 'text', text: 'Nested', x: 0, y: 0, w: 2, h: 1 };
 const nestedLayout = [{ id: 'layer_group', type: 'container', x: 0, y: 0, w: 6, h: 4, cols: 4, rows: 3, children: [nestedText] }];
@@ -246,13 +260,13 @@ const editor = readFileSync(new URL('./DisplayEditor.svelte', import.meta.url), 
 const editorMutations = editor.slice(editor.indexOf('  function cleanBlock('), editor.indexOf('  function add('));
 const editStatus = new Function('validDisplayLayout', 'updateBlock', `
   let config = { blocks: [${JSON.stringify(inheritedStatus)}] };
-  let selected = 'status', block = config.blocks[0], partScope = 'state', editState = 'busy';
+  let selected = 'status', block = config.blocks[0], editState = 'busy';
   const grid = { cols: 12, rows: 7 }, key = b => b.id || b.type;
   const setMessage = () => {};
   ${editorMutations}
   return {
     get: () => config.blocks[0],
-    scope: (scope, state = 'busy') => { partScope = scope; editState = state; block = config.blocks[0]; },
+    scenario: state => { editState = state; block = config.blocks[0]; },
     style: (part, updates) => { block = config.blocks[0]; setPartStyle(part, updates); },
     visible: (part, value) => { block = config.blocks[0]; togglePart(part, value); },
     reset: (part, property) => { block = config.blocks[0]; resetPartStyle(part, property); },
@@ -264,13 +278,12 @@ assert.deepEqual(editStatus.get().stateParts.busy.partStyles.title, { textColor:
 assert.equal(editStatus.get().partStyles.title.fontScale, 140);
 editStatus.visible('organizer', false);
 assert.equal(editStatus.get().stateParts.busy.visibility.organizer, false);
-editStatus.scope('state', 'available');
+editStatus.scenario('available');
 editStatus.style('title', { fontScale: 100 });
 assert.equal(editStatus.get().stateParts.available.partStyles.title.fontScale, 100);
-editStatus.scope('common');
-editStatus.style('title', { fontScale: 160 });
+assert.equal(editStatus.get().partStyles.title.fontScale, 140, 'state edits preserve legacy common styles');
 assert.equal(editStatus.get().stateParts.busy.partStyles.title.fontScale, 100);
-editStatus.scope('state');
+editStatus.scenario('busy');
 editStatus.reset('title', 'textColor');
 assert.deepEqual(editStatus.get().stateParts.busy.partStyles.title, { fontScale: 100 });
 editStatus.reset('title', 'fontScale');
@@ -281,8 +294,8 @@ editStatus.resetState();
 assert.equal(editStatus.get().stateParts.busy, undefined);
 assert.equal(editStatus.get().stateParts.available.partStyles.title.fontScale, 100);
 const untouchedScope = JSON.stringify(editStatus.get());
-editStatus.scope('state', 'unknown');
-assert.equal(JSON.stringify(editStatus.get()), untouchedScope, 'switching scope is not an edit');
+editStatus.scenario('unknown');
+assert.equal(JSON.stringify(editStatus.get()), untouchedScope, 'switching preview state is not an edit');
 
 const saveScript = editor.slice(editor.indexOf('  async function save()'), editor.indexOf('  async function close()'));
 const oversizedDraft = { blocks: [], padding: 'x'.repeat(32768) };
@@ -379,9 +392,11 @@ assert.match(zeroPadding.body, /padding:0px/);
 const previewScript = editor.slice(editor.indexOf('  let previewLanguage ='), editor.indexOf('  const setMessage ='));
 const previewSource = `<script>
   let { rooms, previewScenario, config, language = 'en', device = {} } = $props();
+  let selected = config.blocks[0].id || config.blocks[0].type;
+  let block = config.blocks[0];
   ${previewScript}
 </script>
-<DisplayCanvas {config} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} language={previewLanguage} zone="UTC" />`;
+<DisplayCanvas {config} data={previewData} statuses={previewStatuses} {statusPreview} {selected} editing scheduleNow={previewNow} language={previewLanguage} zone="UTC" />`;
 const previewCode = compile(previewSource, { generate: 'server' }).js.code
   .replace("import * as $ from 'svelte/internal/server';", '')
   .replace('export default function', 'return function');
@@ -392,13 +407,16 @@ const previewConfig = { blocks: [
 ] };
 for (const [previewScenario, expected, absent] of [
   ['busy', /In meeting/, /Free until/],
-  ['available', /Available[^]*Free until[^]*Design Review Q4/, /Weekly Product Sync|status-progress/],
+  ['available', /Available[^]*Design Review Q4[^]*Free until/, /Weekly Product Sync|status-progress/],
   ['empty', /Available[^]*No upcoming meetings/, /Weekly Product Sync|Design Review Q4|status-progress/],
-  ['unknown', /Unknown[^]*Schedule cannot be verified/, /Weekly Product Sync|Design Review Q4|Free until|status-progress/],
+  ['unknown', /Unknown[^]*Awaiting server verification/, /Weekly Product Sync|Design Review Q4|Free until|status-progress/],
 ]) {
   const html = render(Preview, { props: { config: previewConfig, rooms: roomOptions, previewScenario } }).body;
-  assert.match(html, expected, previewScenario);
-  assert.doesNotMatch(html, absent, previewScenario);
+  const statusHTML = html.split('data-block-key="status"')[1].split('</section>')[0];
+  assert.match(statusHTML, expected, previewScenario);
+  assert.doesNotMatch(statusHTML, absent, previewScenario);
+  const upcomingHTML = html.split('data-block-key="upcoming"')[1].split('</section>')[0];
+  assert.match(upcomingHTML, /Design Review Q4/, 'upcoming sample stays unchanged');
   const inactive = render(Preview, { props: { config: previewConfig, rooms: [{ ...roomOptions[0], active: false }], previewScenario } }).body;
   assert.match(inactive, /Unknown/);
   assert.doesNotMatch(inactive, /Weekly Product Sync|Design Review Q4/);
@@ -412,6 +430,46 @@ const busyOverride = render(Preview, { props: { config: noteConfig, rooms: roomO
 assert.match(busyOverride, /Weekly Product Sync/);
 assert.match(busyOverride, /--p-title-fg:#112233;--p-title-scale:1/);
 const nowSec = 1_700_000_000;
+const scopedConfig = { version: 2, blocks: [
+  { type: 'container', id: 'layer_preview', x: 0, y: 0, w: 12, h: 7, cols: 12, rows: 7, children: [
+    { type: 'status', id: 'selected_status', roomId: 1, x: 0, y: 0, w: 4, h: 4 },
+    { type: 'status', id: 'other_status', roomId: 1, x: 4, y: 0, w: 4, h: 4 },
+    { type: 'upcoming', id: 'upcoming', roomId: 1, x: 8, y: 0, w: 4, h: 4 },
+    { type: 'room', id: 'room', roomId: 1, x: 0, y: 4, w: 12, h: 1 }
+  ] }
+] };
+const scopedProps = {
+  config: scopedConfig, editing: true, selected: 'selected_status', language: 'en', scheduleNow: nowSec,
+  data: { rooms: { 1: { room: 'Alpha', entries: [
+    { starts: nowSec - 60, ends: nowSec + 600, title: 'Current meeting' },
+    { starts: nowSec + 1200, ends: nowSec + 1800, title: 'Next meeting' }
+  ] } } }, statuses: { 1: 'Đang họp' }
+};
+const widgetHTML = (html, id) => html.split(`data-block-key="${id}"`)[1].split('</section>')[0];
+const originalScopedHTML = render(DisplayCanvasComp, { props: scopedProps }).body;
+const scopedBefore = JSON.stringify(scopedProps);
+for (const [status, entries, expected] of [
+  ['Trống', [], /Available[^]*No upcoming meetings/],
+  ['Không xác định', [], /Unknown[^]*Awaiting server verification/],
+  ['Trống', scopedProps.data.rooms[1].entries.slice(1), /Available[^]*Next meeting[^]*Free until/]
+]) {
+  const html = render(DisplayCanvasComp, { props: { ...scopedProps, statusPreview: { key: 'selected_status', status, entries } } }).body;
+  assert.match(widgetHTML(html, 'selected_status'), expected, 'selected nested status uses its preview');
+  for (const id of ['other_status', 'upcoming', 'room']) {
+    assert.equal(widgetHTML(html, id), widgetHTML(originalScopedHTML, id), `${id} sharing room stays unchanged`);
+  }
+}
+const rememberedPreview = layoutHelpers.loadPreviewScenarios(1, storage);
+const rememberedHTML = render(DisplayCanvasComp, { props: { ...scopedProps, previewScenario: rememberedPreview.other_status } }).body;
+assert.match(widgetHTML(rememberedHTML, 'selected_status'), /Preview:[^]*Available — upcoming meetings/, 'quick trigger shows remembered choice');
+assert.doesNotMatch(widgetHTML(rememberedHTML, 'other_status'), /Preview:/, 'unselected status has no quick preview control');
+assert.doesNotMatch(render(DisplayCanvasComp, { props: { ...scopedProps, editing: false } }).body, /Preview:/, 'public display has no quick preview control');
+assert.equal(JSON.stringify(scopedProps), scopedBefore, 'preview does not mutate config or room data');
+const movedSelection = { ...scopedProps, selected: 'other_status' };
+assert.equal(render(DisplayCanvasComp, { props: { ...movedSelection, statusPreview: { key: 'selected_status', status: 'Trống', entries: [] } } }).body,
+  render(DisplayCanvasComp, { props: movedSelection }).body, 'preview cannot affect a widget after selection changes');
+assert.equal(render(DisplayCanvasComp, { props: { ...scopedProps, editing: false, statusPreview: { key: 'selected_status', status: 'Trống', entries: [] } } }).body,
+  render(DisplayCanvasComp, { props: { ...scopedProps, editing: false } }).body, 'public display ignores editor preview');
 const multiRoom = render(DisplayCanvasComp, { props: {
   config: { blocks: [
     { ...inheritedStatus, id: 'busy_room', roomId: 1 },

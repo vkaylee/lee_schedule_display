@@ -7,6 +7,28 @@ export { widgetHideParts as widgetParts, widgetStyleParts };
 export const hexColorRe = /^#[a-fA-F0-9]{6}$/;
 export const blockKey = block => block.id || block.type;
 
+export const previewScenarios = {
+  busy: ['Đang họp', 'In meeting'],
+  available: ['Trống — có lịch sắp tới', 'Available — upcoming meetings'],
+  empty: ['Trống — không có lịch', 'Available — no meetings'],
+  unknown: ['Không xác định', 'Unknown']
+};
+const cleanPreviewScenarios = value => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).filter(([, scenario]) => typeof scenario === 'string' && Object.hasOwn(previewScenarios, scenario))) : {};
+
+export function loadPreviewScenarios(deviceId, storage) {
+  try {
+    return cleanPreviewScenarios(JSON.parse((storage ?? localStorage).getItem(`display-preview:${deviceId}`)));
+  } catch { return {}; }
+}
+
+export function savePreviewScenarios(deviceId, scenarios, storage) {
+  try {
+    (storage ?? localStorage).setItem(`display-preview:${deviceId}`, JSON.stringify(cleanPreviewScenarios(scenarios)));
+    return true;
+  } catch { return false; }
+}
+
 export function flattenBlocks(blocks, parent = null, depth = 1) {
   return blocks.flatMap(block => [{ block, parent, depth }, ...flattenBlocks(block.children || [], block, depth + 1)]);
 }

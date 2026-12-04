@@ -7,7 +7,7 @@
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { translate } from './i18n.js';
-  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock, previewScenarios as scenarioLabels, loadPreviewScenarios, savePreviewScenarios } from './display-layout.js';
   const resolutionPresets = [
     { width: 1920, height: 1080 },
     { width: 1280, height: 800 },
@@ -39,12 +39,37 @@
   let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
   let zoomMode = $state('width'), zoom = $state(1);
-  let previewScenario = $state('busy');
+  let previewScenarios = $state({});
+  let previewOpen = $state(false), previewEl = $state(null), previewTrigger = null;
+  let previewPos = $state({ x: 12, y: 12 });
+  let previewRemembered = $state(true);
+  async function openPreview(target, trigger) {
+    if (previewOpen && selected === target) { closePreview(); return; }
+    closePopover();
+    selectLayer(target);
+    previewTrigger = trigger;
+    previewOpen = true;
+    await tick();
+    if (!previewOpen || !previewEl || !trigger.isConnected) return;
+    const anchor = trigger.getBoundingClientRect();
+    previewPos = clampPopoverPos({ x: anchor.left, y: anchor.bottom + 8 }, previewEl.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
+    previewEl.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
+  function closePreview(restoreFocus = false) {
+    previewOpen = false;
+    if (restoreFocus) previewTrigger?.focus({ preventScroll: true });
+  }
+  function choosePreview(scenario) {
+    if (!Object.hasOwn(scenarioLabels, scenario)) return;
+    previewScenarios = { ...previewScenarios, [selected]: scenario };
+    previewRemembered = savePreviewScenarios(device.id, previewScenarios);
+    closePreview(true);
+  }
+  let previewScenario = $derived(Object.hasOwn(previewScenarios, selected) ? previewScenarios[selected] : 'busy');
   let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
   let expandedPart = $state('');
-  let partScope = $state('state');
   let editState = $derived(previewScenario === 'empty' ? 'available' : previewScenario);
-  let stateEditing = $derived(block?.type === 'status' && partScope === 'state');
+  let stateEditing = $derived(block?.type === 'status');
   let effectivePartBlock = $derived(block ? resolveStatusBlock(block, previewStatus) : null);
   let inspectorParts = $derived((WIDGET_DEFS[block?.type]?.parts || []).filter(part =>
     stateEditing ? statusScenarios[previewScenario].includes(part.id) : !part.stateOnly));
@@ -64,6 +89,7 @@
     return [...blocks].reverse().flatMap(b => [{ block: b, depth }, ...(b.type === 'container' && !collapsed[key(b)] ? visibleLayers(b.children, depth + 1) : [])]);
   }
   function selectLayer(target) {
+    if (selected !== target) closePreview();
     selected = target;
     const parents = tree.filter(({ block: b }) => b.type === 'container' && findBlock(b.children, target));
     collapsed = { ...collapsed, ...Object.fromEntries(parents.map(({ block: b }) => [key(b), false])) };
@@ -95,11 +121,13 @@
   let previewData = $derived({
     rooms: Object.fromEntries(rooms.map(room => [room.id, {
       room: room.name,
-      entries: room.active ? scenarioEntries : [],
+      entries: room.active ? previewEntries : [],
       unavailable: !room.active
     }]))
   });
-  let previewStatuses = $derived(Object.fromEntries(rooms.map(room => [room.id, room.active ? previewStatus : 'Không xác định'])));
+  let previewStatuses = $derived(Object.fromEntries(rooms.map(room => [room.id, room.active ? 'Đang họp' : 'Không xác định'])));
+  let statusPreview = $derived(block?.type === 'status' && rooms.some(room => room.id === block.roomId && room.active)
+    ? { key: selected, status: previewStatus, entries: scenarioEntries } : null);
   const setMessage = (vi, en = '', kind = 'error') => { message = vi ? { text: [vi, en || vi], kind } : null; };
   function cleanBlock(b, updates) {
     const next = { ...b, ...updates };
@@ -147,7 +175,7 @@
   }
   function togglePart(part, visible) {
     if (!block) return;
-    if (block.type === 'status' && partScope === 'state') {
+    if (block.type === 'status') {
       const stateParts = { ...block.stateParts };
       const overrides = { ...stateParts[editState] };
       const visibility = { ...overrides.visibility };
@@ -162,7 +190,7 @@
   }
   function setPartStyle(part, updates) {
     if (!block) return;
-    if (block.type === 'status' && partScope === 'state') {
+    if (block.type === 'status') {
       const overrides = block.stateParts?.[editState] || {};
       const partStyles = { ...overrides.partStyles, [part]: { ...overrides.partStyles?.[part], ...updates } };
       replace(selected, { stateParts: { ...block.stateParts, [editState]: { ...overrides, partStyles } } });
@@ -173,7 +201,7 @@
   }
   function resetPartStyle(part, property) {
     if (!block) return;
-    const scoped = block.type === 'status' && partScope === 'state';
+    const scoped = block.type === 'status';
     const overrides = block.stateParts?.[editState] || {};
     const partStyles = { ...(scoped ? overrides.partStyles : block.partStyles) };
     if (property) {
@@ -225,6 +253,7 @@
     popoverOpen = false;
   }
   async function openPopover(targetKey, point = null, triggerEl = null) {
+    closePreview();
     if (selected !== targetKey) expandedPart = '';
     selectLayer(targetKey);
     const targetBlock = config ? findBlock(config.blocks, targetKey)?.block : null;
@@ -307,6 +336,11 @@
     popoverDrag = null;
   }
   function handleWindowKeyDown(event) {
+    if (event.key === 'Escape' && previewOpen) {
+      event.preventDefault();
+      closePreview(true);
+      return;
+    }
     if (event.key === 'Escape' && resolutionOpen && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       closeResolution(true);
@@ -348,6 +382,11 @@
   }
   async function close() { if (!config || (!resolutionPending && JSON.stringify(config) === saved) || await confirmDialog.ask(t('Bỏ các thay đổi chưa lưu?', 'Discard unsaved changes?'))) onclose(); }
   onMount(() => {
+    const dismissPreview = event => {
+      if (previewOpen && !previewEl?.contains(event.target) && !previewTrigger?.contains(event.target)) closePreview();
+    };
+    window.addEventListener('pointerdown', dismissPreview, true);
+    previewScenarios = loadPreviewScenarios(device.id);
     fetch('/api/timezone').then(async r => {
       if (!r.ok) throw new Error();
       const value = await r.json();
@@ -361,6 +400,7 @@
       if (!validDisplayConfig(loaded)) throw new Error();
       config = loaded; width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
     }).catch(() => { setMessage('Không thể tải bố cục.', 'Could not load layout.'); });
+    return () => window.removeEventListener('pointerdown', dismissPreview, true);
   });
 </script>
 
@@ -414,20 +454,8 @@
         {#if config.width}
           <p class="stage-hint">{t('Thu phóng không thay đổi bố cục đã lưu. Khi phóng lớn, cuộn ngang để xem toàn bộ chiều rộng.', 'Zoom does not affect the saved layout. When zoomed in, scroll horizontally to view full width.')}</p>
         {/if}
-        <div class="preview-controls">
-          <label>
-            <span>{t('Trạng thái xem trước', 'Preview state')}</span>
-            <select bind:value={previewScenario}>
-              <option value="busy">{t('Đang họp', 'In meeting')}</option>
-              <option value="available">{t('Trống — có lịch sắp tới', 'Available — upcoming meetings')}</option>
-              <option value="empty">{t('Trống — không có lịch', 'Available — no meetings')}</option>
-              <option value="unknown">{t('Không xác định', 'Unknown')}</option>
-            </select>
-          </label>
-          <p class="stage-hint">{t('Áp dụng cho tất cả phòng đang hoạt động trong bản xem trước. Không thay đổi dữ liệu thật hoặc bố cục đã lưu.', 'Applies to all active rooms in preview. Does not change live data or the saved layout.')}</p>
-        </div>
         {#if zone}
-          <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
+          <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} {statusPreview} {previewScenario} {previewOpen} onpreview={openPreview} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
         {:else if zoneFailed}
           <p role="alert">{t('Không thể tải múi giờ; không thể hiển thị bản xem trước.', 'Could not load timezone; preview is unavailable.')}</p>
         {:else}
@@ -521,6 +549,19 @@
         <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
         <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{previewGrid.cols} × {previewGrid.rows}</span></p>
       </div>
+    </div>
+  {/if}
+
+  {#if previewOpen && block?.type === 'status'}
+    <div bind:this={previewEl} class="preview-popover" role="dialog" aria-label={t('Trạng thái xem trước', 'Preview state')} tabindex="-1" style={`left:${previewPos.x}px;top:${previewPos.y}px`}>
+      <strong>{t('Trạng thái xem trước', 'Preview state')}</strong>
+      <div class="preview-options" role="group" aria-label={t('Trạng thái xem trước', 'Preview state')}>
+        {#each Object.entries(scenarioLabels) as [scenario, label] (scenario)}
+          <button type="button" class="secondary" aria-pressed={previewScenario === scenario} onclick={() => choosePreview(scenario)}>{t(...label)}</button>
+        {/each}
+      </div>
+      <p class="stage-hint">{t('Chỉ xem trước widget trạng thái đang chọn. Không thay đổi widget khác, dữ liệu thật hoặc bố cục đã lưu.', 'Previews only the selected status widget. Does not change other widgets, live data or the saved layout.')}</p>
+      <p class="stage-hint" role="status">{previewRemembered ? t('Tự nhớ trên trình duyệt này, riêng từng widget.', 'Remembered in this browser for each widget.') : t('Trình duyệt không cho lưu lựa chọn; chỉ giữ trong phiên này.', 'Browser storage unavailable; remembered only for this session.')}</p>
     </div>
   {/if}
 
@@ -682,15 +723,8 @@
             </label>
 
             {#if block.type === 'status'}
-              <label>{t('Phạm vi chi tiết', 'Element scope')}
-                <select bind:value={partScope}>
-                  <option value="state">{t('Trạng thái đang xem', 'Preview state')}: {translate(previewStatus, previewStatus === 'Đang họp' ? 'In meeting' : previewStatus === 'Trống' ? 'Available' : 'Unknown', language)}</option>
-                  <option value="common">{t('Chung', 'Common')}</option>
-                </select>
-              </label>
-              <p class="stage-hint">{stateEditing
-                ? t('Kế thừa từ Chung; thông báo kế thừa Giờ kết thúc / tiếp theo ở Chung. Hiện không vượt qua điều kiện dữ liệu hoặc riêng tư.', 'Inherits Common; messages inherit Common End / next time. Show still respects data and privacy.')
-                : t('Áp dụng cho các trạng thái chưa ghi đè thuộc tính này.', 'Applies to states that inherit this property.')}</p>
+              <p class="stage-hint">{t('Trạng thái đang xem', 'Preview state')}: <strong>{t(...scenarioLabels[previewScenario])}</strong></p>
+              <p class="stage-hint">{t('Kế thừa từ Chung; thông báo kế thừa Giờ kết thúc / tiếp theo ở Chung. Hiện không vượt qua điều kiện dữ liệu hoặc riêng tư.', 'Inherits Common; messages inherit Common End / next time. Show still respects data and privacy.')}</p>
               {#if stateEditing && block.stateParts?.[editState]}
                 <button type="button" class="secondary" onclick={resetStateParts}>{t('Xóa tùy chỉnh trạng thái này', 'Clear this state’s overrides')}</button>
               {/if}
@@ -968,23 +1002,6 @@
     margin-bottom: 0.65rem;
   }
 
-  .preview-controls {
-    margin-block: 0.75rem;
-  }
-
-  .preview-controls label {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.85rem;
-  }
-
-  .preview-controls select {
-    width: auto;
-    max-width: 100%;
-  }
-
   .resolution-trigger {
     display: block;
     min-height: 2rem;
@@ -998,6 +1015,23 @@
   }
 
   .resolution-trigger:hover { color: var(--accent-ink); }
+
+  .preview-popover {
+    position: fixed;
+    z-index: 1100;
+    width: min(320px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--surface, #fff);
+    color: var(--ink-primary, #0f172a);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  }
+  .preview-options { display: grid; gap: 0.5rem; margin-block: 0.75rem; }
+  .preview-options button { min-height: 44px; text-align: left; }
+  .preview-options button[aria-pressed='true'] { outline: 2px solid var(--focus-ring, #2563eb); outline-offset: 1px; }
 
   .resolution-popover {
     position: fixed;
