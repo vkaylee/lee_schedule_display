@@ -46,3 +46,8 @@ endpoint = "http://ui-audit:8080"
 network = "lee-schedule-display-dev_default"
 login_path = "/"
 accounts_doc = "docs/dev-accounts.md"
+startup_timeout = 15
+request_timeout = 45
+session_idle_timeout = 300
+secrets_file = "../../.config/leedevkit/lee-schedule-display/playwright.env"
+# Use secret names, never values, in accounts_doc and Playwright form inputs.
