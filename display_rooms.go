@@ -23,8 +23,36 @@ type publicRoom struct {
 func readDisplayConfig(raw string) (displayConfig, error) {
 	c := defaultDisplayConfig()
 	if raw != "" {
-		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
 			return c, err
+		}
+		// Legacy stored branding lived at the root; writes still require the current schema.
+		var legacy struct {
+			Organization string `json:"organization"`
+			Logo         string `json:"logo"`
+		}
+		if err := json.Unmarshal([]byte(raw), &legacy); err != nil {
+			return c, err
+		}
+		delete(fields, "organization")
+		delete(fields, "logo")
+		canonical, err := json.Marshal(fields)
+		if err != nil {
+			return c, err
+		}
+		if err := json.Unmarshal(canonical, &c); err != nil {
+			return c, err
+		}
+		for i := range c.Blocks {
+			if c.Blocks[i].Type == "branding" {
+				if c.Blocks[i].Organization == "" {
+					c.Blocks[i].Organization = legacy.Organization
+				}
+				if c.Blocks[i].Logo == "" {
+					c.Blocks[i].Logo = legacy.Logo
+				}
+			}
 		}
 	}
 	if c.Width > 0 && c.Height > 0 {

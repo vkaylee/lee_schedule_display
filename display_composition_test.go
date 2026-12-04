@@ -31,7 +31,8 @@ func TestDisplayCompositionAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`INSERT INTO devices(name,public_id,display_config) VALUES('device',?, '{"blocks":[]}')`, publicID)
+	legacy := `{"organization":"Legacy organization","logo":"/logo.png","width":1080,"height":1920,"cols":14,"rows":24,"blocks":[{"type":"branding","x":0,"y":0,"w":14,"h":1},{"type":"status","id":"status","roomId":1,"x":0,"y":1,"w":14,"h":23}]}`
+	_, err = db.Exec(`INSERT INTO devices(name,public_id,display_config) VALUES('device',?,?)`, publicID, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +50,15 @@ func TestDisplayCompositionAPI(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
+	for _, path := range []string{"/api/devices/1/display", "/api/display/" + publicID} {
+		w := request("GET", path, "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"organization":"Legacy organization"`) || !strings.Contains(w.Body.String(), `"logo":"/logo.png"`) {
+			t.Fatalf("legacy layout %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if w := request("POST", "/api/devices/1/display", legacy); w.Code != http.StatusBadRequest {
+		t.Fatalf("legacy root fields accepted on write: %d %s", w.Code, w.Body.String())
+	}
 	invalid := `{"version":2,"blocks":[{"type":"container","id":"layer_a","x":0,"y":0,"w":4,"h":4,"cols":4,"rows":4,"children":[{"type":"room","id":"room","roomId":2,"x":0,"y":0,"w":1,"h":1}]}]}`
 	valid := strings.Replace(invalid, `"roomId":2`, `"roomId":1`, 1)
 	if w := request("POST", "/api/devices/1/display", invalid); w.Code != 400 {
@@ -64,7 +74,7 @@ func TestDisplayCompositionAPI(t *testing.T) {
 		}
 	}
 	var backup string
-	if err := db.QueryRow("SELECT display_config FROM display_config_backups WHERE device_id=1").Scan(&backup); err != nil || backup != `{"blocks":[]}` {
+	if err := db.QueryRow("SELECT display_config FROM display_config_backups WHERE device_id=1").Scan(&backup); err != nil || backup != legacy {
 		t.Fatal(backup, err)
 	}
 	if w := request("POST", "/api/devices/1/display", `{"blocks":[]}`); w.Code != 409 {
@@ -121,6 +131,33 @@ func TestDisplayCompositionSharedFixture(t *testing.T) {
 				t.Errorf("valid=%v want=%v: %s", got, group.valid, value)
 			}
 		}
+	}
+}
+
+func TestReadLegacyDisplayBranding(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		raw          string
+		organization string
+		logo         string
+		valid        bool
+	}{
+		{"root branding", `{"organization":"Legacy","logo":"/logo.png","blocks":[{"type":"branding","x":0,"y":0,"w":1,"h":1}]}`, "Legacy", "/logo.png", true},
+		{"widget branding wins", `{"organization":"Legacy","logo":"/old.png","blocks":[{"type":"branding","organization":"Current","logo":"/current.png","x":0,"y":0,"w":1,"h":1}]}`, "Current", "/current.png", true},
+		{"invalid legacy logo", `{"organization":"Legacy","logo":"https://example.test/logo.png","blocks":[{"type":"branding","x":0,"y":0,"w":1,"h":1}]}`, "", "", false},
+		{"unknown stored field", `{"unknown":true,"blocks":[]}`, "", "", false},
+		{"invalid legacy field type", `{"organization":42,"blocks":[]}`, "", "", false},
+		{"invalid version", `{"version":0,"organization":"Legacy","blocks":[]}`, "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := readDisplayConfig(tc.raw)
+			if (err == nil) != tc.valid {
+				t.Fatalf("readDisplayConfig: %v", err)
+			}
+			if tc.valid && (c.Blocks[0].Organization != tc.organization || c.Blocks[0].Logo != tc.logo) {
+				t.Fatalf("branding lost: %+v", c.Blocks[0])
+			}
+		})
 	}
 }
 
