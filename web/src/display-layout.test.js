@@ -12,6 +12,28 @@ const compositionFixtures = JSON.parse(readFileSync(new URL('../../testdata/widg
 for (const config of compositionFixtures.valid) assert.equal(layoutHelpers.validDisplayConfig(config), true, JSON.stringify(config));
 for (const config of compositionFixtures.invalid) assert.equal(layoutHelpers.validDisplayConfig(config), false, JSON.stringify(config));
 
+// Spacing preserves explicit zero, legacy fallback, and independent properties.
+const { spacingEdges, spacingValue, setSpacing, spacingStyle } = layoutHelpers;
+assert.deepEqual(spacingEdges(4), { top: 4, right: 4, bottom: 4, left: 4 });
+assert.equal(spacingValue({ type: 'status', padding: 0 }, 'padding'), undefined);
+assert.equal(spacingValue({ type: 'text', padding: 0 }, 'padding'), 0);
+const spacingTarget = { type: 'text', padding: 16, margin: 8, spacing: { margin: 0 } };
+assert.equal(spacingValue(spacingTarget, 'padding'), 16);
+assert.equal(spacingValue(spacingTarget, 'margin'), 0);
+const spaced = setSpacing(spacingTarget, 'padding', { top: 0, right: 2, bottom: 3, left: 4 });
+assert.equal(spaced.padding, undefined);
+assert.equal(spaced.margin, 8);
+assert.deepEqual(spacingTarget.spacing, { margin: 0 }, 'spacing edits are immutable');
+assert.equal(spacingStyle(spaced.spacing), 'padding:0px 2px 3px 4px;margin:0px 0px 0px 0px');
+const resetSpacing = setSpacing(setSpacing(spaced, 'padding', undefined), 'margin', undefined);
+assert.equal(resetSpacing.spacing, undefined);
+assert.equal(resetSpacing.margin, undefined, 'reset cannot resurrect legacy value');
+for (const bad of [null, [], { padding: null }, { padding: -1 }, { margin: 129 }, { padding: 0.5 }, { padding: '2' }, { padding: { top: 1 } }, { padding: { top: 1, right: 2, bottom: 3, left: 4, extra: 0 } }, { extra: 0 }]) {
+  assert.equal(layoutHelpers.validDisplayConfig({ blocks: [], spacing: bad }), false, JSON.stringify(bad));
+  assert.equal(validDisplayLayout([{ type: 'clock', x: 0, y: 0, w: 1, h: 1, spacing: bad }]), false);
+}
+assert.equal(layoutHelpers.validDisplayConfig({ blocks: [], spacing: { padding: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 } } }), true);
+
 const previewStorage = new Map();
 const storage = { getItem: key => previewStorage.get(key) ?? null, setItem: (key, value) => previewStorage.set(key, value) };
 layoutHelpers.savePreviewScenarios(1, { status: 'empty', other_status: 'unknown' }, storage);
@@ -370,6 +392,32 @@ function compileComponent(relPath, extraArgs = {}) {
   }
   return new Function(...names, code)(...values);
 }
+const SpacingControlComp = compileComponent('./SpacingControl.svelte');
+const controlHTML = render(SpacingControlComp, { props: { target: spaced, language: 'en', onchange() {} } }).body;
+assert.match(controlHTML, /Padding \(px\)/);
+assert.match(controlHTML, /All sides/);
+assert.match(controlHTML, /Bottom/);
+assert.match(controlHTML, /aria-pressed="false"/);
+const spacingControlSource = readFileSync(new URL('./SpacingControl.svelte', import.meta.url), 'utf8');
+const spacingControl = new Function('spacingEdges', 'spacingValue', 'setSpacing', `
+  let target = ${JSON.stringify(spaced)};
+  let linked = { padding: false, margin: true };
+  const onchange = next => target = next;
+  ${spacingControlSource.slice(spacingControlSource.indexOf('  function toggle'), spacingControlSource.indexOf('</script>'))}
+  return { toggle, update, get: () => target };
+`)(spacingEdges, spacingValue, setSpacing);
+spacingControl.toggle('padding');
+assert.equal(spacingControl.get().spacing.padding, 0, 'link uses top edge');
+spacingControl.toggle('padding');
+spacingControl.update('padding', 'left', { value: '7', valueAsNumber: 7, validity: {} });
+assert.deepEqual(spacingControl.get().spacing.padding, { top: 0, right: 0, bottom: 0, left: 7 });
+spacingControl.update('padding', 'top', { value: '129', valueAsNumber: 129, validity: {} });
+assert.equal(spacingControl.get().spacing.padding.top, 0, 'invalid input cannot change config');
+spacingControl.update('padding', 'top', { value: '', valueAsNumber: NaN, validity: { badInput: false } });
+assert.equal(spacingControl.get().spacing.padding.left, 7, 'blank edge cannot erase sibling values');
+spacingControl.toggle('padding');
+spacingControl.update('padding', 'top', { value: '', valueAsNumber: NaN, validity: { badInput: false } });
+assert.equal(spacingControl.get().spacing.padding, undefined, 'blank linked value restores default');
 const IconComp = compileComponent('./Icon.svelte');
 const widgetComps = {
   Icon: IconComp,
@@ -388,6 +436,22 @@ assert.match(nestedRendered.body, /Nested/);
 assert.match(nestedRendered.body, /child-grid/);
 const zeroPadding = render(DisplayCanvasComp, { props: { config: { version: 2, blocks: [{ ...nestedLayout[0], padding: 0 }] }, language: 'en' } });
 assert.match(zeroPadding.body, /padding:0px/);
+const spacingConfig = { version: 2, width: 1920, height: 1080, spacing: { padding: 0, margin: { left: 4, bottom: 3, right: 2, top: 1 } }, blocks: [
+  { ...nestedLayout[0], spacing: { padding: 0, margin: 4 }, children: [{ ...nestedText, spacing: { padding: { top: 1, right: 2, bottom: 3, left: 4 }, margin: 0 } }] },
+  { type: 'rectangle', id: 'layer_spacing_rect', x: 3, y: 0, w: 2, h: 2, color: '#ffffff', spacing: { padding: 0, margin: 8 } },
+  { type: 'clock', x: 5, y: 0, w: 2, h: 2, spacing: { padding: 0, margin: 2 } }
+] };
+const spacingSnapshot = JSON.stringify(spacingConfig);
+const spacingHTML = render(DisplayCanvasComp, { props: { config: spacingConfig, language: 'en' } }).body;
+assert.match(spacingHTML, /screen-frame[^>]*grid-template-columns:minmax\(0,4px\) minmax\(0,1fr\) minmax\(0,2px\)/);
+assert.match(spacingHTML, /class="allocation [^"]*\bspaced\b/);
+assert.equal(gridCell(10, 0, 5, 10, 10, 0, 4), 0, 'collapsed grid has finite coordinates');
+assert.equal(gridCell(14, 0, 5, 10, 10, 2, 4), 2, 'zero-sized tracks retain CSS gap pitch');
+assert.match(spacingHTML, /padding:0px 0px 0px 0px/);
+assert.match(spacingHTML, /padding:1px 2px 3px 4px;margin:0px 0px 0px 0px/);
+assert.match(spacingHTML, /background:#ffffff;padding:0px 0px 0px 0px;margin:8px 8px 8px 8px/);
+assert.equal(JSON.stringify(spacingConfig), spacingSnapshot);
+assert.equal(validDisplayLayout(spacingConfig.blocks, 24, 14), true, 'all widget kinds accept spacing');
 // ponytail: renders editor sample data through the real canvas; browser checks cover switching controls.
 const previewScript = editor.slice(editor.indexOf('  let previewLanguage ='), editor.indexOf('  const setMessage ='));
 const previewSource = `<script>

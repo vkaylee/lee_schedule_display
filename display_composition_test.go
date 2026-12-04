@@ -61,6 +61,9 @@ func TestDisplayCompositionAPI(t *testing.T) {
 	}
 	invalid := `{"version":2,"blocks":[{"type":"container","id":"layer_a","x":0,"y":0,"w":4,"h":4,"cols":4,"rows":4,"children":[{"type":"room","id":"room","roomId":2,"x":0,"y":0,"w":1,"h":1}]}]}`
 	valid := strings.Replace(invalid, `"roomId":2`, `"roomId":1`, 1)
+	valid = strings.Replace(valid, `"version":2`, `"version":2,"spacing":{"padding":0,"margin":{"top":0,"right":1,"bottom":128,"left":2}}`, 1)
+	valid = strings.Replace(valid, `"children":[`, `"spacing":{"margin":0},"children":[`, 1)
+	valid = strings.Replace(valid, `"roomId":1`, `"roomId":1,"spacing":{"padding":0}`, 1)
 	if w := request("POST", "/api/devices/1/display", invalid); w.Code != 400 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -72,6 +75,19 @@ func TestDisplayCompositionAPI(t *testing.T) {
 		if w := request("POST", "/api/devices/1/display", raw); w.Code != 204 {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+	for _, path := range []string{"/api/devices/1/display", "/api/display/" + publicID} {
+		w := request("GET", path, "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"spacing":{"padding":0,"margin":{"top":0,"right":1,"bottom":128,"left":2}}`) || !strings.Contains(w.Body.String(), `"spacing":{"margin":0}`) || !strings.Contains(w.Body.String(), `"spacing":{"padding":0}`) {
+			t.Fatalf("spacing round trip %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if w := request("POST", "/api/devices/1/display", strings.Replace(valid, `"padding":0`, `"padding":null`, 1)); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid spacing accepted: %d %s", w.Code, w.Body.String())
+	}
+	var stored string
+	if err := db.QueryRow("SELECT display_config FROM devices WHERE id=1").Scan(&stored); err != nil || !strings.Contains(stored, `"padding":0`) {
+		t.Fatalf("invalid spacing changed stored config: %s %v", stored, err)
 	}
 	var backup string
 	if err := db.QueryRow("SELECT display_config FROM display_config_backups WHERE device_id=1").Scan(&backup); err != nil || backup != legacy {
@@ -97,7 +113,7 @@ func TestDisplayCompositionAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	clone, err := readDisplayConfig(cloneRaw)
-	if err != nil || clone.Blocks[0].Children[0].RoomID != 0 {
+	if err != nil || clone.Blocks[0].Children[0].RoomID != 0 || !strings.Contains(cloneRaw, `"padding":0`) || !strings.Contains(cloneRaw, `"margin":0`) || !strings.Contains(cloneRaw, `"bottom":128`) {
 		t.Fatal(cloneRaw, err)
 	}
 	if _, err := db.Exec("DELETE FROM devices WHERE id=1"); err != nil {
@@ -130,6 +146,31 @@ func TestDisplayCompositionSharedFixture(t *testing.T) {
 			if got := err == nil && validDisplayConfig(c); got != group.valid {
 				t.Errorf("valid=%v want=%v: %s", got, group.valid, value)
 			}
+		}
+	}
+}
+
+func TestDisplaySpacingAllWidgets(t *testing.T) {
+	for _, block := range []string{
+		`{"type":"clock","x":0,"y":0,"w":1,"h":1}`,
+		`{"type":"branding","x":0,"y":0,"w":1,"h":1}`,
+		`{"type":"room","id":"room","x":0,"y":0,"w":1,"h":1}`,
+		`{"type":"status","id":"status","x":0,"y":0,"w":1,"h":1}`,
+		`{"type":"upcoming","id":"upcoming","x":0,"y":0,"w":1,"h":1}`,
+		`{"type":"footer","x":0,"y":0,"w":1,"h":1}`,
+		`{"type":"text","id":"layer_text","x":0,"y":0,"w":1,"h":1,"padding":12,"margin":8}`,
+		`{"type":"rectangle","id":"layer_rect","x":0,"y":0,"w":1,"h":1,"color":"#112233"}`,
+		`{"type":"container","id":"layer_container","x":0,"y":0,"w":1,"h":1,"cols":1,"rows":1,"children":[]}`,
+	} {
+		block = strings.TrimSuffix(block, "}") + `,"spacing":{"padding":0,"margin":{"top":0,"right":1,"bottom":2,"left":128}}}`
+		raw := `{"version":2,"spacing":{},"blocks":[` + block + `]}`
+		var config displayConfig
+		if err := json.Unmarshal([]byte(raw), &config); err != nil || !validDisplayConfig(config) {
+			t.Fatalf("invalid widget spacing: %s: %v", raw, err)
+		}
+		encoded, err := json.Marshal(config)
+		if err != nil || !strings.Contains(string(encoded), `"spacing":{}`) || !strings.Contains(string(encoded), `"padding":0`) || !strings.Contains(string(encoded), `"left":128`) {
+			t.Fatalf("spacing lost: %s: %v", encoded, err)
 		}
 	}
 }

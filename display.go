@@ -61,10 +61,50 @@ type displayStateParts struct {
 	PartStyles map[string]displayPartStyle `json:"partStyles,omitempty"`
 }
 
+type displaySpacing struct {
+	Padding json.RawMessage `json:"padding,omitempty"`
+	Margin  json.RawMessage `json:"margin,omitempty"`
+}
+
+func (s *displaySpacing) UnmarshalJSON(raw []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return errors.New("invalid spacing")
+	}
+	for key, value := range fields {
+		if (key != "padding" && key != "margin") || !validSpacingValue(value) {
+			return errors.New("invalid spacing value")
+		}
+	}
+	*s = displaySpacing{Padding: fields["padding"], Margin: fields["margin"]}
+	return nil
+}
+
+func validSpacingValue(raw json.RawMessage) bool {
+	validNumber := func(value json.RawMessage) bool {
+		var n float64
+		return string(value) != "null" && json.Unmarshal(value, &n) == nil && n >= 0 && n <= 128 && math.Trunc(n) == n
+	}
+	if validNumber(raw) {
+		return true
+	}
+	var edges map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &edges); err != nil || len(edges) != 4 {
+		return false
+	}
+	for _, edge := range []string{"top", "right", "bottom", "left"} {
+		if !validNumber(edges[edge]) {
+			return false
+		}
+	}
+	return true
+}
+
 type displayBlock struct {
-	Children      []displayBlock `json:"children,omitempty"`
-	Cols          *int           `json:"cols,omitempty"`
-	Rows          *int           `json:"rows,omitempty"`
+	Spacing       *displaySpacing `json:"spacing,omitempty"`
+	Children      []displayBlock  `json:"children,omitempty"`
+	Cols          *int            `json:"cols,omitempty"`
+	Rows          *int            `json:"rows,omitempty"`
 	hasChildren   bool
 	hasCols       bool
 	hasRows       bool
@@ -107,6 +147,9 @@ func (b *displayBlock) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
+	if spacing, ok := fields["spacing"]; ok && string(spacing) == "null" {
+		return errors.New("invalid spacing")
+	}
 	*b = displayBlock(v)
 	_, b.hasChildren = fields["children"]
 	_, b.hasCols = fields["cols"]
@@ -136,12 +179,13 @@ func (b displayBlock) MarshalJSON() ([]byte, error) {
 }
 
 type displayConfig struct {
-	Version int            `json:"version,omitempty"`
-	Blocks  []displayBlock `json:"blocks"`
-	Width   int            `json:"width,omitempty"`
-	Height  int            `json:"height,omitempty"`
-	Cols    int            `json:"cols,omitempty"`
-	Rows    int            `json:"rows,omitempty"`
+	Spacing *displaySpacing `json:"spacing,omitempty"`
+	Version int             `json:"version,omitempty"`
+	Blocks  []displayBlock  `json:"blocks"`
+	Width   int             `json:"width,omitempty"`
+	Height  int             `json:"height,omitempty"`
+	Cols    int             `json:"cols,omitempty"`
+	Rows    int             `json:"rows,omitempty"`
 }
 
 func (c *displayConfig) UnmarshalJSON(raw []byte) error {
@@ -155,6 +199,9 @@ func (c *displayConfig) UnmarshalJSON(raw []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
+	}
+	if spacing, ok := fields["spacing"]; ok && string(spacing) == "null" {
+		return errors.New("invalid spacing")
 	}
 	if version, ok := fields["version"]; ok && (string(version) == "null" || decoded.Version < 1 || decoded.Version > 2) {
 		return errors.New("invalid display version")

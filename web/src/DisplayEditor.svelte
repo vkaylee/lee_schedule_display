@@ -6,6 +6,8 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   let confirmDialog = $state();
   import DisplayCanvas from './DisplayCanvas.svelte';
+  import SpacingControl from './SpacingControl.svelte';
+  import { setSpacing } from './display-layout.js';
   import { translate } from './i18n.js';
   import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock, previewScenarios as scenarioLabels, loadPreviewScenarios, savePreviewScenarios } from './display-layout.js';
   const resolutionPresets = [
@@ -134,7 +136,6 @@
     for (const k of ['bgColor', 'textColor', 'accentColor', 'align', 'valign', 'subLayout']) if (!next[k]) delete next[k];
     if (!next.fontScale || next.fontScale === 100) delete next.fontScale;
     if (!next.letterSpacing) delete next.letterSpacing;
-    if (!next.padding && next.type !== 'text' && next.type !== 'container') delete next.padding;
     if (!next.hideParts?.length) delete next.hideParts;
     if (next.partStyles) {
       const cleaned = {};
@@ -548,6 +549,7 @@
         </div>
         <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
         <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{previewGrid.cols} × {previewGrid.rows}</span></p>
+        <SpacingControl target={config} {language} onchange={(next) => config = next} />
       </div>
     </div>
   {/if}
@@ -617,6 +619,9 @@
       {/if}
 
       <div class="popover-body">
+        {#key selected}
+          <SpacingControl target={block} {language} onchange={(next) => { config = { ...config, blocks: updateBlock(config.blocks, selected, () => next) }; }} />
+        {/key}
         <label>{t('Khung cha', 'Parent container')}
           <select value={selectedNode?.parent ? key(selectedNode.parent) : ''} onchange={(e) => changeParent(e.currentTarget.value)}>
             <option value="">{t('Màn hình (gốc)', 'Display (root)')}</option>
@@ -630,7 +635,6 @@
             <label>{t('Số cột trong khung', 'Container columns')} <input type="number" min="1" max="32" value={block.cols} onchange={(e) => { replace(selected, { cols: Number(e.currentTarget.value) }); e.currentTarget.value = String(block.cols); }} /></label>
             <label>{t('Số hàng trong khung', 'Container rows')} <input type="number" min="1" max="32" value={block.rows} onchange={(e) => { replace(selected, { rows: Number(e.currentTarget.value) }); e.currentTarget.value = String(block.rows); }} /></label>
             <label>{t('Màu nền', 'Background')} <input type="color" value={block.bgColor || '#ffffff'} oninput={(e) => replace(selected, { bgColor: e.currentTarget.value })} /></label>
-            <label>{t('Khoảng đệm (px)', 'Padding (px)')} <input type="number" min="0" max="128" value={block.padding ?? 0} onchange={(e) => replace(selected, { padding: Number(e.currentTarget.value) })} /></label>
           </div>
           {#if block.bgColor}<button class="secondary" type="button" onclick={() => replace(selected, { bgColor: '' })}>{t('Xóa màu nền', 'Clear background')}</button>{/if}
           <p class="stage-hint">{t('Widget con dùng lưới riêng của khung; đổi độ phân giải không đổi lưới này.', 'Child widgets use the container grid; screen resolution does not change this grid.')}</p>
@@ -835,7 +839,7 @@
               </div>
             {/if}
 
-            <button type="button" class="secondary reset-widget-btn" onclick={() => { expandedPart = ''; replace(selected, { bgColor: '', textColor: '', accentColor: '', fontScale: 100, letterSpacing: 0, padding: 0, align: '', valign: '', subLayout: '', hideParts: [], partStyles: {}, stateParts: undefined }); }}>
+            <button type="button" class="secondary reset-widget-btn" onclick={() => { expandedPart = ''; const cleared = setSpacing(setSpacing(block, 'padding', undefined), 'margin', undefined); config = { ...config, blocks: updateBlock(config.blocks, selected, () => cleanBlock(cleared, { bgColor: '', textColor: '', accentColor: '', fontScale: 100, letterSpacing: 0, align: '', valign: '', subLayout: '', hideParts: [], partStyles: {}, stateParts: undefined })) }; }}>
               {t('Đặt lại kiểu mặc định cho widget này', 'Reset style for this widget')}
             </button>
           {:else}
@@ -855,9 +859,6 @@
                   <option value="center">{t('Giữa', 'Center')}</option>
                   <option value="bottom">{t('Dưới', 'Bottom')}</option>
                 </select>
-              </label>
-              <label>{t('Khoảng đệm (px)', 'Padding (px)')}
-                <input type="number" min="0" max="128" step="2" value={block.padding ?? 0} onchange={(e) => replace(selected, { padding: Number(e.currentTarget.value) })} />
               </label>
             </div>
             <div class="coordinates">
@@ -894,10 +895,6 @@
               <label>{t('Dãn chữ', 'Letter spacing')} <input type="number" min="-4" max="20" step="1" value={block.letterSpacing ?? 0} onchange={(e) => replace(selected, { letterSpacing:Number(e.currentTarget.value) })} /></label>
             </div>
           {:else}
-            <div class="grid-2">
-              <label>{t('Khoảng đệm (px)', 'Padding (px)')} <input type="number" min="0" max="128" value={block.padding ?? 16} onchange={(e) => replace(selected, { padding:Number(e.currentTarget.value) })} /></label>
-              <label>{t('Lề (px)', 'Margin (px)')} <input type="number" min="0" max="128" value={block.margin ?? 0} onchange={(e) => replace(selected, { margin:Number(e.currentTarget.value) })} /></label>
-            </div>
             <div class="grid-2">
               <label>{t('Căn ngang', 'Horizontal align')}
                 <select value={block.align || 'left'} onchange={(e) => replace(selected, { align:e.currentTarget.value })}>

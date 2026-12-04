@@ -7,6 +7,41 @@ export { widgetHideParts as widgetParts, widgetStyleParts };
 export const hexColorRe = /^#[a-fA-F0-9]{6}$/;
 export const blockKey = block => block.id || block.type;
 
+const spacingSides = ['top', 'right', 'bottom', 'left'];
+const spacingNumber = value => Number.isInteger(value) && value >= 0 && value <= 128;
+const spacingObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const validSpacingValue = value => spacingNumber(value) || spacingObject(value) &&
+  Object.keys(value).length === 4 && spacingSides.every(side => Object.hasOwn(value, side) && spacingNumber(value[side]));
+export const validSpacing = value => value === undefined || spacingObject(value) &&
+  Object.entries(value).every(([property, edges]) => ['padding', 'margin'].includes(property) && validSpacingValue(edges));
+
+export function spacingEdges(value = 0) {
+  return typeof value === 'number' ? Object.fromEntries(spacingSides.map(side => [side, value])) : { ...value };
+}
+
+export function spacingValue(target, property) {
+  if (target.spacing?.[property] !== undefined) return target.spacing[property];
+  const legacy = target[property];
+  if (property === 'margin') return target.type === 'text' ? legacy : undefined;
+  return target.type === 'text' || target.type === 'container' || legacy > 0 ? legacy : undefined;
+}
+
+export function setSpacing(target, property, value) {
+  const next = { ...target, spacing: { ...target.spacing } };
+  delete next[property];
+  if (value === undefined) delete next.spacing[property];
+  else next.spacing[property] = value;
+  if (!Object.keys(next.spacing).length) delete next.spacing;
+  return next;
+}
+
+export function spacingStyle(spacing) {
+  return ['padding', 'margin'].filter(property => spacing?.[property] !== undefined).map(property => {
+    const edges = spacingEdges(spacing[property]);
+    return `${property}:${spacingSides.map(side => `${edges[side]}px`).join(' ')}`;
+  }).join(';');
+}
+
 export const previewScenarios = {
   busy: ['Đang họp', 'In meeting'],
   available: ['Trống — có lịch sắp tới', 'Available — upcoming meetings'],
@@ -156,8 +191,8 @@ export function defaultLayoutForGrid(cols, rows) {
 }
 
 export function gridCell(position, start, size, paddingStart, paddingEnd, gap, count) {
-  const cell = (size - paddingStart - paddingEnd - gap * (count - 1)) / count;
-  return Math.floor((position - start - paddingStart) / (cell + gap));
+  const cell = Math.max(0, (size - paddingStart - paddingEnd - gap * (count - 1)) / count);
+  return cell + gap > 0 ? Math.floor((position - start - paddingStart) / (cell + gap)) : 0;
 }
 
 export function canvasScale(width, height, availableWidth, availableHeight, mode, zoom = 1) {
@@ -272,7 +307,7 @@ function validStateParts(block) {
 }
 
 export function validDisplayConfig(config) {
-  if (!config || ![undefined, 1, 2].includes(config.version) || !Array.isArray(config.blocks)) return false;
+  if (!config || !validSpacing(config.spacing) || ![undefined, 1, 2].includes(config.version) || !Array.isArray(config.blocks)) return false;
   const width = config.width ?? 0, height = config.height ?? 0;
   if (![width, height].every(v => Number.isInteger(v) && v >= 0 && v <= 8192) || Boolean(width) !== Boolean(height)) return false;
   const cols = config.cols ?? 0, rows = config.rows ?? 0;
@@ -337,7 +372,7 @@ export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24,
       );
       const key = block?.id || block?.type;
       const roomWidget = roomBlocks.includes(block?.type);
-      if (!block || !validStateParts(block) || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
+      if (!block || !validSpacing(block.spacing) || !validStateParts(block) || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
           (custom && (!block.id || !/^layer_[a-zA-Z0-9_-]{1,58}$/.test(block.id))) ||
           (roomWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
           (!custom && !roomWidget && block.id) ||

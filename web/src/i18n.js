@@ -1,4 +1,7 @@
 const zhCN = {
+  'Link sides': '关联各边',
+  'Link': '关联',
+  'All sides': '所有边',
   'Container': '容器',
   '+ Container': '+ 容器',
   'Parent container': '父容器',

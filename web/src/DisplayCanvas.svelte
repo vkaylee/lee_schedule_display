@@ -1,6 +1,6 @@
 <script>
   import WidgetNode from './widgets/WidgetNode.svelte';
-  import { canvasScale, gridCell, gridForConfig, moveBlock, resizeEdges } from './display-layout.js';
+  import { canvasScale, gridCell, gridForConfig, moveBlock, resizeEdges, spacingEdges, spacingStyle } from './display-layout.js';
   import { translate } from './i18n.js';
   import { WIDGET_DEFS } from './widgets/registry.js';
 
@@ -19,6 +19,8 @@
   let rowCount = $derived(grid.rows);
   let scale = $derived(canvasScale(config.width, config.height, viewportWidth, editing ? Math.max(280, windowHeight * 0.7) : windowHeight, editing ? zoomMode : 'fit', editing ? zoom : 1));
 
+  let screenMargin = $derived(config.spacing?.margin ?? (config.spacing?.padding !== undefined ? 0 : undefined));
+  let marginEdges = $derived(spacingEdges(screenMargin));
   let labels = $derived(Object.fromEntries(Object.entries(WIDGET_DEFS).map(([key, def]) => [key, t(...def.label)])));
 
   const key = block => block.id || block.type;
@@ -149,15 +151,24 @@
 <svelte:window bind:innerHeight={windowHeight} onkeydown={(event) => { if (event.key === 'Escape' && (resizeStart || dragging)) { event.preventDefault(); cancelResize(); cancelDrag(); } }} onblur={cancelResize} />
 <div class="viewport" class:fixed={!!config.width} class:editing bind:clientWidth={viewportWidth}>
 <div class="canvas-size" style={config.width ? `width:${config.width * scale}px;height:${config.height * scale}px` : ''}>
+<div class="screen-frame" class:inset={screenMargin !== undefined} class:editing class:fixed={!!config.width} style={screenMargin !== undefined ? `grid-template-columns:minmax(0,${marginEdges.left}px) minmax(0,1fr) minmax(0,${marginEdges.right}px);grid-template-rows:minmax(0,${marginEdges.top}px) minmax(0,1fr) minmax(0,${marginEdges.bottom}px);${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}` : ''}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="canvas" bind:this={canvas} class:editing class:fixed={!!config.width} style={`--cols:${colCount};--rows:${rowCount};${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}`} ondragover={previewDrag} ondrop={drop}>
+<div class="canvas" bind:this={canvas} class:editing class:fixed={!!config.width} class:inset={screenMargin !== undefined} class:has-spacing={!!config.spacing} style={`--cols:${colCount};--rows:${rowCount};${config.width && screenMargin === undefined ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}${spacingStyle(config.spacing?.padding === undefined ? undefined : { padding: config.spacing.padding })}` } ondragover={previewDrag} ondrop={drop}>
   {#each config.blocks as block (key(block))}
     <WidgetNode {block} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} fixed={!!config.width} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
   {/each}
 </div>
 </div>
 </div>
+</div>
 <style>
+  .screen-frame.inset { display: grid; box-sizing: border-box; overflow: hidden; transform-origin: top left; }
+  .screen-frame.inset > .canvas { grid-column: 2; grid-row: 2; }
+  .screen-frame.inset:not(.fixed) { min-height: 100dvh; display: grid; }
+  .screen-frame.inset.editing:not(.fixed) { min-height: 28rem; }
+  .screen-frame.inset > .canvas { min-height: 0; }
+  .canvas.inset.fixed { width: 100%; height: 100%; }
+  .canvas.has-spacing { box-sizing: border-box; overflow: hidden; }
   .viewport.editing {
     background: var(--display-stage-bg, #e2e8f0);
     border: 1px solid var(--display-stage-border, #cbd5e1);

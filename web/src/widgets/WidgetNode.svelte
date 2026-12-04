@@ -8,9 +8,10 @@
   import FooterWidget from './FooterWidget.svelte';
   import { WIDGET_DEFS } from './registry.js';
   import { displaySchedule } from '../display-schedule.js';
-  import { hexColorRe, resolveStatusBlock, previewScenarios } from '../display-layout.js';
+  import { hexColorRe, resolveStatusBlock, previewScenarios, spacingStyle } from '../display-layout.js';
   import { translate } from '../i18n.js';
   let { block, parentGrid, cols, rows, data, statuses, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone, clock, scheduleNow, language, stale, editing, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
+  let hasSpacing = $derived(block.spacing?.padding !== undefined || block.spacing?.margin !== undefined);
   let childGrid = $state();
   let clipped = $state({});
   let locale = $derived(language === 'en' ? 'en-US' : language === 'zh-CN' ? 'zh-CN' : 'vi-VN');
@@ -22,7 +23,9 @@
     const measure = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const overflow = node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1 || [...node.querySelectorAll('.clock-zone, .clock-date, .branding-name, .room-name, .status-booking-title, .status-booking-organizer span, .upcoming-title, .upcoming-organizer span')].some(part => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1);
+        const allocation = node.parentElement;
+        const allocationClipped = allocation?.classList.contains('spaced') && (node.offsetWidth > allocation.clientWidth || node.offsetHeight > allocation.clientHeight);
+        const overflow = allocationClipped || node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1 || [...node.querySelectorAll('.clock-zone, .clock-date, .branding-name, .room-name, .status-booking-title, .status-booking-organizer span, .upcoming-title, .upcoming-organizer span')].some(part => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1);
         if (Boolean(clipped[blockKey]) !== overflow) clipped = { ...clipped, [blockKey]: overflow };
       });
     };
@@ -38,13 +41,18 @@
   const hasPart = (block, part) => !block.hideParts?.includes(part);
   const xMap = { left: 'flex-start', center: 'center', right: 'flex-end' };
   const yMap = { top: 'flex-start', center: 'center', bottom: 'flex-end' };
+  function allocationStyle(block) {
+    const x = dragPreview?.key === key(block) ? dragPreview.x : block.x;
+    const y = dragPreview?.key === key(block) ? dragPreview.y : block.y;
+    return `grid-column:${x + 1} / span ${block.w};grid-row:${y + 1} / span ${block.h}`;
+  }
   function blockStyle(block) {
     const x = dragPreview?.key === key(block) ? dragPreview.x : block.x;
     const y = dragPreview?.key === key(block) ? dragPreview.y : block.y;
     const parts = [`grid-column:${x + 1} / span ${block.w}`, `grid-row:${y + 1} / span ${block.h}`];
     if (block.type === 'rectangle') {
       if (hexColorRe.test(block.color || '')) parts.push(`background:${block.color}`);
-      return parts.join(';');
+      return [...parts, spacingStyle(block.spacing)].filter(Boolean).join(';');
     }
     if (hexColorRe.test(block.bgColor || '')) parts.push(`--w-bg:${block.bgColor}`);
     if (hexColorRe.test(block.textColor || '')) parts.push(`--w-fg:${block.textColor}`);
@@ -57,7 +65,7 @@
       parts.push(`align-items:${xMap[block.align] || 'flex-start'}`);
       parts.push(`text-align:${block.align || 'left'}`);
       parts.push(`font-size:${Number.isInteger(block.fontSize) && block.fontSize >= 8 ? block.fontSize : 24}px`);
-      return parts.join(';');
+      return [...parts, spacingStyle(block.spacing)].filter(Boolean).join(';');
     }
     if (Number.isInteger(block.fontScale) && block.fontScale >= 60) parts.push(`--w-font-scale:${block.fontScale / 100}`);
     if (Number.isInteger(block.padding) && (block.padding > 0 || block.type === 'container')) parts.push(`padding:${block.padding}px`);
@@ -71,7 +79,7 @@
         if (Number.isInteger(ps.fontScale) && ps.fontScale >= 60 && ps.fontScale <= 250) parts.push(`--p-${part}-scale:${ps.fontScale / 100}`);
       }
     }
-    return parts.join(';');
+    return [...parts, spacingStyle(block.spacing)].filter(Boolean).join(';');
   }
 
 </script>
@@ -83,6 +91,8 @@
     {@const statusText = ({ 'Không xác định':t('Không xác định', 'Unknown'), 'Đang họp':t('Đang họp', 'In meeting'), 'Trống':t('Trống', 'Available') }[status] || status)}
     {@const schedule = displaySchedule(preview?.entries || roomData?.entries || [], scheduleNow ?? (stale ? data?.now : 0), stale ? null : roomData?.valid_until)}
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
+    <!-- ponytail: clip spacing to its grid allocation; no wrapper for legacy nodes. -->
+    <div class="allocation" class:spaced={hasSpacing} class:selected={editing && selected === key(block)} style={hasSpacing ? allocationStyle(block) : undefined}>
     <!-- Keyboard actions are available on the label button. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <section
@@ -153,9 +163,14 @@
         {/each}
       {/if}
     </section>
+    </div>
 
 {/if}
 <style>
+  .allocation { display: contents; }
+  .allocation.spaced { display: grid; min-width: 0; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .allocation.spaced.selected { outline: 2.5px solid var(--focus-ring, #2563eb); outline-offset: 2px; z-index: 2; }
+  .allocation.spaced > .block { grid-column: 1 !important; grid-row: 1 !important; box-sizing: border-box; }
   .block.editing .resize { position: absolute; z-index: 3; touch-action: none; min-width: 0; min-height: 0; }
   .resize.n, .resize.s { height: 12px; left: 12px; right: 12px; cursor: ns-resize; }
   .resize.n { top: 0; bottom: auto; }
