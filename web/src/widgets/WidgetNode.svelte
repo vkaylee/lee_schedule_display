@@ -10,7 +10,7 @@
   import { displaySchedule } from '../display-schedule.js';
   import { hexColorRe, resolveStatusBlock, previewScenarios, spacingStyle } from '../display-layout.js';
   import { translate } from '../i18n.js';
-  let { block, parentGrid, cols, rows, data, statuses, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone, clock, scheduleNow, language, stale, editing, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
+  let { block, onclipping = () => {}, parentGrid, cols, rows, data, statuses, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone, clock, scheduleNow, language, stale, editing, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
   let hasSpacing = $derived(block.spacing?.padding !== undefined || block.spacing?.margin !== undefined);
   let childGrid = $state();
   let clipped = $state({});
@@ -24,18 +24,23 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const allocation = node.parentElement;
-        const allocationClipped = allocation?.classList.contains('spaced') && (node.offsetWidth > allocation.clientWidth || node.offsetHeight > allocation.clientHeight);
+        const style = getComputedStyle(node);
+        const allocationClipped = allocation?.classList.contains('spaced') && (node.offsetWidth + parseFloat(style.marginLeft) + parseFloat(style.marginRight) > allocation.clientWidth + 1 || node.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom) > allocation.clientHeight + 1);
         const overflow = allocationClipped || node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1 || [...node.querySelectorAll('.clock-zone, .clock-date, .branding-name, .room-name, .status-booking-title, .status-booking-organizer span, .upcoming-title, .upcoming-organizer span')].some(part => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1);
-        if (Boolean(clipped[blockKey]) !== overflow) clipped = { ...clipped, [blockKey]: overflow };
+        if (Boolean(clipped[blockKey]) !== overflow) {
+          clipped = { ...clipped, [blockKey]: overflow };
+          onclipping(blockKey, overflow, block.type);
+        }
       });
     };
     const resize = new ResizeObserver(measure);
     const mutation = new MutationObserver(measure);
     resize.observe(node);
+    if (node.parentElement?.classList.contains('spaced')) resize.observe(node.parentElement);
     mutation.observe(node, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
     document.fonts?.addEventListener('loadingdone', measure);
     measure();
-    return { destroy() { resize.disconnect(); mutation.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); cancelAnimationFrame(frame); } };
+    return { destroy() { resize.disconnect(); mutation.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); cancelAnimationFrame(frame); onclipping(blockKey, false, block.type); } };
   }
 
   const hasPart = (block, part) => !block.hideParts?.includes(part);
@@ -152,7 +157,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="child-grid" bind:this={childGrid} style={`--child-cols:${block.cols};--child-rows:${block.rows}`} ondragover={previewDrag} ondrop={drop}>
           {#each block.children || [] as child (key(child))}
-            <WidgetNode block={child} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+            <WidgetNode block={child} {onclipping} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
           {/each}
         </div>
       {/if}

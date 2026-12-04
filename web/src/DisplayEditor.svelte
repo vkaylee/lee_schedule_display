@@ -41,6 +41,7 @@
   let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
   let zoomMode = $state('width'), zoom = $state(1);
+  let mobilePane = $state('canvas');
   let previewScenarios = $state({});
   let previewOpen = $state(false), previewEl = $state(null), previewTrigger = null;
   let previewPos = $state({ x: 12, y: 12 });
@@ -433,7 +434,12 @@
       <span>{t('Đang tải bố cục…', 'Loading layout…')}</span>
     </p>
   {:else if config}
-    <div class="workspace">
+    <nav class="mobile-panes" aria-label={t('Công cụ thiết kế', 'Design tools')}>
+      <button type="button" class="secondary" aria-pressed={mobilePane === 'canvas'} onclick={() => mobilePane = 'canvas'}>{t('Khung thiết kế', 'Design canvas')}</button>
+      <button type="button" class="secondary" aria-pressed={mobilePane === 'layers'} onclick={() => mobilePane = 'layers'}>{t('Lớp', 'Layers')}</button>
+      <button type="button" class="secondary" disabled={!block} onclick={(event) => { const r = event.currentTarget.getBoundingClientRect(); openPopover(selected, { x: r.left, y: r.bottom }, event.currentTarget); }}>{t('Thuộc tính', 'Properties')}</button>
+    </nav>
+    <div class="workspace" class:show-layers={mobilePane === 'layers'}>
       <div class="stage" bind:this={stageEl}>
         <div class="stage-toolbar">
           <div>
@@ -464,7 +470,9 @@
         {/if}
       </div>
 
-      <aside class="inspector">
+      <aside class="inspector" aria-label={t('Lớp', 'Layers')}>
+        <details class="widget-library">
+          <summary>{t('Thêm widget', 'Add widget')}</summary>
         <fieldset class="block-toggles">
           <legend>{t('Widget hiển thị', 'Display widgets')}</legend>
           <div class="toggle-grid">
@@ -476,6 +484,7 @@
             {/each}
           </div>
         </fieldset>
+        </details>
 
         <fieldset class="layer-panel">
           <legend>{t('Lớp (trên cùng hiển thị trước)', 'Layers (top shown first)')}</legend>
@@ -488,7 +497,7 @@
           <ul class="layer-list" aria-label={t('Danh sách lớp', 'Layer stack')}>
             {#each visibleLayers(config.blocks) as { block: b, depth } (key(b))}
               {@const k = key(b)}
-              <li class="layer-row" class:is-selected={selected === k} style={`margin-left:${depth * 16}px`}>
+              <li class="layer-row" class:has-children={b.type === 'container'} class:is-selected={selected === k} style={`margin-left:${depth * 16}px`}>
                 {#if b.type === 'container'}
                   <button type="button" class="layer-inspect-btn" aria-expanded={!collapsed[k]} aria-label={`${t('Thu gọn / mở rộng', 'Collapse / expand')}: ${labels[b.type]}`} onclick={() => collapsed = { ...collapsed, [k]: !collapsed[k] }}>{collapsed[k] ? '▸' : '▾'}</button>
                 {/if}
@@ -522,12 +531,12 @@
           </div>
         </fieldset>
 
+      </aside>
         <div class="inspector-actions">
           <button type="button" disabled={busy} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button>
           <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; popoverOpen = false; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
           <a class="public-link" href={`/display/${device.public_id}`} target="_blank" rel="noreferrer">{t('Mở màn hình công khai', 'Open public display')} ↗</a>
         </div>
-      </aside>
     </div>
   {/if}
 
@@ -971,14 +980,13 @@
 
   .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(20rem, 0.95fr);
+    grid-template-columns: minmax(0, 1fr) 19rem;
     gap: 1.35rem;
     align-items: start;
   }
 
-  .stage {
-    min-width: 0;
-  }
+  .stage { min-width: 0; grid-column: 1; grid-row: 1 / span 2; }
+  .mobile-panes { display: none; }
 
   .stage-toolbar {
     display: flex;
@@ -1081,11 +1089,16 @@
   }
 
   .inspector {
+    grid-column: 2;
     display: grid;
     gap: 0.75rem;
     min-width: 0;
   }
 
+  .widget-library { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-surface); }
+  .widget-library summary { padding: 0.7rem; font-weight: 650; cursor: pointer; font-size: 0.9rem; }
+  .widget-library fieldset { border: 0; margin: 0; padding: 0 0.7rem 0.7rem; }
+  .widget-library legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .layer-list {
     margin: 0;
     padding: 0;
@@ -1107,6 +1120,13 @@
     padding: 0.18rem;
   }
 
+  .layer-row.has-children { grid-template-columns: 2rem minmax(0, 1fr) 2rem; }
+  .layer-select-btn :global(svg), .toggle-grid :global(svg) { flex-shrink: 0; }
+  .toggle-grid button { min-width: 0; justify-content: flex-start; padding: 0.5rem; font-size: 0.8rem; }
+  .toggle-grid button span { min-width: 0; }
+  .toggle-grid { grid-template-columns: 1fr; }
+  .layer-panel > .grid-2 { grid-template-columns: 1fr; }
+  .toggle-grid button, .layer-panel > .grid-2 button { justify-content: flex-start; text-align: left; }
   .layer-row.is-selected {
     border-color: var(--focus-ring, #2563eb);
     background: var(--accent-soft, #eef2ff);
@@ -1646,6 +1666,7 @@
   }
 
   .inspector-actions {
+    grid-column: 2;
     display: grid;
     gap: 0.55rem;
   }
@@ -1671,9 +1692,23 @@
   }
 
   @media (max-width: 1080px) {
-    .workspace {
-      grid-template-columns: 1fr;
-    }
+    .workspace { grid-template-columns: minmax(0, 1fr) 17rem; gap: 0.75rem; }
+  }
+  @media (max-width: 760px) {
+    .mobile-panes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; margin-bottom: 0.75rem; }
+    .mobile-panes button { padding: 0.45rem 0.25rem; min-height: 44px; font-size: 0.8rem; }
+    .stage-toolbar { display: grid; }
+    .zoom-controls { gap: 0.2rem; }
+    .zoom-controls button { padding: 0.3rem 0.4rem; font-size: 0.75rem; }
+    .zoom-controls .zoom-step { min-width: 1.85rem; min-height: 2.5rem; }
+    .zoom-controls output { min-width: 2.5rem; font-size: 0.8rem; }
+    .mobile-panes button[aria-pressed='true'] { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
+    .workspace { display: block; }
+    .workspace:not(.show-layers) .inspector, .workspace.show-layers .stage { display: none; }
+    .inspector-actions { margin-top: 0.75rem; }
+    .inspector-actions .secondary, .inspector-actions .public-link { min-height: 2.5rem; }
+    .layer-list { max-height: 45dvh; }
+    .editor-header p, .stage-hint { font-size: 0.8rem; }
   }
 
   @media (max-width: 640px) {
@@ -1698,7 +1733,7 @@
     .editor {
       padding: 1rem;
     }
-    .grid-3, .coordinates, .toggle-grid {
+    .grid-3, .coordinates {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }

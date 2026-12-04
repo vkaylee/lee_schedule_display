@@ -398,6 +398,8 @@ assert.match(controlHTML, /Padding \(px\)/);
 assert.match(controlHTML, /All sides/);
 assert.match(controlHTML, /Bottom/);
 assert.match(controlHTML, /aria-pressed="false"/);
+assert.match(controlHTML, /Individual sides/);
+assert.match(controlHTML, /Linked/);
 const spacingControlSource = readFileSync(new URL('./SpacingControl.svelte', import.meta.url), 'utf8');
 const spacingControl = new Function('spacingEdges', 'spacingValue', 'setSpacing', `
   let target = ${JSON.stringify(spaced)};
@@ -441,6 +443,45 @@ const spacingConfig = { version: 2, width: 1920, height: 1080, spacing: { paddin
   { type: 'rectangle', id: 'layer_spacing_rect', x: 3, y: 0, w: 2, h: 2, color: '#ffffff', spacing: { padding: 0, margin: 8 } },
   { type: 'clock', x: 5, y: 0, w: 2, h: 2, spacing: { padding: 0, margin: 2 } }
 ] };
+// Geometry actions use browser-shaped nodes; Playwright verifies actual CSS clipping.
+function clippingAction(path, start, end, scope) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const observers = [];
+  class Observer {
+    constructor(measure) { this.measure = measure; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  }
+  const frames = new Map();
+  let frame = 0;
+  const action = new Function(...Object.keys(scope), 'ResizeObserver', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'document', `${source.slice(source.indexOf(start), source.indexOf(end))}; return ${start.trim().split(' ')[1].split('(')[0]};`)(...Object.values(scope), Observer, Observer, fn => { frames.set(++frame, fn); return frame; }, id => frames.delete(id), node => node.style || {}, { fonts: { addEventListener() {}, removeEventListener() {} } });
+  return { action, flush() { const pending = [...frames.values()]; frames.clear(); pending.forEach(fn => fn()); }, resize() { observers.forEach(o => o.measure()); this.flush(); } };
+}
+let screenClipped = false;
+const screenProbe = clippingAction('./DisplayCanvas.svelte', '  function warnScreenClipping(', '  const key =', { editing: true, setScreenClipped: value => screenClipped = value });
+const screenFrame = { clientWidth: 200, clientHeight: 160, scrollWidth: 356, scrollHeight: 336 };
+const screenNode = { parentElement: screenFrame, clientWidth: 256, clientHeight: 256, style: { paddingLeft: '128', paddingRight: '128', paddingTop: '128', paddingBottom: '128', columnGap: '0', rowGap: '0', gridTemplateColumns: '0 0', gridTemplateRows: '0 0' } };
+const screenAction = screenProbe.action(screenNode);
+screenProbe.flush();
+assert.equal(screenClipped, true, 'oversized screen spacing warns outside clipped canvas');
+screenFrame.scrollWidth = 200; screenFrame.scrollHeight = 160;
+screenNode.clientWidth = 200; screenNode.clientHeight = 160;
+screenNode.style.paddingLeft = screenNode.style.paddingRight = screenNode.style.paddingTop = screenNode.style.paddingBottom = '0';
+screenProbe.resize();
+assert.equal(screenClipped, false, 'screen warning clears after spacing fits');
+screenAction.destroy();
+const reports = [];
+const widgetProbe = clippingAction('./widgets/WidgetNode.svelte', '  function warnClipping(', '  const hasPart =', { editing: true, clipped: {}, block: { type: 'rectangle' }, onclipping: (...args) => reports.push(args) });
+const allocation = { classList: { contains: () => true }, clientWidth: 100, clientHeight: 80 };
+const widgetNode = { parentElement: allocation, offsetWidth: 80, offsetHeight: 60, scrollHeight: 60, clientHeight: 60, scrollWidth: 80, clientWidth: 80, style: { marginLeft: '128', marginRight: '128', marginTop: '128', marginBottom: '128' }, querySelectorAll: () => [] };
+const widgetAction = widgetProbe.action(widgetNode, 'rect');
+widgetProbe.flush();
+assert.deepEqual(reports.at(-1), ['rect', true, 'rectangle'], 'margin clipping is reported outside widget');
+widgetNode.style.marginLeft = widgetNode.style.marginRight = widgetNode.style.marginTop = widgetNode.style.marginBottom = '0';
+widgetProbe.resize();
+assert.deepEqual(reports.at(-1), ['rect', false, 'rectangle'], 'warning clears when margins fit');
+widgetAction.destroy();
+assert.equal(reports.at(-1)[1], false, 'removed widgets clear their warning');
 const spacingSnapshot = JSON.stringify(spacingConfig);
 const spacingHTML = render(DisplayCanvasComp, { props: { config: spacingConfig, language: 'en' } }).body;
 assert.match(spacingHTML, /screen-frame[^>]*grid-template-columns:minmax\(0,4px\) minmax\(0,1fr\) minmax\(0,2px\)/);

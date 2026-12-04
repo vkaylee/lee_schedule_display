@@ -23,6 +23,44 @@
   let marginEdges = $derived(spacingEdges(screenMargin));
   let labels = $derived(Object.fromEntries(Object.entries(WIDGET_DEFS).map(([key, def]) => [key, t(...def.label)])));
 
+  let screenClipped = $state(false);
+  let clippedWidgets = $state({});
+  let clippingCount = $derived(Object.keys(clippedWidgets).length);
+  function inspectClipped(id, event) {
+    onselect(id);
+    const rect = event.currentTarget.getBoundingClientRect();
+    oninspect(id, { x: rect.right, y: rect.bottom });
+  }
+  const setScreenClipped = value => screenClipped = value;
+  function reportClipping(id, clipped, type) {
+    if (Boolean(clippedWidgets[id]) === clipped) return;
+    const next = { ...clippedWidgets };
+    if (clipped) next[id] = type;
+    else delete next[id];
+    clippedWidgets = next;
+  }
+  function warnScreenClipping(node) {
+    if (!editing) return;
+    let frame;
+    const parent = node.parentElement;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const style = getComputedStyle(node);
+        const horizontal = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        const vertical = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+        setScreenClipped(parent.scrollWidth > parent.clientWidth + 1 || parent.scrollHeight > parent.clientHeight + 1 || horizontal >= node.clientWidth || vertical >= node.clientHeight);
+      });
+    };
+    const resize = new ResizeObserver(measure);
+    const mutation = new MutationObserver(measure);
+    resize.observe(node);
+    resize.observe(parent);
+    mutation.observe(node, { attributes: true, attributeFilter: ["style", "class"] });
+    mutation.observe(parent, { attributes: true, attributeFilter: ["style", "class"] });
+    measure();
+    return { destroy() { resize.disconnect(); mutation.disconnect(); cancelAnimationFrame(frame); } };
+  }
   const key = block => block.id || block.type;
   function cellAt(canvas, clientX, clientY, cols, rows) {
     const rect = canvas.getBoundingClientRect();
@@ -149,19 +187,40 @@
   }
 </script>
 <svelte:window bind:innerHeight={windowHeight} onkeydown={(event) => { if (event.key === 'Escape' && (resizeStart || dragging)) { event.preventDefault(); cancelResize(); cancelDrag(); } }} onblur={cancelResize} />
+{#if editing && (screenClipped || clippingCount)}
+  <!-- ponytail: native disclosure keeps diagnostics outside clipped boxes without a second panel. -->
+  <details class="clipping-notice">
+    <summary><span role="status">{screenClipped ? t('Khoảng cách màn hình quá lớn', 'Screen spacing is too large') : `${clippingCount} ${t('widget có thể bị cắt', 'widgets may be clipped')}`}</span></summary>
+    <div class="clipping-details">
+      {#if screenClipped}<p>{t('Giảm khoảng đệm/lề hoặc tăng độ phân giải màn hình.', 'Reduce padding/margin or increase screen resolution.')}</p>{/if}
+      {#if clippingCount}
+        <p>{t('Chọn widget để tăng kích thước hoặc giảm khoảng cách.', 'Select a widget to increase its size or reduce spacing.')}</p>
+        <ul>{#each Object.entries(clippedWidgets) as [id, type], index (id)}
+          <li><button type="button" class="clipped-widget" onclick={(event) => inspectClipped(id, event)}>{labels[type] || t('Widget', 'Widget')} {index + 1}<span aria-hidden="true"> ↗</span></button></li>
+        {/each}</ul>
+      {/if}
+    </div>
+  </details>
+{/if}
 <div class="viewport" class:fixed={!!config.width} class:editing bind:clientWidth={viewportWidth}>
 <div class="canvas-size" style={config.width ? `width:${config.width * scale}px;height:${config.height * scale}px` : ''}>
 <div class="screen-frame" class:inset={screenMargin !== undefined} class:editing class:fixed={!!config.width} style={screenMargin !== undefined ? `grid-template-columns:minmax(0,${marginEdges.left}px) minmax(0,1fr) minmax(0,${marginEdges.right}px);grid-template-rows:minmax(0,${marginEdges.top}px) minmax(0,1fr) minmax(0,${marginEdges.bottom}px);${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}` : ''}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="canvas" bind:this={canvas} class:editing class:fixed={!!config.width} class:inset={screenMargin !== undefined} class:has-spacing={!!config.spacing} style={`--cols:${colCount};--rows:${rowCount};${config.width && screenMargin === undefined ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}${spacingStyle(config.spacing?.padding === undefined ? undefined : { padding: config.spacing.padding })}` } ondragover={previewDrag} ondrop={drop}>
+<div class="canvas" bind:this={canvas} use:warnScreenClipping class:editing class:fixed={!!config.width} class:inset={screenMargin !== undefined} class:has-spacing={!!config.spacing} style={`--cols:${colCount};--rows:${rowCount};${config.width && screenMargin === undefined ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}${spacingStyle(config.spacing?.padding === undefined ? undefined : { padding: config.spacing.padding })}` } ondragover={previewDrag} ondrop={drop}>
   {#each config.blocks as block (key(block))}
-    <WidgetNode {block} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} fixed={!!config.width} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+    <WidgetNode {block} onclipping={reportClipping} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} fixed={!!config.width} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
   {/each}
 </div>
 </div>
 </div>
 </div>
 <style>
+  .clipping-notice { margin-bottom: 0.5rem; border: 1px solid var(--warning-border, #d6b97d); border-radius: var(--radius-sm, 0.5rem); color: var(--warning-text, #78350f); background: var(--warning-bg, #fffbeb); font-size: 0.85rem; }
+  .clipping-notice summary { padding: 0.65rem 0.75rem; cursor: pointer; font-weight: 600; }
+  .clipping-details { padding: 0 0.75rem 0.6rem; }
+  .clipping-details p { margin: 0 0 0.5rem; }
+  .clipping-details ul { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0; }
+  .clipped-widget { min-height: 2.5rem; padding: 0.35rem 0.65rem; border: 1px solid var(--warning-border, #d6b97d); background: var(--bg-surface, #fff); color: inherit; border-radius: 0.4rem; font-size: inherit; }
   .screen-frame.inset { display: grid; box-sizing: border-box; overflow: hidden; transform-origin: top left; }
   .screen-frame.inset > .canvas { grid-column: 2; grid-row: 2; }
   .screen-frame.inset:not(.fixed) { min-height: 100dvh; display: grid; }
