@@ -9,7 +9,7 @@
   import SpacingControl from './SpacingControl.svelte';
   import { setSpacing } from './display-layout.js';
   import { translate } from './i18n.js';
-  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock, previewScenarios as scenarioLabels, loadPreviewScenarios, savePreviewScenarios } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validPresenceBlocks, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock, previewScenarios as scenarioLabels, loadPreviewScenarios, savePreviewScenarios } from './display-layout.js';
   const resolutionPresets = [
     { width: 1920, height: 1080 },
     { width: 1280, height: 800 },
@@ -33,7 +33,7 @@
     { id: 'warm', vi: 'Vàng ấm', en: 'Warm', bgColor: '#fffbeb', textColor: '#451a03', accentColor: '#d97706' },
     { id: 'crimson', vi: 'Đỏ hoa hồng', en: 'Rose', bgColor: '#fff1f2', textColor: '#4c0519', accentColor: '#e11d48' }
   ];
-  let { device, rooms = [], csrf, language = 'vi', onclose } = $props();
+  let { isAdmin = false, device, rooms = [], csrf, language = 'vi', onclose } = $props();
   const t = (vi, en) => translate(vi, en, language);
   let config = $state(null), selected = $state('room'), message = $state(null), busy = $state(false), saved = $state('');
   let width = $state(''), height = $state('');
@@ -122,6 +122,10 @@
   let scenarioEntries = $derived(previewScenario === 'busy' ? previewEntries : previewScenario === 'available' ? previewEntries.slice(1) : []);
   let previewStatus = $derived(previewScenario === 'busy' ? 'Đang họp' : previewScenario === 'unknown' ? 'Không xác định' : 'Trống');
   let previewData = $derived({
+    presence: {
+      date: new Intl.DateTimeFormat('en-CA', { timeZone: zone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(previewNow * 1000)),
+      employees: Object.fromEntries(tree.filter(({ block: b }) => b.type === 'presence').flatMap(({ block: b }) => (b.presence?.employees || []).map((employee, index) => [employee.id, { present: index % 2 === 0, stale: false }])))
+    },
     rooms: Object.fromEntries(rooms.map(room => [room.id, {
       room: room.name,
       entries: room.active ? previewEntries : [],
@@ -221,9 +225,10 @@
     replace(selected, { stateParts });
   }
   function add(type) {
+    if (type === 'presence' && !isAdmin) return;
     if (tree.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
-    const template = defaultDisplayLayout.find(b => b.type === type);
+    const template = type === 'presence' ? { type, x: 0, y: 0, w: 4, h: 3, presence: { employees: [], url: '', intervalSeconds: 60 } } : defaultDisplayLayout.find(b => b.type === type);
     if (template && !roomBlocks.includes(type) && tree.some(({ block: b }) => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
     const target = block?.type === 'container' ? block : selectedNode?.parent;
     const targetGrid = target || grid;
@@ -367,6 +372,7 @@
   async function save() {
     if (resolutionPending) { setMessage('Áp dụng độ phân giải trước khi lưu.', 'Apply resolution before saving.', 'warning'); return; }
     if (!validDisplayConfig(config)) { setMessage('Cây widget không hợp lệ; kiểm tra kích thước, số lớp và độ sâu.', 'Invalid widget tree; check dimensions, node count and depth.'); return; }
+    if (!validPresenceBlocks(config.blocks)) { setMessage('Kiểm tra danh sách nhân viên, URL HTTPS và chu kỳ cập nhật.', 'Check employees, HTTPS URL and refresh interval.'); return; }
     if (hasInvalidRoomAssignment(config.blocks, rooms, JSON.parse(saved).blocks)) { setMessage('Chọn phòng đang hoạt động hoặc bỏ chọn phòng không khả dụng.', 'Select an active room or clear the unavailable room.', 'warning'); return; }
     busy = true; setMessage('');
     try {
@@ -723,6 +729,25 @@
               </label>
             </div>
           {:else if popoverTab === 'details'}
+            {#if block.type === 'presence'}
+              {#if isAdmin}
+                <label>{t('URL nguồn HTTPS', 'HTTPS source URL')} <input type="url" value={block.presence?.url || ''} placeholder={'https://example.com/?id={id}&date={date}'} oninput={(e) => replace(selected, { presence: { ...block.presence, url: e.currentTarget.value } })} /></label>
+                <p>{t('URL phải chứa {id} và {date}. Không đưa thông tin bí mật vào URL.', 'URL must contain {id} and {date}. Do not put secrets in the URL.')}</p>
+                <label>{t('Chu kỳ cập nhật (giây)', 'Refresh interval (seconds)')} <input type="number" min="30" max="3600" step="1" value={block.presence?.intervalSeconds ?? 60} oninput={(e) => replace(selected, { presence: { ...block.presence, intervalSeconds: Number(e.currentTarget.value) } })} /></label>
+              {:else}
+                <p>{t('Chỉ quản trị viên được thay đổi nguồn.', 'Only administrators can change the source.')}</p>
+              {/if}
+              <fieldset disabled={!isAdmin}><legend>{t('Nhân viên', 'Employees')}</legend>
+                {#each block.presence?.employees || [] as employee, index (index)}
+                  <div class="grid-2">
+                    <label>{t('Mã nhân viên', 'Employee ID')} <input value={employee.id} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, id: e.currentTarget.value } : row) } })} /></label>
+                    <label>{t('Tên', 'Name')} <input value={employee.name} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, name: e.currentTarget.value } : row) } })} /></label>
+                  </div>
+                  <button type="button" class="secondary" aria-label={`${t('Xóa nhân viên', 'Remove employee')} ${index + 1}`} onclick={() => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.filter((_, i) => i !== index) } })}>{t('Xóa', 'Delete')}</button>
+                {/each}
+                <button type="button" class="secondary" disabled={(block.presence?.employees?.length || 0) >= 100} onclick={() => replace(selected, { presence: { ...block.presence, employees: [...(block.presence?.employees || []), { id: '', name: '' }] } })}>{t('Thêm nhân viên', 'Add employee')}</button>
+              </fieldset>
+            {/if}
             {#if block.type === 'branding'}
               <label>{t('Tên tổ chức', 'Organization name')} <input maxlength="128" value={block.organization || ''} oninput={(event) => replace(selected, { organization: event.currentTarget.value })} /></label>
               <label>{t('Đường dẫn logo nội bộ', 'Internal logo path')} <input maxlength="256" placeholder="/logo.png" value={block.logo || ''} oninput={(event) => replace(selected, { logo: event.currentTarget.value })} /></label>

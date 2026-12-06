@@ -1,5 +1,6 @@
 <script>
   import WidgetNode from './WidgetNode.svelte';
+  import PresenceWidget from './PresenceWidget.svelte';
   import ClockWidget from './ClockWidget.svelte';
   import BrandingWidget from './BrandingWidget.svelte';
   import RoomWidget from './RoomWidget.svelte';
@@ -136,7 +137,9 @@
         </div>
       {/if}
 
-      {#if block.type === 'clock'}
+      {#if block.type === 'presence'}
+        <PresenceWidget {block} presence={data?.presence} {clock} {zone} {language} {stale} />
+      {:else if block.type === 'clock'}
         <ClockWidget {block} {clock} {zone} {locale} />
       {:else if block.type === 'branding'}
         <BrandingWidget {block} {language} />

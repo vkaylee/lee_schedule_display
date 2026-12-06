@@ -1366,7 +1366,7 @@ func authHandlerWithLimits(db *WriteDB, readDB *ReadDB, origin string, trustedPr
 	registerSeriesHandlersWithReadPool(mux, db, readDB, post, session, timezone)
 	registerAlertHandlersWithReadPool(mux, db, readDB, post, session)
 	registerDeviceHandlersWithReadPool(mux, db, readDB, post, session)
-	registerDisplayHandlersWithReadPool(mux, db, readDB, post, session)
+	registerDisplayHandlersWithReadPool(mux, db, readDB, post, session, timezone)
 	mux.HandleFunc("GET /api/admin/database/events", databaseStatsStream(readDB, db, session))
 	mux.HandleFunc("GET /api/session/events", scheduleStream(db, readDB, session))
 	mux.HandleFunc("GET /api/display/{id}/events", scheduleStream(db, readDB, session))

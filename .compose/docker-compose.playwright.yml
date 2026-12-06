@@ -1,10 +1,20 @@
 services:
+  presence-fake:
+    image: lee-schedule-display-toolchain:local
+    working_dir: /tmp
+    command: ["python3", "-I", "/fixture/fake-presence.py"]
+    volumes:
+      - ./fake-presence.py:/fixture/fake-presence.py:ro
+    networks:
+      - browser
   ui-audit:
     image: lee-schedule-display-toolchain:local
     build:
       context: ..
       dockerfile: .compose/Dockerfile
     working_dir: /workspace
+    depends_on:
+      - presence-fake
     command:
       - sh
       - -ec

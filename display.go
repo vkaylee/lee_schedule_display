@@ -133,6 +133,7 @@ type displayBlock struct {
 	StateParts    displayStatePartsMap        `json:"stateParts,omitempty"`
 	Organization  string                      `json:"organization,omitempty"`
 	Logo          string                      `json:"logo,omitempty"`
+	Presence      *presenceConfig             `json:"presence,omitempty"`
 }
 
 func (b *displayBlock) UnmarshalJSON(raw []byte) error {
@@ -402,6 +403,9 @@ func validDisplayConfig(c displayConfig) bool {
 	validate = func(blocks []displayBlock, maxCols, maxRows, depth int) bool {
 		for _, a := range blocks {
 			count++
+			if a.Type == "presence" && !validPresenceConfig(a.Presence) || a.Type != "presence" && a.Presence != nil {
+				return false
+			}
 			if !validStateParts(a.Type, a.StateParts) {
 				return false
 			}
@@ -423,7 +427,7 @@ func validDisplayConfig(c displayConfig) bool {
 			}
 			key := a.Type
 			switch a.Type {
-			case "clock", "branding", "room", "status", "upcoming", "footer":
+			case "clock", "branding", "room", "status", "upcoming", "footer", "presence":
 				if a.Type == "branding" {
 					if len(a.Organization) > 128 || len(a.Logo) > 256 {
 						return false
@@ -504,7 +508,8 @@ func walkDisplayBlocks(blocks []displayBlock, visit func(*displayBlock) error) e
 	return nil
 }
 
-func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck) {
+func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, timezone *time.Location) {
+	presence := newPresenceCache(timezone)
 	idOf := func(r *http.Request) (int64, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if id <= 0 {
@@ -616,6 +621,25 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
+		previousPresence, candidatePresence := findPresenceConfig(previous), findPresenceConfig(c)
+		oldSource, newSource := "", ""
+		if previousPresence != nil {
+			oldSource = previousPresence.URL
+		}
+		if candidatePresence != nil {
+			newSource = candidatePresence.URL
+		}
+		if oldSource != newSource || candidatePresence != nil && (previousPresence == nil || candidatePresence.IntervalSeconds != previousPresence.IntervalSeconds || !samePresenceEmployees(candidatePresence, previousPresence)) {
+			var admin bool
+			if err := tx.QueryRow("SELECT is_admin FROM users WHERE id=? AND active=1", actor).Scan(&admin); err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if !admin {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+		}
 		if previous.Version == 2 && c.Version != 2 {
 			http.Error(w, "version conflict", http.StatusConflict)
 			return
@@ -718,13 +742,16 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
+		presenceData := presence.snapshot(findPresenceConfig(c), time.Unix(now, 0))
+		hidePresenceSource(&c)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(struct {
+			Presence *presenceSnapshot     `json:"presence"`
 			Config   displayConfig         `json:"config"`
 			Language string                `json:"language"`
 			Name     string                `json:"name"`
 			Now      int64                 `json:"now"`
 			Rooms    map[string]publicRoom `json:"rooms"`
-		}{c, language, name, now, rooms})
+		}{presenceData, c, language, name, now, rooms})
 	})
 }

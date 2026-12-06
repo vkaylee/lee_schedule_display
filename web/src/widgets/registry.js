@@ -1,4 +1,5 @@
 export const WIDGET_DEFS = {
+  presence: { label: ["Hiện diện", "Presence"], icon: "users", roomBound: false, parts: [] },
   container: { label: ['Khung chứa', 'Container'], icon: 'grid', roomBound: false, parts: [] },
   text: { label: ['Chữ', 'Text'], icon: 'text', roomBound: false, parts: [] },
   rectangle: { label: ['Hình chữ nhật', 'Rectangle'], icon: 'square', roomBound: false, parts: [] },

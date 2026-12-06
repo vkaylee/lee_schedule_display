@@ -1,6 +1,6 @@
 import { statusStateParts, widgetHideParts, widgetStyleParts } from './widgets/registry.js';
 
-export const displayBlocks = ['clock', 'branding', 'room', 'status', 'upcoming', 'footer'];
+export const displayBlocks = ['clock', 'branding', 'room', 'status', 'upcoming', 'footer', 'presence'];
 export const roomBlocks = ['room', 'status', 'upcoming'];
 export { widgetHideParts as widgetParts, widgetStyleParts };
 
@@ -389,4 +389,26 @@ export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24,
     return true;
   }
   return visit(blocks, cols, rows, 1);
+}
+
+export function validPresence(presence) {
+  if (!presence || !Array.isArray(presence.employees) || presence.employees.length > 100 || typeof presence.url !== 'string' || new TextEncoder().encode(presence.url).length > 2048 || !presence.url.includes('{id}') || !presence.url.includes('{date}') || !Number.isInteger(presence.intervalSeconds) || presence.intervalSeconds < 30 || presence.intervalSeconds > 3600) return false;
+  try {
+    const substituted = presence.url.replaceAll('{id}', 'employee').replaceAll('{date}', '2000-01-01');
+    const url = new URL(substituted);
+    const authority = presence.url.match(/^https:\/\/([^/?#]+)/)?.[1];
+    if (!authority || /[{}]/.test(authority) || /[{}]/.test(decodeURIComponent(url.pathname + url.search)) || url.protocol !== 'https:' || url.username || url.password || url.hash || presence.url.includes('#')) return false;
+  } catch { return false; }
+  const ids = new Set();
+  return presence.employees.every(employee => {
+    if (!employee || typeof employee.id !== 'string' || typeof employee.name !== 'string') return false;
+    const id = employee.id.trim(), name = employee.name.trim();
+    if (!id || !name || id !== employee.id || name !== employee.name || ['\0', '\r', '\n'].some(char => (id + name).includes(char)) || new TextEncoder().encode(id).length > 64 || new TextEncoder().encode(name).length > 128 || ids.has(id)) return false;
+    ids.add(id);
+    return true;
+  });
+}
+
+export function validPresenceBlocks(blocks) {
+  return blocks.every(block => (block.type !== 'presence' || validPresence(block.presence)) && (!Array.isArray(block.blocks) || validPresenceBlocks(block.blocks)) && (!Array.isArray(block.children) || validPresenceBlocks(block.children)));
 }

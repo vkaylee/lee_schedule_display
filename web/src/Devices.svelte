@@ -159,7 +159,7 @@
   {#if error}<Banner kind="error" text={t(...error)} />{/if}
 
   {#if canManageDisplays && editing}
-    <DisplayEditor device={editing} {rooms} {csrf} {language} onclose={() => editing = null} />
+    <DisplayEditor {isAdmin} device={editing} {rooms} {csrf} {language} onclose={() => editing = null} />
   {/if}
 
   <div class="ui-view-body">

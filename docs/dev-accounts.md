@@ -11,3 +11,28 @@ Bản build thử dùng Go overlay để chấp nhận HTTP origin `ui-audit` v�
 5. Dừng bằng `docker compose -p schedule-ui-audit -f .compose/docker-compose.playwright.yml down`. Dữ liệu thử sẽ mất. Lệnh không xóa dữ liệu dev chính.
 
 Đổi endpoint MCP trong `leedevkit.toml` về `http://go:8080` nếu cần dùng DB dev chính. Không áp dụng mật khẩu thử hay lệnh bootstrap này cho môi trường thật.
+
+## Fake API hiện diện
+
+Stack Playwright có service `presence-fake`, không mở cổng host. URL cấu hình widget **chỉ trong bản build Playwright mới**:
+
+```text
+https://presence-fake:8080/attendance?id={id}&date={date}
+```
+
+- ID `001`: trả hai giờ hợp lệ, widget hiện **Có mặt**.
+- ID `002` (và ID khác): trả `{"times":[]}`, widget hiện **Chưa có mặt**.
+- ID `003`: trả HTTP 503, widget báo không khả dụng hoặc giữ dữ liệu cũ.
+- ID `004`: trả `{"times":null}`, kiểm tra phản hồi sai chuẩn không bị tính là vắng.
+- Ngày phải là `YYYY-MM-DD`; giờ giả dùng `+07:00`, thuộc ngày được hỏi.
+
+Go overlay chỉ ánh xạ đúng host `presence-fake:8080` sang HTTP nội bộ trong bản build thử. Không tắt TLS hay chặn SSRF của production; không cho redirect hoặc chuyển tới host khác. Không cấu hình URL này trên bản chạy thật. Mạng browser chỉ chứa container tin cậy.
+
+Chạy riêng fake API mà không tạo lại app/DB thử:
+
+```sh
+env -u PLAYWRIGHT_DEV_PASSWORD docker compose --env-file "$HOME/.config/leedevkit/lee-schedule-display/playwright.env" -p schedule-ui-audit -f .compose/docker-compose.playwright.yml up -d --no-deps presence-fake
+leedevkit exec go -- python3 -I .compose/fake-presence.py --self-test
+```
+
+Nếu `ui-audit` đang chạy bản cũ, cần tạo lại app để nạp overlay mới. Thao tác làm mất DB thử trên tmpfs; phải được người dùng cho phép trước. Không tự dùng `up` toàn stack để nâng cấp bản đang chạy.

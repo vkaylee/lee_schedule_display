@@ -322,13 +322,13 @@ assert.equal(JSON.stringify(editStatus.get()), untouchedScope, 'switching previe
 const saveScript = editor.slice(editor.indexOf('  async function save()'), editor.indexOf('  async function close()'));
 const oversizedDraft = { blocks: [], padding: 'x'.repeat(32768) };
 const savedBeforeError = JSON.stringify({ blocks: [] });
-const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', 'validDisplayConfig', `
+const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', 'validDisplayConfig', 'validPresenceBlocks', `
   let config = ${JSON.stringify(oversizedDraft)}, saved = ${JSON.stringify(savedBeforeError)};
   let busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
   const setMessage = (vi, en) => { message = en; };
   ${saveScript}
   return async () => { await save(); return { config, saved, busy, message }; };
-`)(() => { throw new Error('oversize must not submit'); }, () => false, layoutHelpers.validDisplayConfig);
+`)(() => { throw new Error('oversize must not submit'); }, () => false, layoutHelpers.validDisplayConfig, layoutHelpers.validPresenceBlocks);
 const rejectedDraft = await saveDraft();
 assert.deepEqual(rejectedDraft.config, oversizedDraft);
 assert.equal(rejectedDraft.saved, savedBeforeError);
@@ -371,8 +371,10 @@ function compileComponent(relPath, extraArgs = {}) {
   const names = ['$'];
   const values = [server];
   for (const [pattern, name, value] of [
+    [/import \{([^}]+)\} from ['"]svelte['"];/, 'svelteLifecycle', { onMount() {} }],
     [/import Icon from ['"][^'"]*Icon\.svelte['"];/, 'Icon', extraArgs.Icon],
     [/import WidgetNode from ['"][^'"]*WidgetNode\.svelte['"];/, 'WidgetNode', extraArgs.WidgetNode],
+    [/import PresenceWidget from ['"]\.\/PresenceWidget\.svelte['"];/, 'PresenceWidget', extraArgs.PresenceWidget],
     [/import ClockWidget from ['"]\.\/(?:widgets\/)?ClockWidget\.svelte['"];/, 'ClockWidget', extraArgs.ClockWidget],
     [/import BrandingWidget from ['"]\.\/(?:widgets\/)?BrandingWidget\.svelte['"];/, 'BrandingWidget', extraArgs.BrandingWidget],
     [/import RoomWidget from ['"]\.\/(?:widgets\/)?RoomWidget\.svelte['"];/, 'RoomWidget', extraArgs.RoomWidget],
@@ -423,6 +425,7 @@ assert.equal(spacingControl.get().spacing.padding, undefined, 'blank linked valu
 const IconComp = compileComponent('./Icon.svelte');
 const widgetComps = {
   Icon: IconComp,
+  PresenceWidget: compileComponent('./widgets/PresenceWidget.svelte'),
   ClockWidget: compileComponent('./widgets/ClockWidget.svelte', { Icon: IconComp }),
   BrandingWidget: compileComponent('./widgets/BrandingWidget.svelte', { Icon: IconComp }),
   RoomWidget: compileComponent('./widgets/RoomWidget.svelte', { Icon: IconComp }),
@@ -499,6 +502,8 @@ const previewSource = `<script>
   let { rooms, previewScenario, config, language = 'en', device = {} } = $props();
   let selected = config.blocks[0].id || config.blocks[0].type;
   let block = config.blocks[0];
+  let zone = 'UTC';
+  let tree = config.blocks.map(block => ({ block }));
   ${previewScript}
 </script>
 <DisplayCanvas {config} data={previewData} statuses={previewStatuses} {statusPreview} {selected} editing scheduleNow={previewNow} language={previewLanguage} zone="UTC" />`;
@@ -711,3 +716,20 @@ for (const [type, { component, props, parts }] of Object.entries(visibleParts)) 
 for (const [type, selector] of [['clock', 'clock-zone'], ['footer', 'footer-meta'], ['upcoming', 'upcoming-organizer'], ['upcoming', 'upcoming-duration']]) {
   assert.doesNotMatch(widgetFiles[type], new RegExp(`\\.${selector}\\s*\\{[^}]*display:\\s*none`), `${type}.${selector} must not be hidden by CSS`);
 }
+
+const presenceConfig = { employees: [{ id: '001', name: 'Name' }], url: 'https://example.com/?id={id}&date={date}', intervalSeconds: 60 };
+assert.equal(layoutHelpers.validPresence(presenceConfig), true);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: '001', name: 'Name' }, { id: ' 001 ', name: 'Other' }] }), false);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: 'é'.repeat(33), name: 'Name' }] }), false);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'https://user@example.com/{id}/{date}' }), false);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'https://example.com/{id}/{date}#x' }), false);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, intervalSeconds: 29 }), false);
+assert.equal(layoutHelpers.validPresenceBlocks([{ type: 'group', children: [{ type: 'presence', presence: { ...presenceConfig, url: '' } }] }]), false);
+assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 1, h: 1 }]), true);
+assert.equal(validDisplayLayout([{ type: 'presence', id: 'bad', x: 0, y: 0, w: 1, h: 1 }]), false);
+
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const presenceProps = { block: { presence: presenceConfig }, zone: 'UTC', language: 'en' };
+assert.match(render(widgetComps.PresenceWidget, { props: { ...presenceProps, presence: { date: today, employees: { '001': { present: false, stale: true } } } } }).body, /Not yet present/);
+assert.match(render(widgetComps.PresenceWidget, { props: { ...presenceProps, presence: { date: '2000-01-01', employees: { '001': { present: false, stale: false } } } } }).body, /Unavailable/);
+assert.match(render(widgetComps.PresenceWidget, { props: { ...presenceProps, presence: { date: today, employees: { '001': { present: null, stale: false } } } } }).body, /Unavailable/);
