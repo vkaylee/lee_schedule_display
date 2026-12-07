@@ -86,6 +86,56 @@
   let tree = $derived(config ? flattenBlocks(config.blocks) : []);
   let selectedNode = $derived(config ? findBlock(config.blocks, selected) : null);
   let block = $derived(selectedNode?.block);
+  let testBusy = $state(false), testResult = $state(null), testId = 0;
+  let testDraft = $derived(JSON.stringify(block?.presence));
+  $effect(() => {
+    selected; testDraft; device.id;
+    testId++;
+    testBusy = false;
+    testResult = null;
+  });
+
+  async function testPresence() {
+    if (!isAdmin || testBusy || !block?.presence?.employees?.length || !validPresenceBlocks([block])) return;
+    const id = ++testId, target = selected, draft = testDraft, deviceId = device.id;
+    testBusy = true;
+    testResult = null;
+    try {
+      const response = await apiFetch(`/api/devices/${deviceId}/presence/test`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: draft
+      });
+      const data = response.ok ? await response.json() : null;
+      if (id !== testId || target !== selected || draft !== testDraft || deviceId !== device.id) return;
+      const employeeId = JSON.parse(draft).employees[0].id.trim();
+      if (data?.ok === true && data.employeeId === employeeId && /^\d{4}-\d{2}-\d{2}$/.test(data.date) && typeof data.present === 'boolean') {
+        testResult = { employeeId, date: data.date, present: data.present };
+      } else {
+        testResult = { error: typeof data?.error === 'string' ? data.error : 'generic' };
+      }
+    } catch {
+      if (id === testId && target === selected && draft === testDraft && deviceId === device.id) testResult = { error: 'generic' };
+    } finally {
+      if (id === testId) testBusy = false;
+    }
+  }
+
+  function presenceTestError(code) {
+    const messages = {
+      source_private: ['Nguồn trỏ đến địa chỉ riêng tư hoặc bị chặn.', 'Source points to a private or blocked address.'],
+      source_dns: ['Không phân giải được tên máy chủ nguồn.', 'Could not resolve the source host.'],
+      source_timeout: ['Nguồn phản hồi quá thời gian.', 'Source request timed out.'],
+      source_connection: ['Không thể kết nối đến nguồn.', 'Could not connect to the source.'],
+      source_size: ['Dữ liệu nguồn vượt quá giới hạn kích thước.', 'Source response exceeds the size limit.'],
+      source_times: ['Dữ liệu thời gian từ nguồn không hợp lệ.', 'Source time data is invalid.'],
+      source_timestamp: ['Dấu thời gian từ nguồn không hợp lệ.', 'Source timestamp is invalid.'],
+      source_url: ['URL nguồn không hợp lệ hoặc không được phép.', 'Source URL is invalid or not allowed.'],
+      credential_unavailable: ['Không thể dùng token đã lưu. Kiểm tra PRESENCE_TOKEN_KEY trên server hoặc nhập lại token.', 'Saved token is unavailable. Check server PRESENCE_TOKEN_KEY or enter the token again.'],
+      credential_url_changed: ['URL đã đổi. Hãy thay thế hoặc xóa token đã lưu.', 'Source URL changed. Replace or clear the saved token.'],
+      generic: ['Không thể kiểm tra nguồn. Hãy thử lại.', 'Could not test the source. Try again.']
+    };
+    const http = /^source_http_([1-5]\d\d)$/.exec(code);
+    return http ? `${t('Nguồn trả về mã HTTP', 'Source returned HTTP status')} ${http[1]}.` : t(...(Object.hasOwn(messages, code) ? messages[code] : messages.generic));
+  }
   let parentGrid = $derived(selectedNode?.parent || { cols: grid.cols, rows: config?.width ? grid.rows : 24 });
   let parentOptions = $derived(tree.filter(({ block: b, depth }) => b.type === 'container' && depth < 4 && key(b) !== selected && !(block?.type === 'container' && findBlock(block.children, key(b)))));
   function visibleLayers(blocks, depth = 0) {
@@ -228,7 +278,7 @@
     if (type === 'presence' && !isAdmin) return;
     if (tree.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
-    const template = type === 'presence' ? { type, x: 0, y: 0, w: 4, h: 3, presence: { employees: [], url: '', intervalSeconds: 60 } } : defaultDisplayLayout.find(b => b.type === type);
+    const template = type === 'presence' ? { type, x: 0, y: 0, w: 4, h: 3, presence: { employees: [], url: '', intervalSeconds: 10 } } : defaultDisplayLayout.find(b => b.type === type);
     if (template && !roomBlocks.includes(type) && tree.some(({ block: b }) => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
     const target = block?.type === 'container' ? block : selectedNode?.parent;
     const targetGrid = target || grid;
@@ -372,8 +422,19 @@
   async function save() {
     if (resolutionPending) { setMessage('Áp dụng độ phân giải trước khi lưu.', 'Apply resolution before saving.', 'warning'); return; }
     if (!validDisplayConfig(config)) { setMessage('Cây widget không hợp lệ; kiểm tra kích thước, số lớp và độ sâu.', 'Invalid widget tree; check dimensions, node count and depth.'); return; }
-    if (!validPresenceBlocks(config.blocks)) { setMessage('Kiểm tra danh sách nhân viên, URL HTTPS và chu kỳ cập nhật.', 'Check employees, HTTPS URL and refresh interval.'); return; }
-    if (hasInvalidRoomAssignment(config.blocks, rooms, JSON.parse(saved).blocks)) { setMessage('Chọn phòng đang hoạt động hoặc bỏ chọn phòng không khả dụng.', 'Select an active room or clear the unavailable room.', 'warning'); return; }
+    if (!validPresenceBlocks(config.blocks)) { setMessage('Kiểm tra danh sách nhân viên, URL HTTP/HTTPS và chu kỳ cập nhật.', 'Check employees, HTTP/HTTPS URL and refresh interval.'); return; }
+    const savedBlocks = JSON.parse(saved).blocks;
+    if (hasInvalidRoomAssignment(config.blocks, rooms, savedBlocks)) { setMessage('Chọn phòng đang hoạt động hoặc bỏ chọn phòng không khả dụng.', 'Select an active room or clear the unavailable room.', 'warning'); return; }
+    for (const { block: current } of flattenBlocks(config.blocks).filter(({ block: b }) => b.type === 'presence')) {
+      const presence = current.presence;
+      const previous = findBlock(savedBlocks, key(current))?.block.presence;
+      if (presence.bearerToken !== undefined && (typeof presence.bearerToken !== 'string' || presence.bearerToken.length > 4096 || (presence.bearerToken && !/^[A-Za-z0-9._~+/-]+=*$/.test(presence.bearerToken)))) {
+        setMessage('Bearer token không hợp lệ.', 'Invalid Bearer token.'); return;
+      }
+      if (previous?.hasBearerToken && previous.url !== presence.url && presence.bearerToken === undefined) {
+        setMessage('URL đã đổi. Hãy thay thế hoặc xóa Bearer token.', 'Source URL changed. Replace or clear the Bearer token.'); return;
+      }
+    }
     busy = true; setMessage('');
     try {
       const submitted = JSON.stringify(config);
@@ -383,8 +444,19 @@
       }
       const response = await apiFetch(`/api/devices/${device.id}/display`, { method:'POST', headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf }, body:submitted });
       if (!response.ok) throw new Error();
-      saved = submitted;
-      if (JSON.stringify(config) === submitted) setMessage('Đã lưu bố cục.', 'Layout saved.', 'success');
+      const baseline = JSON.parse(submitted);
+      for (const { block: sent } of flattenBlocks(baseline.blocks).filter(({ block: b }) => b.type === 'presence' && b.presence?.bearerToken !== undefined)) {
+        const token = sent.presence.bearerToken;
+        delete sent.presence.bearerToken;
+        sent.presence.hasBearerToken = Boolean(token);
+        config = { ...config, blocks: updateBlock(config.blocks, key(sent), current => {
+          const presence = { ...current.presence, hasBearerToken: Boolean(token) };
+          if (presence.bearerToken === token) delete presence.bearerToken;
+          return { ...current, presence };
+        }) };
+      }
+      saved = JSON.stringify(baseline);
+      if (JSON.stringify(config) === saved) setMessage('Đã lưu bố cục.', 'Layout saved.', 'success');
       else setMessage('Đã lưu phiên bản trước; còn thay đổi chưa lưu.', 'Saved earlier revision; unsaved changes remain.', 'warning');
     } catch { setMessage('Không thể lưu. Kiểm tra thông tin và thử lại.', 'Could not save. Check the details and try again.'); } finally { busy = false; }
   }
@@ -731,9 +803,19 @@
           {:else if popoverTab === 'details'}
             {#if block.type === 'presence'}
               {#if isAdmin}
-                <label>{t('URL nguồn HTTPS', 'HTTPS source URL')} <input type="url" value={block.presence?.url || ''} placeholder={'https://example.com/?id={id}&date={date}'} oninput={(e) => replace(selected, { presence: { ...block.presence, url: e.currentTarget.value } })} /></label>
+                <label>{t('URL nguồn HTTP/HTTPS', 'HTTP/HTTPS source URL')} <input type="url" value={block.presence?.url || ''} placeholder={'https://example.com/?id={id}&date={date}'} oninput={(e) => replace(selected, { presence: { ...block.presence, url: e.currentTarget.value } })} /></label>
                 <p>{t('URL phải chứa {id} và {date}. Không đưa thông tin bí mật vào URL.', 'URL must contain {id} and {date}. Do not put secrets in the URL.')}</p>
-                <label>{t('Chu kỳ cập nhật (giây)', 'Refresh interval (seconds)')} <input type="number" min="30" max="3600" step="1" value={block.presence?.intervalSeconds ?? 60} oninput={(e) => replace(selected, { presence: { ...block.presence, intervalSeconds: Number(e.currentTarget.value) } })} /></label>
+                <label>{t('Bearer token mới', 'New Bearer token')} <input type="password" autocomplete="off" maxlength="4096" value={block.presence?.bearerToken || ''} oninput={(e) => { const presence = { ...block.presence }; if (e.currentTarget.value) presence.bearerToken = e.currentTarget.value; else delete presence.bearerToken; replace(selected, { presence }); }} /></label>
+                <p role="status">{block.presence?.bearerToken === '' ? t('Token sẽ bị xóa khi lưu.', 'Token will be cleared on save.') : block.presence?.hasBearerToken ? t('Đã cấu hình token.', 'Token configured.') : t('Chưa cấu hình token.', 'No token configured.')}</p>
+                <button type="button" class="secondary" onclick={() => replace(selected, { presence: { ...block.presence, bearerToken: '' } })}>{t('Xóa Bearer token', 'Clear Bearer token')}</button>
+                <p class="stage-hint">{t('Đổi URL yêu cầu thay thế hoặc xóa token đã lưu.', 'Changing the URL requires replacing or clearing the saved token.')}</p>
+                {#if block.presence?.url?.toLowerCase().startsWith('http:')}
+                  <p role="status">{t('HTTP không mã hóa ID nhân viên hoặc dữ liệu trả về. Ưu tiên HTTPS.', 'HTTP does not encrypt employee IDs or responses. Prefer HTTPS.')}</p>
+                  {#if block.presence?.bearerToken ? true : block.presence?.bearerToken === undefined && block.presence?.hasBearerToken}
+                    <p class="contrast-warn" role="status">{t('Bearer token được truyền không mã hóa qua HTTP và có thể bị chặn. Ưu tiên HTTPS.', 'Bearer token is transmitted unencrypted over HTTP and may be intercepted. Prefer HTTPS.')}</p>
+                  {/if}
+                {/if}
+                <label>{t('Chu kỳ cập nhật (giây)', 'Refresh interval (seconds)')} <input type="number" min="10" max="3600" step="1" value={block.presence?.intervalSeconds ?? 10} oninput={(e) => replace(selected, { presence: { ...block.presence, intervalSeconds: Number(e.currentTarget.value) } })} /></label>
               {:else}
                 <p>{t('Chỉ quản trị viên được thay đổi nguồn.', 'Only administrators can change the source.')}</p>
               {/if}
@@ -747,6 +829,10 @@
                 {/each}
                 <button type="button" class="secondary" disabled={(block.presence?.employees?.length || 0) >= 100} onclick={() => replace(selected, { presence: { ...block.presence, employees: [...(block.presence?.employees || []), { id: '', name: '' }] } })}>{t('Thêm nhân viên', 'Add employee')}</button>
               </fieldset>
+              {#if isAdmin}
+                <button type="button" class="secondary" disabled={testBusy || !block.presence?.employees?.length || !validPresenceBlocks([block])} onclick={testPresence}>{testBusy ? t('Đang kiểm tra…', 'Testing…') : t('Kiểm tra nguồn', 'Test source')}</button>
+                <p role="status">{#if testBusy}{t('Đang kiểm tra nguồn bằng nhân viên đầu tiên.', 'Testing source with the first employee.')}{:else if testResult?.error}{presenceTestError(testResult.error)}{:else if testResult}{testResult.employeeId} · {testResult.date} · {testResult.present ? t('Đã có mặt', 'Present') : t('Chưa có mặt', 'Not yet present')}{/if}</p>
+              {/if}
             {/if}
             {#if block.type === 'branding'}
               <label>{t('Tên tổ chức', 'Organization name')} <input maxlength="128" value={block.organization || ''} oninput={(event) => replace(selected, { organization: event.currentTarget.value })} /></label>

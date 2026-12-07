@@ -157,6 +157,14 @@ func main() {
 		}
 		return
 	}
+	if _, _, err := presenceSourcePin(os.Getenv("PRESENCE_SOURCE_PIN")); err != nil {
+		log.Fatal(err)
+	}
+	if os.Getenv("PRESENCE_TOKEN_KEY") != "" {
+		if _, err := presenceTokenCipher(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	dev := os.Getenv("ENV_DEV") == "true"
 	origin := os.Getenv("APP_ORIGIN")
 	if origin == "" {

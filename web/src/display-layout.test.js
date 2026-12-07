@@ -322,18 +322,94 @@ assert.equal(JSON.stringify(editStatus.get()), untouchedScope, 'switching previe
 const saveScript = editor.slice(editor.indexOf('  async function save()'), editor.indexOf('  async function close()'));
 const oversizedDraft = { blocks: [], padding: 'x'.repeat(32768) };
 const savedBeforeError = JSON.stringify({ blocks: [] });
-const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', 'validDisplayConfig', 'validPresenceBlocks', `
+const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', 'validDisplayConfig', 'validPresenceBlocks', 'flattenBlocks', 'findBlock', 'updateBlock', 'key', `
   let config = ${JSON.stringify(oversizedDraft)}, saved = ${JSON.stringify(savedBeforeError)};
   let busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
   const setMessage = (vi, en) => { message = en; };
   ${saveScript}
   return async () => { await save(); return { config, saved, busy, message }; };
-`)(() => { throw new Error('oversize must not submit'); }, () => false, layoutHelpers.validDisplayConfig, layoutHelpers.validPresenceBlocks);
+`)(() => { throw new Error('oversize must not submit'); }, () => false, layoutHelpers.validDisplayConfig, layoutHelpers.validPresenceBlocks, layoutHelpers.flattenBlocks, layoutHelpers.findBlock, layoutHelpers.updateBlock, layoutHelpers.blockKey);
 const rejectedDraft = await saveDraft();
 assert.deepEqual(rejectedDraft.config, oversizedDraft);
 assert.equal(rejectedDraft.saved, savedBeforeError);
 assert.equal(rejectedDraft.busy, false);
 assert.match(rejectedDraft.message, /32 KiB/);
+
+// ponytail: exercises save state directly; add browser coverage when test-stack recreation is authorized.
+const bearerSave = new Function('apiFetch', 'flattenBlocks', 'findBlock', 'updateBlock', 'key', `
+  let config = { blocks: [{ type: 'presence', presence: { url: 'https://source', hasBearerToken: true } }] };
+  let saved = JSON.stringify(config), busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
+  const setMessage = (vi, en) => { message = en; };
+  const validDisplayConfig = () => true, validPresenceBlocks = () => true, hasInvalidRoomAssignment = () => false;
+  ${saveScript}
+  return { save, get: () => ({ config, saved, message }), edit: presence => { config = { ...config, blocks: [{ ...config.blocks[0], presence: { ...config.blocks[0].presence, ...presence } }] }; } };
+`);
+let finishSave, requestBody;
+const bearerDraft = bearerSave((url, options) => { requestBody = JSON.parse(options.body); return new Promise(resolve => { finishSave = resolve; }); }, layoutHelpers.flattenBlocks, layoutHelpers.findBlock, layoutHelpers.updateBlock, layoutHelpers.blockKey);
+bearerDraft.edit({ url: 'http://new-source' });
+await bearerDraft.save();
+assert.match(bearerDraft.get().message, /Replace or clear/);
+bearerDraft.edit({ bearerToken: 'invalid token' });
+await bearerDraft.save();
+assert.match(bearerDraft.get().message, /Invalid Bearer/);
+bearerDraft.edit({ bearerToken: 'test-token==' });
+const pendingBearerSave = bearerDraft.save();
+assert.equal(requestBody.blocks[0].presence.bearerToken, 'test-token==');
+bearerDraft.edit({ bearerToken: 'newer-token', url: 'http://later-source' });
+finishSave({ ok: true });
+await pendingBearerSave;
+assert.equal(bearerDraft.get().config.blocks[0].presence.bearerToken, 'newer-token');
+assert.equal(bearerDraft.get().config.blocks[0].presence.url, 'http://later-source');
+assert.equal(JSON.parse(bearerDraft.get().saved).blocks[0].presence.bearerToken, undefined);
+assert.equal(JSON.parse(bearerDraft.get().saved).blocks[0].presence.hasBearerToken, true);
+assert.match(bearerDraft.get().message, /unsaved changes remain/);
+bearerDraft.edit({ bearerToken: '' });
+const clearingBearer = bearerDraft.save();
+assert.equal(requestBody.blocks[0].presence.bearerToken, '');
+finishSave({ ok: true });
+await clearingBearer;
+assert.equal(bearerDraft.get().config.blocks[0].presence.bearerToken, undefined);
+assert.equal(bearerDraft.get().config.blocks[0].presence.hasBearerToken, false);
+assert.equal(JSON.parse(bearerDraft.get().saved).blocks[0].presence.hasBearerToken, false);
+const keepingBearer = bearerDraft.save();
+assert.equal(Object.hasOwn(requestBody.blocks[0].presence, 'bearerToken'), false);
+finishSave({ ok: false });
+await keepingBearer;
+assert.match(bearerDraft.get().message, /Could not save/);
+bearerDraft.edit({ bearerToken: 'a'.repeat(4097) });
+await bearerDraft.save();
+assert.match(bearerDraft.get().message, /Invalid Bearer/);
+assert.match(editor, /type="password" autocomplete="off" maxlength="4096"/);
+assert.match(editor, /Bearer token is transmitted unencrypted over HTTP and may be intercepted/);
+
+// ponytail: exercises request state directly; add browser coverage when authorized.
+const presenceTestScript = editor.slice(editor.indexOf('  async function testPresence()'), editor.indexOf('  function presenceTestError('));
+const presenceTestHarness = new Function('apiFetch', 'validPresenceBlocks', `
+  let isAdmin = true, testBusy = false, testResult = null, testId = 0, selected = 'presence';
+  let device = { id: 7 }, csrf = 'csrf', block = { type: 'presence', presence: { employees: [{ id: '001' }], bearerToken: 'secret' } };
+  let testDraft = JSON.stringify(block.presence);
+  ${presenceTestScript}
+  return { testPresence, get: () => ({ testBusy, testResult }), edit: () => { block.presence.employees[0].id = '002'; testDraft = JSON.stringify(block.presence); testId++; testBusy = false; testResult = null; } };
+`);
+let finishPresence, presenceRequest;
+const presenceDraft = presenceTestHarness((url, options) => { presenceRequest = { url, ...options }; return new Promise(resolve => { finishPresence = resolve; }); }, () => true);
+const pendingPresence = presenceDraft.testPresence();
+assert.equal(presenceDraft.get().testBusy, true);
+assert.equal(presenceRequest.url, '/api/devices/7/presence/test');
+assert.equal(JSON.parse(presenceRequest.body).bearerToken, 'secret');
+assert.equal(presenceRequest.headers['X-CSRF-Token'], 'csrf');
+presenceDraft.edit();
+finishPresence({ ok: true, json: async () => ({ ok: true, employeeId: '001', date: '2026-01-01', present: true }) });
+await pendingPresence;
+assert.equal(presenceDraft.get().testResult, null);
+const failedPresence = presenceDraft.testPresence();
+finishPresence({ ok: true, json: async () => ({ ok: false, error: 'source_timeout' }) });
+await failedPresence;
+assert.equal(presenceDraft.get().testResult.error, 'source_timeout');
+const successfulPresence = presenceDraft.testPresence();
+finishPresence({ ok: true, json: async () => ({ ok: true, employeeId: '002', date: '2026-01-01', present: false }) });
+await successfulPresence;
+assert.deepEqual(presenceDraft.get().testResult, { employeeId: '002', date: '2026-01-01', present: false });
 
 const roomSelect = editor.match(/<select\b[^>]*?onchange=\{\(e\) => replace\(selected, \{ roomId:[^]*?<\/select>/)?.[0];
 assert.ok(roomSelect, 'widget room select exists');
@@ -719,11 +795,17 @@ for (const [type, selector] of [['clock', 'clock-zone'], ['footer', 'footer-meta
 
 const presenceConfig = { employees: [{ id: '001', name: 'Name' }], url: 'https://example.com/?id={id}&date={date}', intervalSeconds: 60 };
 assert.equal(layoutHelpers.validPresence(presenceConfig), true);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'http://example.com/{id}?date={date}' }), true);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'http://example.com?id={id}&date={date}' }), true);
+for (const url of ['ftp://example.com/{id}/{date}', 'http://{id}.example.com/?date={date}', 'http://user@example.com/{id}/{date}']) {
+  assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url }), false);
+}
 assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: '001', name: 'Name' }, { id: ' 001 ', name: 'Other' }] }), false);
 assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: 'é'.repeat(33), name: 'Name' }] }), false);
 assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'https://user@example.com/{id}/{date}' }), false);
 assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'https://example.com/{id}/{date}#x' }), false);
-assert.equal(layoutHelpers.validPresence({ ...presenceConfig, intervalSeconds: 29 }), false);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, intervalSeconds: 10 }), true);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, intervalSeconds: 9 }), false);
 assert.equal(layoutHelpers.validPresenceBlocks([{ type: 'group', children: [{ type: 'presence', presence: { ...presenceConfig, url: '' } }] }]), false);
 assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 1, h: 1 }]), true);
 assert.equal(validDisplayLayout([{ type: 'presence', id: 'bad', x: 0, y: 0, w: 1, h: 1 }]), false);

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -70,6 +71,24 @@ func cloneDevice(db *WriteDB, session sessionCheck) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
+		presenceConfig := findPresenceConfig(config)
+		var sourceToken string
+		if presenceConfig != nil {
+			var admin bool
+			if err := tx.QueryRow("SELECT is_admin FROM users WHERE id=? AND active=1", actor).Scan(&admin); err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if !admin {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			sourceToken, err = storedPresenceToken(id, presenceConfig)
+			if err != nil {
+				http.Error(w, "source credential storage unavailable", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		err = walkDisplayBlocks(config.Blocks, func(block *displayBlock) error {
 			if block.RoomID == 0 {
 				return nil
@@ -102,6 +121,23 @@ func cloneDevice(db *WriteDB, session sessionCheck) http.HandlerFunc {
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
+		}
+		if sourceToken != "" {
+			sealed, err := sealPresenceToken(clone.ID, presenceConfig.URL, sourceToken)
+			if err != nil {
+				http.Error(w, "source credential storage unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			presenceConfig.EncryptedBearerToken = hex.EncodeToString(sealed)
+			clonedConfig, err = json.Marshal(config)
+			if err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
+			if _, err := tx.Exec("UPDATE devices SET display_config=? WHERE id=?", string(clonedConfig), clone.ID); err != nil {
+				http.Error(w, "internal error", 500)
+				return
+			}
 		}
 		if err = tx.Commit(); err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)

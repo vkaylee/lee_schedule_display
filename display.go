@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -510,6 +511,7 @@ func walkDisplayBlocks(blocks []displayBlock, visit func(*displayBlock) error) e
 
 func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB *ReadDB, post func(http.HandlerFunc) http.HandlerFunc, session sessionCheck, timezone *time.Location) {
 	presence := newPresenceCache(timezone)
+	registerPresenceTestHandler(mux, readDB, post, session, presence)
 	idOf := func(r *http.Request) (int64, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if id <= 0 {
@@ -553,6 +555,11 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
+		if config := findPresenceConfig(c); config != nil {
+			config.HasBearerToken = config.HasBearerToken || config.EncryptedBearerToken != ""
+			config.EncryptedBearerToken = ""
+			config.BearerToken = nil
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(c)
 	})
@@ -575,11 +582,6 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		}
 		if c.Width > 0 {
 			c.Cols, c.Rows = gridForResolution(c.Width, c.Height)
-		}
-		raw, err := json.Marshal(c)
-		if err != nil {
-			http.Error(w, "internal error", 500)
-			return
 		}
 		tx, err := db.Begin()
 		if err != nil {
@@ -622,6 +624,10 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			return
 		}
 		previousPresence, candidatePresence := findPresenceConfig(previous), findPresenceConfig(c)
+		if candidatePresence != nil && candidatePresence.EncryptedBearerToken != "" {
+			http.Error(w, "invalid request", 400)
+			return
+		}
 		oldSource, newSource := "", ""
 		if previousPresence != nil {
 			oldSource = previousPresence.URL
@@ -629,7 +635,8 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		if candidatePresence != nil {
 			newSource = candidatePresence.URL
 		}
-		if oldSource != newSource || candidatePresence != nil && (previousPresence == nil || candidatePresence.IntervalSeconds != previousPresence.IntervalSeconds || !samePresenceEmployees(candidatePresence, previousPresence)) {
+		tokenChanged := candidatePresence != nil && candidatePresence.BearerToken != nil
+		if oldSource != newSource || tokenChanged || candidatePresence != nil && (previousPresence == nil || candidatePresence.IntervalSeconds != previousPresence.IntervalSeconds || !samePresenceEmployees(candidatePresence, previousPresence)) {
 			var admin bool
 			if err := tx.QueryRow("SELECT is_admin FROM users WHERE id=? AND active=1", actor).Scan(&admin); err != nil {
 				http.Error(w, "internal error", 500)
@@ -639,6 +646,36 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+		}
+		// Never reuse credentials for a changed destination without explicit replacement/clear.
+		if candidatePresence != nil && (previousPresence != nil && (previousPresence.HasBearerToken || previousPresence.EncryptedBearerToken != "")) && oldSource != newSource && !tokenChanged {
+			http.Error(w, "replace or clear source credential when changing URL", http.StatusBadRequest)
+			return
+		}
+		if candidatePresence != nil {
+			candidatePresence.HasBearerToken = false
+			if previousPresence != nil {
+				candidatePresence.EncryptedBearerToken = previousPresence.EncryptedBearerToken
+				candidatePresence.HasBearerToken = previousPresence.HasBearerToken || previousPresence.EncryptedBearerToken != ""
+			}
+			if tokenChanged {
+				candidatePresence.EncryptedBearerToken = ""
+				candidatePresence.HasBearerToken = *candidatePresence.BearerToken != ""
+				if candidatePresence.HasBearerToken {
+					sealed, err := sealPresenceToken(id, newSource, *candidatePresence.BearerToken)
+					if err != nil {
+						http.Error(w, "source credential storage unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					candidatePresence.EncryptedBearerToken = hex.EncodeToString(sealed)
+				}
+			}
+			candidatePresence.BearerToken = nil
+		}
+		raw, err := json.Marshal(c)
+		if err != nil {
+			http.Error(w, "internal error", 500)
+			return
 		}
 		if previous.Version == 2 && c.Version != 2 {
 			http.Error(w, "version conflict", http.StatusConflict)
@@ -673,6 +710,16 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		}
 
 		if c.Version == 2 {
+			if old := findPresenceConfig(previous); old != nil {
+				old.BearerToken = nil
+				old.EncryptedBearerToken = ""
+				backup, err := json.Marshal(previous)
+				if err != nil {
+					http.Error(w, "internal error", 500)
+					return
+				}
+				previousRaw = string(backup)
+			}
 			if _, err = tx.Exec("INSERT INTO display_config_backups(device_id,display_config) VALUES(?,?) ON CONFLICT(device_id) DO NOTHING", id, previousRaw); err != nil {
 				http.Error(w, "internal error", 500)
 				return
@@ -713,7 +760,8 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 		}
 		defer func() { _ = tx.Rollback() }()
 		var raw, language, name string
-		err = tx.QueryRow("SELECT display_config,language,name FROM devices WHERE public_id=? AND revoked=0", value).Scan(&raw, &language, &name)
+		var deviceID int64
+		err = tx.QueryRow("SELECT id,display_config,language,name FROM devices WHERE public_id=? AND revoked=0", value).Scan(&deviceID, &raw, &language, &name)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -742,7 +790,17 @@ func registerDisplayHandlersWithReadPool(mux *http.ServeMux, db *WriteDB, readDB
 			http.Error(w, "internal error", 500)
 			return
 		}
-		presenceData := presence.snapshot(findPresenceConfig(c), time.Unix(now, 0))
+		config := findPresenceConfig(c)
+		if config != nil {
+			token, err := storedPresenceToken(deviceID, config)
+			if err != nil {
+				// Credential failure must not fall back to an unauthenticated request.
+				config = nil
+			} else {
+				config.sourceToken = token
+			}
+		}
+		presenceData := presence.snapshot(config, time.Unix(now, 0))
 		hidePresenceSource(&c)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(struct {

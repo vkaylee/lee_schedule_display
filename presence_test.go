@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,7 +23,7 @@ type presenceRoundTrip func(*http.Request) (*http.Response, error)
 func (f presenceRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func presenceTestConfig() *presenceConfig {
-	return &presenceConfig{URL: "https://source.example/presence/{id}?date={date}", IntervalSeconds: 60, Employees: []presenceEmployee{{ID: "001", Name: "Test employee"}}}
+	return &presenceConfig{URL: "https://source.example/presence/{id}?date={date}", IntervalSeconds: 10, Employees: []presenceEmployee{{ID: "001", Name: "Test employee"}}}
 }
 
 func TestPresenceConfigAndURL(t *testing.T) {
@@ -28,12 +31,25 @@ func TestPresenceConfigAndURL(t *testing.T) {
 	if !validPresenceConfig(config) {
 		t.Fatal("valid config rejected")
 	}
+	for _, source := range []string{"http://source.example/{id}?date={date}", "http://source.example?id={id}&date={date}", "https://source.example/{id}?date={date}"} {
+		candidate := *config
+		candidate.URL = source
+		if !validPresenceConfig(&candidate) {
+			t.Fatalf("valid HTTP/HTTPS config rejected: %s", source)
+		}
+		u, err := presenceURL(source, "001/a&b", "2026-12-06")
+		if err != nil || u.Host != "source.example" || u.Query().Get("date") != "2026-12-06" {
+			t.Fatalf("invalid substitution: %v %v", u, err)
+		}
+	}
 	block := displayBlock{Type: "presence", W: 4, H: 3, Presence: config}
 	if !validDisplayConfig(displayConfig{Blocks: []displayBlock{block}}) {
 		t.Fatal("valid widget rejected")
 	}
 	for _, template := range []string{
-		"http://source.example/{id}?date={date}", "https://{id}.example/?date={date}",
+		"ftp://source.example/{id}?date={date}", "https://{id}.example/?date={date}",
+		"http://{id}.example/?date={date}", "http://user:pass@source.example/{id}?date={date}",
+		"http://127.0.0.1/{id}?date={date}", "http://169.254.169.254/{id}?date={date}",
 		"https://source.example/{id}", "https://user:pass@source.example/{id}?date={date}",
 		"https://127.0.0.1/{id}?date={date}", "https://[::1]/{id}?date={date}",
 		"https://source.example/{id}?date={date}#fragment", "https://source.example/{bad}/{id}?date={date}",
@@ -46,7 +62,7 @@ func TestPresenceConfigAndURL(t *testing.T) {
 		func(c *presenceConfig) { c.Employees = nil },
 		func(c *presenceConfig) { c.Employees = append(c.Employees, c.Employees[0]) },
 		func(c *presenceConfig) { c.Employees[0].ID = " " },
-		func(c *presenceConfig) { c.IntervalSeconds = 29 },
+		func(c *presenceConfig) { c.IntervalSeconds = 9 },
 		func(c *presenceConfig) { c.IntervalSeconds = 3601 },
 	} {
 		candidate := presenceTestConfig()
@@ -82,6 +98,48 @@ func TestPresenceConfigAndURL(t *testing.T) {
 	}
 }
 
+func TestPresenceSourcePin(t *testing.T) {
+	for _, raw := range []string{
+		"source.example:80=192.168.50.11/32", "source.example:80=192.168.50.11,192.168.50.12",
+		"source.example=192.168.50.11", "http://source.example:80=192.168.50.11",
+		"source.example:0=192.168.50.11", "source.example:65536=192.168.50.11",
+		"source.example:080=192.168.50.11", "source.example:80=127.0.0.1",
+		"source.example:80=169.254.169.254", "source.example:80=8.8.8.8",
+		"source.example:80=::ffff:192.168.50.11", "source.example:80=fc00::1",
+		"192.168.50.11:80=192.168.50.11", "source.example\n:80=192.168.50.11",
+		"*:80=192.168.50.11", "source.example:80=192.168.50.11=other",
+	} {
+		if _, _, err := presenceSourcePin(raw); err == nil {
+			t.Errorf("accepted invalid source pin %q", raw)
+		}
+	}
+	t.Setenv("PRESENCE_SOURCE_PIN", "")
+	if pinned, err := presencePinnedAddress("source.example:80"); err != nil || pinned != "" {
+		t.Fatalf("pin enabled by default: %q %v", pinned, err)
+	}
+	t.Setenv("PRESENCE_SOURCE_PIN", "SOURCE.example:80=192.168.50.11")
+	for _, address := range []string{"source.example:80", "SOURCE.EXAMPLE:80"} {
+		if pinned, err := presencePinnedAddress(address); err != nil || pinned != "192.168.50.11:80" {
+			t.Fatalf("exact hostname/port not pinned: %q %v", pinned, err)
+		}
+	}
+	for _, address := range []string{"source.example:443", "other.example:80", "sub.source.example:80", "source.example.attacker:80", "source.example.:80", "192.168.50.11:80", "127.0.0.1:80", "169.254.169.254:80"} {
+		if pinned, err := presencePinnedAddress(address); err != nil || pinned != "" {
+			t.Errorf("pin escaped hostname/port scope for %q: %q %v", address, pinned, err)
+		}
+	}
+	for _, host := range []string{"127.0.0.1", "169.254.169.254", "192.168.50.12", "192.168.50.11"} {
+		if conn, err := dialPresence(context.Background(), "tcp", host+":80"); err == nil {
+			_ = conn.Close()
+			t.Errorf("pin allowed direct blocked IP %s", host)
+		}
+	}
+	t.Setenv("PRESENCE_SOURCE_PIN", "bad")
+	if _, err := presencePinnedAddress("source.example:80"); err == nil {
+		t.Fatal("invalid configuration did not fail closed")
+	}
+}
+
 func TestPresenceSourceContract(t *testing.T) {
 	zone := time.FixedZone("test", 7*3600)
 	for _, tc := range []struct {
@@ -108,9 +166,12 @@ func TestPresenceSourceContract(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body)), Header: make(http.Header)}, nil
 			})}
-			present, err := fetchPresence(context.Background(), client, presenceTestConfig().URL, "001", "2026-12-06", zone)
-			if (err == nil) != tc.ok || err == nil && present != tc.present {
-				t.Fatalf("present=%v err=%v", present, err)
+			for _, scheme := range []string{"https", "http"} {
+				template := strings.Replace(presenceTestConfig().URL, "https:", scheme+":", 1)
+				present, err := fetchPresence(context.Background(), client, template, "001", "2026-12-06", zone, "")
+				if (err == nil) != tc.ok || err == nil && present != tc.present {
+					t.Fatalf("%s present=%v err=%v", scheme, present, err)
+				}
 			}
 		})
 	}
@@ -138,7 +199,6 @@ func TestPresenceCache(t *testing.T) {
 	zone := time.FixedZone("test", 7*3600)
 	cache := newPresenceCache(zone)
 	now := time.Date(2026, 12, 6, 8, 0, 0, 0, zone)
-	cache.now = func() time.Time { return now }
 	var calls atomic.Int32
 	var failed atomic.Bool
 	gate := make(chan struct{})
@@ -179,15 +239,67 @@ func TestPresenceCache(t *testing.T) {
 	cache.mu.Unlock()
 	cache.snapshot(config, now)
 	waitPresenceRefresh(t, cache)
-	stale := cache.snapshot(config, now).Employees["001"]
-	if stale.Present == nil || !*stale.Present || !stale.Stale {
-		t.Fatal("failure erased same-day result")
+	retained := cache.snapshot(config, now).Employees["001"]
+	if retained.Present == nil || !*retained.Present || retained.Stale || calls.Load() != 1 {
+		t.Fatal("confirmed presence was polled again or expired")
+	}
+	otherInterval := *config
+	otherInterval.IntervalSeconds = 30
+	cache.snapshot(&otherInterval, now.Add(30*time.Second))
+	waitPresenceRefresh(t, cache)
+	if calls.Load() != 1 {
+		t.Fatal("same-day presence not shared across intervals")
 	}
 	tomorrow := cache.snapshot(config, now.AddDate(0, 0, 1)).Employees["001"]
 	if tomorrow.Present != nil {
 		t.Fatal("yesterday presence leaked")
 	}
 	waitPresenceRefresh(t, cache)
+}
+
+func TestPresenceRetriesAbsentAndFailedEmployees(t *testing.T) {
+	cache := newPresenceCache(time.UTC)
+	now := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
+	var fail atomic.Bool
+	cache.client = &http.Client{Transport: presenceRoundTrip(func(_ *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		code := 200
+		if fail.Load() {
+			code = 503
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(`{"times":[]}`))}, nil
+	})}
+	config := presenceTestConfig()
+	cache.snapshot(config, now)
+	waitPresenceRefresh(t, cache)
+	cache.snapshot(config, now.Add(9*time.Second))
+	if calls.Load() != 1 {
+		t.Fatal("absence polled before ten seconds")
+	}
+	fail.Store(true)
+	cache.snapshot(config, now.Add(10*time.Second))
+	waitPresenceRefresh(t, cache)
+	status := cache.snapshot(config, now).Employees["001"]
+	if calls.Load() != 2 || status.Present == nil || *status.Present || !status.Stale {
+		t.Fatal("failed refresh lost previous absence or was not retried")
+	}
+	cache.mu.Lock()
+	for _, entry := range cache.entries {
+		entry.next = time.Time{}
+	}
+	cache.mu.Unlock()
+	cache.snapshot(config, now)
+	waitPresenceRefresh(t, cache)
+	if calls.Load() != 3 {
+		t.Fatal("failed employee not retried")
+	}
+	config.Employees = append(config.Employees, presenceEmployee{ID: "new", Name: "New employee"})
+	cache.snapshot(config, now)
+	waitPresenceRefresh(t, cache)
+	if calls.Load() != 4 {
+		t.Fatal("new employee was not fetched")
+	}
 }
 
 func TestPresenceCacheEvictsActiveEntries(t *testing.T) {
@@ -241,6 +353,12 @@ func TestPresenceDisplayAPI(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
+	privateDraft := presenceTestConfig()
+	privateDraft.URL = "http://127.0.0.1/{id}?date={date}"
+	privateBody, _ := json.Marshal(privateDraft)
+	if w := request("POST", "/api/devices/1/presence/test", string(privateBody), true); w.Code != 200 || !strings.Contains(w.Body.String(), "source_private") {
+		t.Fatalf("diagnostic route %d %s", w.Code, w.Body.String())
+	}
 	config := displayConfig{Blocks: []displayBlock{{Type: "presence", W: 4, H: 3, Presence: presenceTestConfig()}}}
 	// Empty roster avoids any outbound network requests in API tests.
 	config.Blocks[0].Presence.Employees = []presenceEmployee{}
@@ -254,12 +372,66 @@ func TestPresenceDisplayAPI(t *testing.T) {
 	if w := request("GET", "/api/display/0123456789abcdef0123456789abcdef", "", false); w.Code != 200 || strings.Contains(w.Body.String(), "source.example") || strings.Contains(w.Body.String(), `"url"`) || !strings.Contains(w.Body.String(), `"presence"`) {
 		t.Fatalf("public redaction %d %s", w.Code, w.Body.String())
 	}
+	t.Setenv("PRESENCE_TOKEN_KEY", base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))))
+	withToken := strings.Replace(string(payload), `"intervalSeconds":10`, `"intervalSeconds":10,"bearerToken":"synthetic-token=="`, 1)
+	if w := request("POST", "/api/devices/1/display", withToken, true); w.Code != 204 {
+		t.Fatalf("save token %d %s", w.Code, w.Body.String())
+	}
+	var sealed string
+	var stored string
+	if err := db.QueryRow("SELECT json_extract(display_config,'$.blocks[0].presence.encryptedBearerToken') FROM devices WHERE id=1").Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(sealed), "synthetic-token") {
+		t.Fatal("credential stored unencrypted")
+	}
+	if err := db.QueryRow("SELECT display_config FROM devices WHERE id=1").Scan(&stored); err != nil || strings.Contains(stored, "bearerToken") || strings.Contains(stored, "synthetic-token") {
+		t.Fatal("credential leaked into layout")
+	}
+	if w := request("GET", "/api/devices/1/display", "", true); w.Code != 200 || !strings.Contains(w.Body.String(), `"hasBearerToken":true`) || strings.Contains(w.Body.String(), "synthetic-token") || strings.Contains(w.Body.String(), `"bearerToken"`) || strings.Contains(w.Body.String(), "encryptedBearerToken") {
+		t.Fatalf("credential readback: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("GET", "/api/display/0123456789abcdef0123456789abcdef", "", false); w.Code != 200 || strings.Contains(w.Body.String(), "Bearer") || strings.Contains(w.Body.String(), "synthetic-token") {
+		t.Fatalf("public credential leak: %d %s", w.Code, w.Body.String())
+	}
+	for _, changed := range []string{
+		strings.Replace(string(payload), "source.example", "other.example", 1),
+		strings.Replace(withToken, "synthetic-token==", `bad\r\nHeader`, 1),
+		strings.Replace(string(payload), `"intervalSeconds":10`, `"intervalSeconds":10,"encryptedBearerToken":"00"`, 1),
+	} {
+		if w := request("POST", "/api/devices/1/display", changed, true); w.Code != 400 {
+			t.Fatalf("unsafe credential change %d %s", w.Code, w.Body.String())
+		}
+	}
+	if w := request("POST", "/api/devices/1/display", string(payload), true); w.Code != 204 {
+		t.Fatal("omitted token not preserved")
+	}
+	var retained string
+	if err := db.QueryRow("SELECT json_extract(display_config,'$.blocks[0].presence.encryptedBearerToken') FROM devices WHERE id=1").Scan(&retained); err != nil || string(retained) != string(sealed) {
+		t.Fatal("omitted token changed")
+	}
+	t.Setenv("PRESENCE_TOKEN_KEY", "")
+	if w := request("POST", "/api/devices/1/display", withToken, true); w.Code != 503 {
+		t.Fatalf("missing key %d", w.Code)
+	}
+	t.Setenv("PRESENCE_TOKEN_KEY", base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))))
 	_, err = db.Exec(`INSERT INTO roles(name) VALUES('display-editor'); INSERT INTO role_permissions(role_id,permission) SELECT id,'displays.manage' FROM roles WHERE name='display-editor'; DELETE FROM user_roles WHERE user_id=1; INSERT INTO user_roles(user_id,role_id) SELECT 1,id FROM roles WHERE name='display-editor'; UPDATE users SET is_admin=0 WHERE id=1;`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if w := request("POST", "/api/devices/1/display", string(payload), true); w.Code != 204 {
 		t.Fatalf("unchanged source should save: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := db.Exec("INSERT INTO role_permissions(role_id,permission) SELECT id,'devices.manage' FROM roles WHERE name='display-editor'"); err != nil {
+		t.Fatal(err)
+	}
+	if w := request("POST", "/api/devices/1/clone", `{"name":"Denied clone"}`, true); w.Code != 403 {
+		t.Fatalf("nonadmin cloned presence %d %s", w.Code, w.Body.String())
+	}
+	for _, body := range []string{withToken, strings.Replace(withToken, "synthetic-token==", "", 1)} {
+		if w := request("POST", "/api/devices/1/display", body, true); w.Code != 403 {
+			t.Fatalf("nonadmin changed credential %d", w.Code)
+		}
 	}
 	changed := strings.Replace(string(payload), "source.example", "other.example", 1)
 	if w := request("POST", "/api/devices/1/display", changed, true); w.Code != 403 {
@@ -272,7 +444,7 @@ func TestPresenceDisplayAPI(t *testing.T) {
 		t.Fatalf("anonymous write %d", w.Code)
 	}
 	for _, changed := range []string{
-		strings.Replace(string(payload), `"intervalSeconds":60`, `"intervalSeconds":30`, 1),
+		strings.Replace(string(payload), `"intervalSeconds":10`, `"intervalSeconds":30`, 1),
 		strings.Replace(string(payload), `"employees":[]`, `"employees":[{"id":"001","name":"Employee"}]`, 1),
 		`{"blocks":[]}`,
 	} {
@@ -280,10 +452,149 @@ func TestPresenceDisplayAPI(t *testing.T) {
 			t.Fatalf("nonadmin changed presence config: %d %s", w.Code, w.Body.String())
 		}
 	}
+	if _, err := db.Exec("UPDATE users SET is_admin=1 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	cloned := request("POST", "/api/devices/1/clone", `{"name":"Allowed clone"}`, true)
+	if cloned.Code != 201 {
+		t.Fatalf("admin clone %d %s", cloned.Code, cloned.Body.String())
+	}
+	var clone struct {
+		ID       int64  `json:"id"`
+		PublicID string `json:"public_id"`
+	}
+	if err := json.Unmarshal(cloned.Body.Bytes(), &clone); err != nil {
+		t.Fatal(err)
+	}
+	var cloneSealed string
+	if err := db.QueryRow("SELECT json_extract(display_config,'$.blocks[0].presence.encryptedBearerToken') FROM devices WHERE id=?", clone.ID).Scan(&cloneSealed); err != nil {
+		t.Fatal(err)
+	}
+	cloneBytes, _ := hex.DecodeString(cloneSealed)
+	if token, err := openPresenceToken(clone.ID, presenceTestConfig().URL, cloneBytes); err != nil || token != "synthetic-token==" {
+		t.Fatal("clone lost credential")
+	}
+	missingConfig := displayConfig{Blocks: []displayBlock{{Type: "presence", W: 4, H: 3, Presence: presenceTestConfig()}}}
+	missingConfig.Blocks[0].Presence.HasBearerToken = true
+	missingPayload, _ := json.Marshal(missingConfig)
+	if _, err := db.Exec("UPDATE devices SET display_config=? WHERE id=?", string(missingPayload), clone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE users SET is_admin=0 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if w := request("POST", "/api/devices/"+strconv.FormatInt(clone.ID, 10)+"/display", string(missingPayload), true); w.Code != 204 {
+		t.Fatalf("unchanged missing credential save %d %s", w.Code, w.Body.String())
+	}
+	if w := request("GET", "/api/devices/"+strconv.FormatInt(clone.ID, 10)+"/display", "", true); !strings.Contains(w.Body.String(), `"hasBearerToken":true`) {
+		t.Fatal("save erased required credential marker")
+	}
+	if w := request("GET", "/api/display/"+clone.PublicID, "", false); w.Code != 200 || strings.Contains(w.Body.String(), "Bearer") || !strings.Contains(w.Body.String(), `"employees":{}`) {
+		t.Fatal("missing credential public failure")
+	}
+	if _, err := db.Exec("UPDATE users SET is_admin=1 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	// Missing credential on an authenticated config must fail closed, not become no-auth.
+	if w := request("POST", "/api/devices/"+strconv.FormatInt(clone.ID, 10)+"/clone", `{"name":"Missing credential clone"}`, true); w.Code != 503 {
+		t.Fatalf("missing credential clone %d", w.Code)
+	}
+	var upgrade displayConfig
+	if err := json.Unmarshal(payload, &upgrade); err != nil {
+		t.Fatal(err)
+	}
+	upgrade.Version = 2
+	upgradePayload, _ := json.Marshal(upgrade)
+	if w := request("POST", "/api/devices/1/display", string(upgradePayload), true); w.Code != 204 {
+		t.Fatalf("v2 upgrade %d %s", w.Code, w.Body.String())
+	}
+	var backup string
+	if err := db.QueryRow("SELECT display_config FROM display_config_backups WHERE device_id=1").Scan(&backup); err != nil || strings.Contains(backup, "encryptedBearerToken") || strings.Contains(backup, "synthetic-token") {
+		t.Fatal("layout backup retained credential")
+	}
+	clearToken := strings.Replace(string(upgradePayload), `"intervalSeconds":10`, `"intervalSeconds":10,"bearerToken":""`, 1)
+	if w := request("POST", "/api/devices/1/display", clearToken, true); w.Code != 204 {
+		t.Fatalf("clear token %d %s", w.Code, w.Body.String())
+	}
+	var credentialCount int
+	if err := db.QueryRow("SELECT count(*) FROM devices WHERE id=1 AND json_extract(display_config,'$.blocks[0].presence.encryptedBearerToken') IS NOT NULL").Scan(&credentialCount); err != nil || credentialCount != 0 {
+		t.Fatal("clear left stored credential")
+	}
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='presence_credentials'").Scan(&credentialCount); err != nil || credentialCount != 0 {
+		t.Fatal("separate credential table still exists")
+	}
 	if _, err := db.Exec("UPDATE devices SET revoked=1 WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
 	if w := request("GET", "/api/display/0123456789abcdef0123456789abcdef", "", false); w.Code != 404 {
 		t.Fatalf("revoked display accessible: %d", w.Code)
+	}
+}
+
+func TestPresenceBearerTransportAndCache(t *testing.T) {
+	for _, scheme := range []string{"http", "https"} {
+		var calls atomic.Int32
+		cache := newPresenceCache(time.UTC)
+		cache.client = &http.Client{Transport: presenceRoundTrip(func(r *http.Request) (*http.Response, error) {
+			calls.Add(1)
+			if (r.Header.Get("Authorization") != "Bearer synthetic-token==" && r.Header.Get("Authorization") != "Bearer rotated-token") || r.URL.Scheme != scheme {
+				t.Error("missing or incorrect authorization")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"times":["2026-12-06T08:00:00Z"]}`))}, nil
+		})}
+		config := presenceTestConfig()
+		config.URL = strings.Replace(config.URL, "https:", scheme+":", 1)
+		config.sourceToken = "synthetic-token=="
+		now := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
+		cache.snapshot(config, now)
+		waitPresenceRefresh(t, cache)
+		config.sourceToken = "rotated-token"
+		if status := cache.snapshot(config, now).Employees["001"]; status.Present != nil {
+			t.Fatal("cache reused result from old credential")
+		}
+		// Change transport only after the prior request completed.
+		waitPresenceRefresh(t, cache)
+		if calls.Load() != 2 {
+			t.Fatal("rotation did not refetch")
+		}
+	}
+}
+
+func TestPresenceCredentialEncryption(t *testing.T) {
+	t.Setenv("PRESENCE_TOKEN_KEY", base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32))))
+	source := presenceTestConfig().URL
+	sealed, err := sealPresenceToken(1, source, "synthetic-token==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := openPresenceToken(1, source, sealed)
+	if err != nil || token != "synthetic-token==" {
+		t.Fatal("credential roundtrip failed")
+	}
+	for _, binding := range []struct {
+		id     int64
+		source string
+	}{{2, source}, {1, source + "&other=1"}} {
+		if _, err := openPresenceToken(binding.id, binding.source, sealed); err == nil {
+			t.Fatal("credential binding bypass")
+		}
+	}
+	sealed[len(sealed)-1] ^= 1
+	if _, err := openPresenceToken(1, source, sealed); err == nil {
+		t.Fatal("tampering accepted")
+	}
+	for _, value := range []string{"=", "a b", "a\r\nX-Test:yes", "a=b", strings.Repeat("a", 4097)} {
+		if validPresenceToken(value) {
+			t.Fatal("invalid token accepted")
+		}
+	}
+	for _, value := range []string{"", "abc._~+/-==", strings.Repeat("a", 4096)} {
+		if !validPresenceToken(value) {
+			t.Fatal("valid token rejected")
+		}
+	}
+	t.Setenv("PRESENCE_TOKEN_KEY", "")
+	if _, err := sealPresenceToken(1, source, "synthetic"); err == nil {
+		t.Fatal("missing key accepted")
 	}
 }

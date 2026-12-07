@@ -7,6 +7,8 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
       TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
       ENV_DEV: "false"
+      PRESENCE_TOKEN_KEY: ${PRESENCE_TOKEN_KEY:-}
+      PRESENCE_SOURCE_PIN: ${PRESENCE_SOURCE_PIN:-}
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
     volumes:

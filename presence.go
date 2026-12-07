@@ -11,11 +11,16 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+type presenceSourceError string
+
+func (e presenceSourceError) Error() string { return string(e) }
 
 type presenceEmployee struct {
 	ID   string `json:"id"`
@@ -23,9 +28,13 @@ type presenceEmployee struct {
 }
 
 type presenceConfig struct {
-	Employees       []presenceEmployee `json:"employees"`
-	URL             string             `json:"url,omitempty"`
-	IntervalSeconds int                `json:"intervalSeconds"`
+	Employees            []presenceEmployee `json:"employees"`
+	URL                  string             `json:"url,omitempty"`
+	IntervalSeconds      int                `json:"intervalSeconds"`
+	BearerToken          *string            `json:"bearerToken,omitempty"`
+	HasBearerToken       bool               `json:"hasBearerToken,omitempty"`
+	EncryptedBearerToken string             `json:"encryptedBearerToken,omitempty"`
+	sourceToken          string
 }
 
 type presenceStatus struct {
@@ -39,10 +48,13 @@ type presenceSnapshot struct {
 }
 
 func validPresenceConfig(c *presenceConfig) bool {
-	if c == nil || len(c.Employees) > 100 || c.Employees == nil || c.IntervalSeconds < 30 || c.IntervalSeconds > 3600 {
+	if c == nil || len(c.Employees) > 100 || c.Employees == nil || c.IntervalSeconds < 10 || c.IntervalSeconds > 3600 {
 		return false
 	}
 	if _, err := presenceURL(c.URL, "employee", "2000-01-01"); err != nil {
+		return false
+	}
+	if c.BearerToken != nil && !validPresenceToken(*c.BearerToken) {
 		return false
 	}
 	seen := make(map[string]bool)
@@ -61,15 +73,19 @@ func presenceURL(template, id, date string) (*url.URL, error) {
 	}
 	// Placeholders belong only in path/query, never in the destination authority.
 	probe, err := url.Parse(strings.NewReplacer("{id}", "employee", "{date}", "2000-01-01").Replace(template))
-	if err != nil || probe.Scheme != "https" || probe.Hostname() == "" || probe.User != nil || probe.Fragment != "" || strings.ContainsAny(probe.Host, "{}%\\") || strings.ContainsAny(probe.Path+probe.RawQuery, "{}") {
+	if err != nil || (probe.Scheme != "https" && probe.Scheme != "http") || probe.Hostname() == "" || probe.User != nil || probe.Fragment != "" || strings.ContainsAny(probe.Host, "{}%\\") || strings.ContainsAny(probe.Path+probe.RawQuery, "{}") {
 		return nil, errors.New("invalid source URL")
 	}
-	authorityEnd := strings.Index(template[len("https://"):], "/")
-	queryStart := strings.Index(template[len("https://"):], "?")
+	authorityStart := strings.Index(template, "://") + 3
+	if authorityStart < 3 {
+		return nil, errors.New("invalid source authority")
+	}
+	authorityEnd := strings.Index(template[authorityStart:], "/")
+	queryStart := strings.Index(template[authorityStart:], "?")
 	if authorityEnd < 0 || queryStart >= 0 && queryStart < authorityEnd {
 		authorityEnd = queryStart
 	}
-	if authorityEnd < 0 || strings.ContainsAny(template[:len("https://")+authorityEnd], "{}") {
+	if authorityEnd < 0 || strings.ContainsAny(template[:authorityStart+authorityEnd], "{}") {
 		return nil, errors.New("invalid source authority")
 	}
 	if port := probe.Port(); port != "" {
@@ -79,7 +95,7 @@ func presenceURL(template, id, date string) (*url.URL, error) {
 		}
 	}
 	if ip, err := netip.ParseAddr(probe.Hostname()); err == nil && !publicPresenceIP(ip) {
-		return nil, errors.New("non-public source address")
+		return nil, presenceSourceError("source_private")
 	}
 	// Encode substitutions separately for paths and queries; IDs cannot inject a new parameter.
 	path, query, hasQuery := strings.Cut(template, "?")
@@ -121,19 +137,63 @@ func publicPresenceIP(ip netip.Addr) bool {
 	return true
 }
 
+// ponytail: one deployment-owned hostname:port=IPv4 pin; add multiple pins only when another LAN source is needed.
+func presenceSourcePin(raw string) (string, netip.Addr, error) {
+	if raw == "" {
+		return "", netip.Addr{}, nil
+	}
+	authority, target, ok := strings.Cut(raw, "=")
+	host, port, err := net.SplitHostPort(authority)
+	n, portErr := strconv.Atoi(port)
+	ip, ipErr := netip.ParseAddr(target)
+	_, hostIPErr := netip.ParseAddr(host)
+	validHost := host != "" && strings.IndexFunc(host, func(c rune) bool {
+		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '.'
+	}) == -1
+	if !ok || err != nil || !validHost || hostIPErr == nil || portErr != nil || n < 1 || n > 65535 || port != strconv.Itoa(n) || ipErr != nil || !ip.Is4() || !ip.IsPrivate() {
+		return "", netip.Addr{}, errors.New("PRESENCE_SOURCE_PIN must be hostname:port=private-IPv4")
+	}
+	return net.JoinHostPort(strings.ToLower(host), port), ip, nil
+}
+
+func presencePinnedAddress(address string) (string, error) {
+	authority, ip, err := presenceSourcePin(os.Getenv("PRESENCE_SOURCE_PIN"))
+	if err != nil {
+		return "", presenceSourceError("source_private")
+	}
+	if authority != "" && strings.EqualFold(address, authority) {
+		_, port, _ := net.SplitHostPort(authority)
+		return net.JoinHostPort(ip.String(), port), nil
+	}
+	return "", nil
+}
+
 func dialPresence(ctx context.Context, network, address string) (net.Conn, error) {
+	pinned, err := presencePinnedAddress(address)
+	if err != nil {
+		return nil, err
+	}
+	if pinned != "" {
+		// Dial the fixed IP directly; retain the URL hostname for HTTP Host and TLS verification.
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(ctx, network, pinned)
+		if err != nil {
+			return nil, presenceSourceError("source_connection")
+		}
+		return conn, nil
+	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
 	}
 	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil || len(addresses) == 0 {
-		return nil, errors.New("source DNS unavailable")
+		return nil, presenceSourceError("source_dns")
 	}
 	// Reject mixed public/private DNS answers rather than selecting around a forbidden address.
 	for _, ip := range addresses {
 		if !publicPresenceIP(ip) {
-			return nil, errors.New("non-public source address")
+			return nil, presenceSourceError("source_private")
 		}
 	}
 	var dialer net.Dialer
@@ -143,7 +203,7 @@ func dialPresence(ctx context.Context, network, address string) (net.Conn, error
 			return conn, nil
 		}
 	}
-	return nil, errors.New("source connection failed")
+	return nil, presenceSourceError("source_connection")
 }
 
 func newPresenceClient() *http.Client {
@@ -158,38 +218,56 @@ func newPresenceClient() *http.Client {
 	}
 }
 
-func fetchPresence(ctx context.Context, client *http.Client, template, id, date string, zone *time.Location) (bool, error) {
+func fetchPresence(ctx context.Context, client *http.Client, template, id, date string, zone *time.Location, token string) (bool, error) {
+	if !validPresenceToken(token) {
+		return false, errors.New("invalid source credential")
+	}
 	u, err := presenceURL(template, id, date)
 	if err != nil {
-		return false, err
+		var code presenceSourceError
+		if errors.As(err, &code) {
+			return false, code
+		}
+		return false, presenceSourceError("source_url")
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return false, err
 	}
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
 	r.Header.Set("Accept", "application/json")
 	response, err := client.Do(r)
 	if err != nil {
-		return false, errors.New("source request failed")
+		var code presenceSourceError
+		if errors.As(err, &code) {
+			return false, code
+		}
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			return false, presenceSourceError("source_timeout")
+		}
+		return false, presenceSourceError("source_connection")
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return false, errors.New("source returned unsuccessful status")
+		return false, presenceSourceError(fmt.Sprintf("source_http_%d", response.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 65537))
 	if err != nil || len(body) > 65536 {
-		return false, errors.New("invalid source response size")
+		return false, presenceSourceError("source_size")
 	}
 	var payload struct {
 		Times *[]string `json:"times"`
 	}
 	if json.Unmarshal(body, &payload) != nil || payload.Times == nil || len(*payload.Times) > 512 {
-		return false, errors.New("invalid source times")
+		return false, presenceSourceError("source_times")
 	}
 	for _, value := range *payload.Times {
 		stamp, err := time.Parse(time.RFC3339, value)
 		if err != nil || stamp.In(zone).Format("2006-01-02") != date {
-			return false, errors.New("invalid source timestamp")
+			return false, presenceSourceError("source_timestamp")
 		}
 	}
 	return len(*payload.Times) > 0, nil
@@ -209,11 +287,10 @@ type presenceCache struct {
 	requests chan struct{}
 	client   *http.Client
 	zone     *time.Location
-	now      func() time.Time
 }
 
 func newPresenceCache(zone *time.Location) *presenceCache {
-	return &presenceCache{entries: make(map[[32]byte]*presenceCacheEntry), slots: make(chan struct{}, 512), requests: make(chan struct{}, 4), client: newPresenceClient(), zone: zone, now: time.Now}
+	return &presenceCache{entries: make(map[[32]byte]*presenceCacheEntry), slots: make(chan struct{}, 512), requests: make(chan struct{}, 4), client: newPresenceClient(), zone: zone}
 }
 
 func (c *presenceCache) snapshot(config *presenceConfig, now time.Time) *presenceSnapshot {
@@ -225,7 +302,7 @@ func (c *presenceCache) snapshot(config *presenceConfig, now time.Time) *presenc
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, employee := range config.Employees {
-		key := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%d", config.URL, employee.ID, date, config.IntervalSeconds)))
+		key := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s", config.URL, employee.ID, date, config.sourceToken)))
 		entry := c.entries[key]
 		if entry == nil {
 			if len(c.entries) >= 4096 {
@@ -253,13 +330,14 @@ func (c *presenceCache) snapshot(config *presenceConfig, now time.Time) *presenc
 			c.entries[key] = entry
 		}
 		entry.lastUsed = now
-		if !now.Before(entry.next) {
+		if (entry.status.Present == nil || !*entry.status.Present) && !now.Before(entry.next) {
 			entry.status.Stale = true
 			if !entry.busy {
 				select {
 				case c.slots <- struct{}{}:
 					entry.busy = true
-					go c.refresh(entry, config.URL, employee.ID, date, time.Duration(config.IntervalSeconds)*time.Second)
+					entry.next = now.Add(time.Duration(config.IntervalSeconds) * time.Second)
+					go c.refresh(entry, config.URL, employee.ID, date, config.sourceToken)
 				default:
 				}
 			}
@@ -269,17 +347,16 @@ func (c *presenceCache) snapshot(config *presenceConfig, now time.Time) *presenc
 	return snapshot
 }
 
-func (c *presenceCache) refresh(entry *presenceCacheEntry, template, id, date string, interval time.Duration) {
+func (c *presenceCache) refresh(entry *presenceCacheEntry, template, id, date, token string) {
 	c.requests <- struct{}{}
 	defer func() { <-c.requests }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	present, err := fetchPresence(ctx, c.client, template, id, date, c.zone)
+	present, err := fetchPresence(ctx, c.client, template, id, date, c.zone, token)
 	c.mu.Lock()
 	if err == nil {
 		entry.status = presenceStatus{Present: &present}
 	}
-	entry.next = c.now().Add(interval)
 	entry.busy = false
 	<-c.slots
 	c.mu.Unlock()
@@ -313,6 +390,10 @@ func hidePresenceSource(c *displayConfig) {
 		if block.Presence != nil {
 			copy := *block.Presence
 			copy.URL = ""
+			copy.BearerToken = nil
+			copy.EncryptedBearerToken = ""
+			copy.HasBearerToken = false
+			copy.sourceToken = ""
 			block.Presence = &copy
 		}
 		return nil

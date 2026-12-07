@@ -392,12 +392,12 @@ export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24,
 }
 
 export function validPresence(presence) {
-  if (!presence || !Array.isArray(presence.employees) || presence.employees.length > 100 || typeof presence.url !== 'string' || new TextEncoder().encode(presence.url).length > 2048 || !presence.url.includes('{id}') || !presence.url.includes('{date}') || !Number.isInteger(presence.intervalSeconds) || presence.intervalSeconds < 30 || presence.intervalSeconds > 3600) return false;
+  if (!presence || !Array.isArray(presence.employees) || presence.employees.length > 100 || typeof presence.url !== 'string' || new TextEncoder().encode(presence.url).length > 2048 || !presence.url.includes('{id}') || !presence.url.includes('{date}') || !Number.isInteger(presence.intervalSeconds) || presence.intervalSeconds < 10 || presence.intervalSeconds > 3600) return false;
   try {
     const substituted = presence.url.replaceAll('{id}', 'employee').replaceAll('{date}', '2000-01-01');
     const url = new URL(substituted);
-    const authority = presence.url.match(/^https:\/\/([^/?#]+)/)?.[1];
-    if (!authority || /[{}]/.test(authority) || /[{}]/.test(decodeURIComponent(url.pathname + url.search)) || url.protocol !== 'https:' || url.username || url.password || url.hash || presence.url.includes('#')) return false;
+    const authority = presence.url.match(/^https?:\/\/([^/?#]+)/)?.[1];
+    if (!authority || /[{}]/.test(authority) || /[{}]/.test(decodeURIComponent(url.pathname + url.search)) || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash || presence.url.includes('#')) return false;
   } catch { return false; }
   const ids = new Set();
   return presence.employees.every(employee => {

@@ -4,7 +4,7 @@
   import { roomStatuses } from './kiosk-time.js';
   import { coalescedReload } from './reload.js';
   import DisplayCanvas from './DisplayCanvas.svelte';
-  import { defaultDisplayLayout, validDisplayConfig } from './display-layout.js';
+  import { defaultDisplayLayout, validDisplayConfig, flattenBlocks } from './display-layout.js';
   import { translate } from './i18n.js';
   let { id } = $props();
   let data = $state(null), config = $state({ blocks:defaultDisplayLayout }), zone = $state('UTC'), statuses = $state({}), clock = $state(new Date()), scheduleNow = $state(null), language = $state('vi'), error = $state(''), stale = $state(false), lastUpdated = $state(null);
@@ -39,7 +39,12 @@
     const invalidate = () => { events?.close(); events = null; generation++; stale = !!data; statuses = {}; scheduleNow = null; if (data) error = ['Mất kết nối. Lịch và đồng hồ có thể đã cũ.', 'Connection lost. Schedule and clock may be outdated.']; };
     const offline = () => { invalidate(); if (!data) error = ['Không thể kết nối hoặc thiết bị không còn hoạt động.', 'Connection lost or device is no longer active.']; };
     const visibility = () => { invalidate(); if (!document.hidden && navigator.onLine) { connect(); sync(); } };
-    connect(); sync(); const timer = setInterval(() => { tick(); sync(); }, 30000); const clockTimer = setInterval(tick, 1000);
+    let lastPoll = performance.now();
+    connect(); sync(); const timer = setInterval(() => {
+      tick();
+      const interval = flattenBlocks(config.blocks).some(({ block }) => block.type === 'presence') ? 10000 : 30000;
+      if (performance.now() - lastPoll >= interval) { lastPoll = performance.now(); sync(); }
+    }, 1000); const clockTimer = setInterval(tick, 1000);
     window.addEventListener('offline', offline); window.addEventListener('online', visibility); window.addEventListener('pagehide', invalidate); window.addEventListener('pageshow', visibility); document.addEventListener('visibilitychange', visibility);
     return () => { invalidate(); clearInterval(timer); clearInterval(clockTimer); window.removeEventListener('offline', offline); window.removeEventListener('online', visibility); window.removeEventListener('pagehide', invalidate); window.removeEventListener('pageshow', visibility); document.removeEventListener('visibilitychange', visibility); };
   });
