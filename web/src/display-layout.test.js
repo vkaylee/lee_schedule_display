@@ -793,7 +793,7 @@ const visibleParts = {
   status: { component: widgetComps.StatusWidget, props: { status: 'Đang họp', statusText: 'Busy', schedule: { current: { starts: nowSec - 300, ends: nowSec + 600, title: 'Meeting', organizer: 'Alex' } }, scheduleNow: nowSec, language: 'en' }, parts: { pill: 'status-pill', title: 'status-booking-title', organizer: 'status-booking-organizer', until: 'status-until', remaining: 'status-remaining', progress: 'status-progress' } },
   upcoming: { component: widgetComps.UpcomingWidget, props: { status: 'Trống', schedule: { upcoming: [{ starts: nowSec + 600, ends: nowSec + 1200, title: 'Meeting', organizer: 'Alex' }] }, scheduleNow: nowSec, language: 'en' }, parts: { count: 'upcoming-count', title: 'upcoming-title', organizer: 'upcoming-organizer', relative: 'upcoming-relative', duration: 'upcoming-duration' } },
   footer: { component: widgetComps.FooterWidget, props: { data: {}, zone: 'UTC' }, parts: { badge: 'footer-badge', zone: 'footer-zone' } },
-  presence: { component: widgetComps.PresenceWidget, props: { block: { presence: { employees: [{ id: '001', name: 'Name' }] } } }, parts: { heading: 'presence-kicker', count: 'presence-count', id: 'presence-id' } },
+  presence: { component: widgetComps.PresenceWidget, props: { block: { presence: { employees: [{ id: '001', name: 'Name', contact: '0901234567' }] } } }, parts: { heading: 'presence-kicker', count: 'presence-count', id: 'presence-id', contact: 'presence-contact' } },
 };
 for (const [type, { component, props, parts }] of Object.entries(visibleParts)) {
   for (const [part, selector] of Object.entries(parts)) {
@@ -833,7 +833,13 @@ assert.equal(layoutHelpers.validPresence({ ...presenceConfig, intervalSeconds: 9
 assert.equal(layoutHelpers.validPresenceBlocks([{ type: 'group', children: [{ type: 'presence', presence: { ...presenceConfig, url: '' } }] }]), false);
 assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 1, h: 1 }]), true);
 assert.equal(validDisplayLayout([{ type: 'presence', id: 'bad', x: 0, y: 0, w: 1, h: 1 }]), false);
-assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['heading', 'count', 'id'], partStyles: { heading: { textColor: '#112233', fontScale: 105 }, count: { textColor: '#223344', fontScale: 110 }, id: { textColor: '#334455', fontScale: 95 }, name: { textColor: '#0f172a', fontScale: 120 }, status: { textColor: '#065f46', fontScale: 115 } } }]), true);
+assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: '001', name: 'Name', contact: '+84 901 234 567' }] }), true);
+for (const contact of [' 0901', '0901\n0902', '0901\r0902', '0901\0', 'é'.repeat(65)]) {
+  assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: '001', name: 'Name', contact }] }), false);
+}
+assert.match(render(widgetComps.PresenceWidget, { props: { block: { presence: { ...presenceConfig, employees: [{ id: '001', name: 'Name', contact: '0901234567' }] } } } }).body, /class="presence-list\b[^"]*\bhas-contact\b/);
+assert.doesNotMatch(render(widgetComps.PresenceWidget, { props: { block: { hideParts: ['contact'], presence: { ...presenceConfig, employees: [{ id: '001', name: 'Name', contact: '0901234567' }] } } } }).body, /\bhas-contact\b/);
+assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['heading', 'count', 'id', 'contact'], partStyles: { heading: { textColor: '#112233', fontScale: 105 }, count: { textColor: '#223344', fontScale: 110 }, id: { textColor: '#334455', fontScale: 95 }, name: { textColor: '#0f172a', fontScale: 120 }, contact: { textColor: '#475569', fontScale: 90 }, status: { textColor: '#065f46', fontScale: 115 } } }]), true);
 for (const badPresence of [
   { type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['name'] },
   { type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['status'] },

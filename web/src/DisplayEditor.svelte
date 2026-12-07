@@ -831,12 +831,15 @@
               <fieldset class="presence-roster" disabled={!isAdmin}><legend>{t('Nhân viên', 'Employees')} ({block.presence?.employees?.length || 0}/100)</legend>
                 {#each block.presence?.employees || [] as employee, index (index)}
                   <div class="presence-emp-row">
-                    <label>{t('Mã nhân viên', 'Employee ID')} <input class="mono" value={employee.id} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, id: e.currentTarget.value } : row) } })} /></label>
-                    <label>{t('Tên', 'Name')} <textarea rows="2" value={employee.name} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, name: e.currentTarget.value } : row) } })}></textarea></label>
+                    <div class="presence-emp-fields">
+                      <label>{t('Mã nhân viên', 'Employee ID')} <input class="mono" value={employee.id} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, id: e.currentTarget.value } : row) } })} /></label>
+                      <label>{t('Liên hệ', 'Contact')} <input type="text" placeholder={t('SĐT, máy nhánh…', 'Phone, ext…')} value={employee.contact || ''} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, contact: e.currentTarget.value } : row) } })} /></label>
+                      <label class="presence-emp-name">{t('Tên', 'Name')} <textarea rows="2" value={employee.name} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, name: e.currentTarget.value } : row) } })}></textarea></label>
+                    </div>
                     <button type="button" class="icon-mini-btn is-danger" aria-label={`${t('Xóa nhân viên', 'Remove employee')} ${index + 1}`} title={`${t('Xóa nhân viên', 'Remove employee')} ${index + 1}`} onclick={() => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.filter((_, i) => i !== index) } })}>×</button>
                   </div>
                 {/each}
-                <button type="button" class="secondary presence-add-btn" disabled={(block.presence?.employees?.length || 0) >= 100} onclick={() => replace(selected, { presence: { ...block.presence, employees: [...(block.presence?.employees || []), { id: '', name: '' }] } })}><Icon name="plus" /><span>{t('Thêm nhân viên', 'Add employee')}</span></button>
+                <button type="button" class="secondary presence-add-btn" disabled={(block.presence?.employees?.length || 0) >= 100} onclick={() => replace(selected, { presence: { ...block.presence, employees: [...(block.presence?.employees || []), { id: '', name: '', contact: '' }] } })}><Icon name="plus" /><span>{t('Thêm nhân viên', 'Add employee')}</span></button>
               </fieldset>
               {#if isAdmin}
                 <div class="presence-test-bar">
@@ -1832,13 +1835,24 @@
 
   .presence-emp-row {
     display: grid;
-    grid-template-columns: minmax(5.5rem, 0.72fr) minmax(0, 1.28fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    gap: 0.4rem;
-    padding: 0.45rem 0.5rem;
+    gap: 0.45rem;
+    padding: 0.5rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-surface);
+  }
+
+  .presence-emp-fields {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 0.85fr) minmax(0, 1.15fr);
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .presence-emp-name {
+    grid-column: 1 / -1;
   }
 
   .presence-emp-row label {

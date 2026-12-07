@@ -22,6 +22,7 @@
   }));
   let presentCount = $derived(rows.filter(row => row.state === 'present').length);
   let knownCount = $derived(rows.filter(row => row.state !== 'unknown').length);
+  let hasAnyContact = $derived(hasPart('contact') && rows.some(row => Boolean(row.employee.contact)));
   let allRowsStale = $derived(rows.length > 0 && rows.every(row => row.status?.stale));
   let showBannerStale = $derived(stale || allRowsStale);
 
@@ -98,6 +99,7 @@
 {:else}
   <ul
     class="presence-list"
+    class:has-contact={hasAnyContact}
     aria-label={t('Hiện diện', 'Presence')}
     use:fitPresence={{ rows, block, showBannerStale, more: t('nhân viên khác', 'more employees') }}
   >
@@ -109,6 +111,12 @@
             <span class="presence-id mono">{row.employee.id}</span>
           {/if}
         </div>
+        {#if hasPart('contact') && row.employee.contact}
+          <div class="presence-contact">
+            <Icon name="phone" class="presence-contact-icon" />
+            <span class="presence-contact-text">{row.employee.contact}</span>
+          </div>
+        {/if}
         <div class="presence-status-wrap">
           <span class="presence-badge is-{row.state}">
             {#if row.state === 'present'}
@@ -279,13 +287,39 @@
   }
   .presence-status-wrap {
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 0.24rem;
     justify-self: end;
     min-width: 0;
+  }
+  .presence-contact {
+    grid-column: 1;
+    grid-row: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    max-width: 100%;
+    justify-self: start;
+    font-size: calc(clamp(0.72rem, 2.4cqi, 0.86rem) * var(--w-font-scale, 1) * var(--p-contact-scale, 1));
+    font-weight: 550;
+    letter-spacing: calc(var(--w-ls, 0) * 0.01em);
+    line-height: 1.3;
+    color: var(--p-contact-fg, var(--ink-secondary, #334155));
+  }
+  .presence-contact-text {
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  :global(.presence-contact-icon) {
+    width: 0.92em !important;
+    height: 0.92em !important;
+    flex-shrink: 0;
+    opacity: 0.72;
   }
   .presence-badge {
     display: inline-flex;
@@ -374,6 +408,9 @@
   :global(.block.has-custom-fg) .presence-id {
     color: var(--p-id-fg, color-mix(in srgb, var(--w-fg) 72%, transparent));
   }
+  :global(.block.has-custom-fg) .presence-contact {
+    color: var(--p-contact-fg, color-mix(in srgb, var(--w-fg) 80%, transparent));
+  }
   :global(.block.has-custom-fg) .presence-more,
   :global(.block.has-custom-fg) .presence-empty,
   :global(.block.has-custom-fg) .presence-empty-box {
@@ -457,7 +494,8 @@
   }
   :global(.block.widget-presence.sublayout-reverse) .presence-status-wrap {
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
     justify-self: start;
     align-items: flex-start;
   }
@@ -467,6 +505,13 @@
     justify-self: end;
     align-items: flex-end;
     text-align: right;
+  }
+  :global(.block.widget-presence.sublayout-reverse) .presence-contact {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    text-align: right;
+    flex-direction: row-reverse;
   }
 
   :global(.block.widget-presence.sublayout-compact) {
@@ -484,6 +529,39 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.15rem 0.5rem;
+  }
+
+  @container (min-width: 480px) {
+    .presence-list.has-contact .presence-item {
+      grid-template-columns: minmax(0, 1fr) minmax(7.5rem, 0.6fr) auto;
+    }
+    .presence-list.has-contact .presence-contact {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: start;
+    }
+    .presence-list.has-contact .presence-status-wrap {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-item {
+      grid-template-columns: auto minmax(7.5rem, 0.6fr) minmax(0, 1fr);
+    }
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-status-wrap {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-contact {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: end;
+      text-align: right;
+      flex-direction: row-reverse;
+    }
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-identity {
+      grid-column: 3;
+      grid-row: 1;
+    }
   }
 
   @container (min-width: 560px) {
@@ -512,31 +590,51 @@
   }
 
   @container (max-width: 270px) {
-    .presence-item {
+    .presence-item,
+    .presence-list.has-contact .presence-item {
       grid-template-columns: minmax(0, 1fr);
     }
-    .presence-status-wrap {
+    .presence-contact,
+    .presence-list.has-contact .presence-contact {
       grid-column: 1;
       grid-row: 2;
       justify-self: start;
+    }
+    .presence-status-wrap,
+    .presence-list.has-contact .presence-status-wrap {
+      grid-column: 1;
+      grid-row: 3;
+      justify-self: start;
       align-items: flex-start;
+      align-self: auto;
     }
     .presence-badge {
       white-space: normal;
     }
-    :global(.block.widget-presence.sublayout-reverse) .presence-item {
+    :global(.block.widget-presence.sublayout-reverse) .presence-item,
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-item {
       grid-template-columns: minmax(0, 1fr);
     }
-    :global(.block.widget-presence.sublayout-reverse) .presence-identity {
+    :global(.block.widget-presence.sublayout-reverse) .presence-identity,
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-identity {
       grid-column: 1;
       grid-row: 1;
       justify-self: stretch;
       align-items: flex-start;
       text-align: left;
     }
-    :global(.block.widget-presence.sublayout-reverse) .presence-status-wrap {
+    :global(.block.widget-presence.sublayout-reverse) .presence-contact,
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-contact {
       grid-column: 1;
       grid-row: 2;
+      justify-self: start;
+      text-align: left;
+      flex-direction: row;
+    }
+    :global(.block.widget-presence.sublayout-reverse) .presence-status-wrap,
+    :global(.block.widget-presence.sublayout-reverse) .presence-list.has-contact .presence-status-wrap {
+      grid-column: 1;
+      grid-row: 3;
     }
   }
 </style>

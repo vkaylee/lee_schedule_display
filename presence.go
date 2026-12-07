@@ -23,8 +23,9 @@ type presenceSourceError string
 func (e presenceSourceError) Error() string { return string(e) }
 
 type presenceEmployee struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Contact string `json:"contact,omitempty"`
 }
 
 type presenceConfig struct {
@@ -59,7 +60,7 @@ func validPresenceConfig(c *presenceConfig) bool {
 	}
 	seen := make(map[string]bool)
 	for _, employee := range c.Employees {
-		if employee.ID == "" || employee.Name == "" || strings.TrimSpace(employee.ID) != employee.ID || strings.TrimSpace(employee.Name) != employee.Name || len(employee.ID) > 64 || len(employee.Name) > 128 || seen[employee.ID] || strings.ContainsAny(employee.ID, "\x00\r\n") || strings.ContainsRune(employee.Name, '\x00') {
+		if employee.ID == "" || employee.Name == "" || strings.TrimSpace(employee.ID) != employee.ID || strings.TrimSpace(employee.Name) != employee.Name || strings.TrimSpace(employee.Contact) != employee.Contact || len(employee.ID) > 64 || len(employee.Name) > 128 || len(employee.Contact) > 128 || seen[employee.ID] || strings.ContainsAny(employee.ID, "\x00\r\n") || strings.ContainsRune(employee.Name, '\x00') || strings.ContainsAny(employee.Contact, "\x00\r\n") {
 			return false
 		}
 		seen[employee.ID] = true

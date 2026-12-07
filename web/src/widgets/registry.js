@@ -8,6 +8,7 @@ export const WIDGET_DEFS = {
       { id: 'count', hideable: true, label: ['Số người có mặt', 'Present count'] },
       { id: 'id', hideable: true, label: ['Mã nhân viên', 'Employee ID'] },
       { id: 'name', hideable: false, label: ['Tên nhân viên', 'Employee name'] },
+      { id: 'contact', hideable: true, label: ['Liên hệ', 'Contact'] },
       { id: 'status', hideable: false, label: ['Trạng thái', 'Status text'] }
     ]
   },

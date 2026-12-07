@@ -401,9 +401,9 @@ export function validPresence(presence) {
   } catch { return false; }
   const ids = new Set();
   return presence.employees.every(employee => {
-    if (!employee || typeof employee.id !== 'string' || typeof employee.name !== 'string') return false;
-    const id = employee.id.trim(), name = employee.name.trim();
-    if (!id || !name || id !== employee.id || name !== employee.name || ['\0', '\r', '\n'].some(char => id.includes(char)) || name.includes('\0') || new TextEncoder().encode(id).length > 64 || new TextEncoder().encode(name).length > 128 || ids.has(id)) return false;
+    if (!employee || typeof employee.id !== 'string' || typeof employee.name !== 'string' || (employee.contact !== undefined && typeof employee.contact !== 'string')) return false;
+    const id = employee.id.trim(), name = employee.name.trim(), contact = (employee.contact ?? '').trim();
+    if (!id || !name || id !== employee.id || name !== employee.name || (employee.contact !== undefined && contact !== employee.contact) || ['\0', '\r', '\n'].some(char => id.includes(char) || contact.includes(char)) || name.includes('\0') || new TextEncoder().encode(id).length > 64 || new TextEncoder().encode(name).length > 128 || new TextEncoder().encode(contact).length > 128 || ids.has(id)) return false;
     ids.add(id);
     return true;
   });

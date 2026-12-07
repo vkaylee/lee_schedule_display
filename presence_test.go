@@ -80,6 +80,10 @@ func TestPresenceConfigAndURL(t *testing.T) {
 		func(c *presenceConfig) { c.Employees[0].Name = " Name" },
 		func(c *presenceConfig) { c.Employees[0].Name = "Name\n" },
 		func(c *presenceConfig) { c.Employees[0].Name = strings.Repeat("é", 65) },
+		func(c *presenceConfig) { c.Employees[0].Contact = " 0901234567" },
+		func(c *presenceConfig) { c.Employees[0].Contact = "0901234567\n123" },
+		func(c *presenceConfig) { c.Employees[0].Contact = "0901234567\x00123" },
+		func(c *presenceConfig) { c.Employees[0].Contact = strings.Repeat("é", 65) },
 		func(c *presenceConfig) { c.IntervalSeconds = 9 },
 		func(c *presenceConfig) { c.IntervalSeconds = 3601 },
 	} {
