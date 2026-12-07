@@ -27,7 +27,7 @@
         const allocation = node.parentElement;
         const style = getComputedStyle(node);
         const allocationClipped = allocation?.classList.contains('spaced') && (node.offsetWidth + parseFloat(style.marginLeft) + parseFloat(style.marginRight) > allocation.clientWidth + 1 || node.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom) > allocation.clientHeight + 1);
-        const overflow = allocationClipped || node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1 || [...node.querySelectorAll('.clock-zone, .clock-date, .branding-name, .room-name, .status-booking-title, .status-booking-organizer span, .upcoming-title, .upcoming-organizer span')].some(part => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1);
+        const overflow = allocationClipped || node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1 || [...node.querySelectorAll('.presence-more:not([hidden])')].length > 0 || [...node.querySelectorAll('.clock-zone, .clock-date, .branding-name, .room-name, .status-booking-title, .status-booking-organizer span, .upcoming-title, .upcoming-organizer span, .presence-name')].some(part => part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1);
         if (Boolean(clipped[blockKey]) !== overflow) {
           clipped = { ...clipped, [blockKey]: overflow };
           onclipping(blockKey, overflow, block.type);

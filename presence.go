@@ -59,7 +59,7 @@ func validPresenceConfig(c *presenceConfig) bool {
 	}
 	seen := make(map[string]bool)
 	for _, employee := range c.Employees {
-		if employee.ID == "" || employee.Name == "" || strings.TrimSpace(employee.ID) != employee.ID || strings.TrimSpace(employee.Name) != employee.Name || len(employee.ID) > 64 || len(employee.Name) > 128 || seen[employee.ID] || strings.ContainsAny(employee.ID+employee.Name, "\x00\r\n") {
+		if employee.ID == "" || employee.Name == "" || strings.TrimSpace(employee.ID) != employee.ID || strings.TrimSpace(employee.Name) != employee.Name || len(employee.ID) > 64 || len(employee.Name) > 128 || seen[employee.ID] || strings.ContainsAny(employee.ID, "\x00\r\n") || strings.ContainsRune(employee.Name, '\x00') {
 			return false
 		}
 		seen[employee.ID] = true

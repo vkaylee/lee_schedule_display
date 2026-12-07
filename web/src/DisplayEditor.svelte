@@ -1,5 +1,5 @@
 <script>
-  import { apiFetch } from './api.js';
+  import { apiFetch, displaySaveError } from './api.js';
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
@@ -174,7 +174,7 @@
   let previewData = $derived({
     presence: {
       date: new Intl.DateTimeFormat('en-CA', { timeZone: zone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(previewNow * 1000)),
-      employees: Object.fromEntries(tree.filter(({ block: b }) => b.type === 'presence').flatMap(({ block: b }) => (b.presence?.employees || []).map((employee, index) => [employee.id, { present: index % 2 === 0, stale: false }])))
+      employees: Object.fromEntries(tree.filter(({ block: b }) => b.type === 'presence').flatMap(({ block: b }) => (b.presence?.employees || []).filter(employee => employee.id.trim()).map((employee, index) => [employee.id.trim(), { present: index % 2 === 0, stale: false }])))
     },
     rooms: Object.fromEntries(rooms.map(room => [room.id, {
       room: room.name,
@@ -290,7 +290,7 @@
     const blocks = target ? updateBlock(config.blocks, key(target), b => ({ ...b, children: [...b.children, layer] })) : [...config.blocks, layer];
     if (!validDisplayLayout(blocks, grid.cols, config.width ? grid.rows : 24)) { setMessage('Cây widget tối đa 4 cấp; chọn khung cha khác.', 'Widget tree supports at most 4 levels; select another parent.'); return; }
     config = { ...config, ...(type === 'container' ? { version: 2 } : {}), blocks };
-    selectLayer(key(layer)); popoverTab = 'style'; setMessage('');
+    selectLayer(key(layer)); popoverTab = type === 'presence' ? 'details' : 'style'; setMessage('');
   }
   function reorder(delta) {
     config = { ...config, blocks: reorderBlock(config.blocks, selected, delta) };
@@ -443,7 +443,11 @@
         return;
       }
       const response = await apiFetch(`/api/devices/${device.id}/display`, { method:'POST', headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':csrf }, body:submitted });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const reason = await response.text().catch(() => '');
+        setMessage(...displaySaveError(response.status, reason));
+        return;
+      }
       const baseline = JSON.parse(submitted);
       for (const { block: sent } of flattenBlocks(baseline.blocks).filter(({ block: b }) => b.type === 'presence' && b.presence?.bearerToken !== undefined)) {
         const token = sent.presence.bearerToken;
@@ -458,7 +462,7 @@
       saved = JSON.stringify(baseline);
       if (JSON.stringify(config) === saved) setMessage('Đã lưu bố cục.', 'Layout saved.', 'success');
       else setMessage('Đã lưu phiên bản trước; còn thay đổi chưa lưu.', 'Saved earlier revision; unsaved changes remain.', 'warning');
-    } catch { setMessage('Không thể lưu. Kiểm tra thông tin và thử lại.', 'Could not save. Check the details and try again.'); } finally { busy = false; }
+    } catch { setMessage(...displaySaveError(0)); } finally { busy = false; }
   }
   async function close() { if (!config || (!resolutionPending && JSON.stringify(config) === saved) || await confirmDialog.ask(t('Bỏ các thay đổi chưa lưu?', 'Discard unsaved changes?'))) onclose(); }
   onMount(() => {
@@ -803,35 +807,42 @@
           {:else if popoverTab === 'details'}
             {#if block.type === 'presence'}
               {#if isAdmin}
-                <label>{t('URL nguồn HTTP/HTTPS', 'HTTP/HTTPS source URL')} <input type="url" value={block.presence?.url || ''} placeholder={'https://example.com/?id={id}&date={date}'} oninput={(e) => replace(selected, { presence: { ...block.presence, url: e.currentTarget.value } })} /></label>
-                <p>{t('URL phải chứa {id} và {date}. Không đưa thông tin bí mật vào URL.', 'URL must contain {id} and {date}. Do not put secrets in the URL.')}</p>
-                <label>{t('Bearer token mới', 'New Bearer token')} <input type="password" autocomplete="off" maxlength="4096" value={block.presence?.bearerToken || ''} oninput={(e) => { const presence = { ...block.presence }; if (e.currentTarget.value) presence.bearerToken = e.currentTarget.value; else delete presence.bearerToken; replace(selected, { presence }); }} /></label>
-                <p role="status">{block.presence?.bearerToken === '' ? t('Token sẽ bị xóa khi lưu.', 'Token will be cleared on save.') : block.presence?.hasBearerToken ? t('Đã cấu hình token.', 'Token configured.') : t('Chưa cấu hình token.', 'No token configured.')}</p>
-                <button type="button" class="secondary" onclick={() => replace(selected, { presence: { ...block.presence, bearerToken: '' } })}>{t('Xóa Bearer token', 'Clear Bearer token')}</button>
-                <p class="stage-hint">{t('Đổi URL yêu cầu thay thế hoặc xóa token đã lưu.', 'Changing the URL requires replacing or clearing the saved token.')}</p>
-                {#if block.presence?.url?.toLowerCase().startsWith('http:')}
-                  <p role="status">{t('HTTP không mã hóa ID nhân viên hoặc dữ liệu trả về. Ưu tiên HTTPS.', 'HTTP does not encrypt employee IDs or responses. Prefer HTTPS.')}</p>
-                  {#if block.presence?.bearerToken ? true : block.presence?.bearerToken === undefined && block.presence?.hasBearerToken}
-                    <p class="contrast-warn" role="status">{t('Bearer token được truyền không mã hóa qua HTTP và có thể bị chặn. Ưu tiên HTTPS.', 'Bearer token is transmitted unencrypted over HTTP and may be intercepted. Prefer HTTPS.')}</p>
-                  {/if}
-                {/if}
-                <label>{t('Chu kỳ cập nhật (giây)', 'Refresh interval (seconds)')} <input type="number" min="10" max="3600" step="1" value={block.presence?.intervalSeconds ?? 10} oninput={(e) => replace(selected, { presence: { ...block.presence, intervalSeconds: Number(e.currentTarget.value) } })} /></label>
-              {:else}
-                <p>{t('Chỉ quản trị viên được thay đổi nguồn.', 'Only administrators can change the source.')}</p>
-              {/if}
-              <fieldset disabled={!isAdmin}><legend>{t('Nhân viên', 'Employees')}</legend>
-                {#each block.presence?.employees || [] as employee, index (index)}
-                  <div class="grid-2">
-                    <label>{t('Mã nhân viên', 'Employee ID')} <input value={employee.id} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, id: e.currentTarget.value } : row) } })} /></label>
-                    <label>{t('Tên', 'Name')} <input value={employee.name} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, name: e.currentTarget.value } : row) } })} /></label>
+                <div class="presence-section">
+                  <span class="prop-label">{t('Thiết lập nguồn', 'Source settings')}</span>
+                  <label>{t('URL nguồn HTTP/HTTPS', 'HTTP/HTTPS source URL')} <input type="url" value={block.presence?.url || ''} placeholder={'https://example.com/?id={id}&date={date}'} oninput={(e) => replace(selected, { presence: { ...block.presence, url: e.currentTarget.value } })} /></label>
+                  <p class="stage-hint">{t('URL phải chứa {id} và {date}. Không đưa thông tin bí mật vào URL.', 'URL must contain {id} and {date}. Do not put secrets in the URL.')}</p>
+                  <label>{t('Bearer token mới', 'New Bearer token')} <input type="password" autocomplete="off" maxlength="4096" value={block.presence?.bearerToken || ''} oninput={(e) => { const presence = { ...block.presence }; if (e.currentTarget.value) presence.bearerToken = e.currentTarget.value; else delete presence.bearerToken; replace(selected, { presence }); }} /></label>
+                  <div class="presence-token-row">
+                    <span class="presence-token-state" class:is-set={block.presence?.hasBearerToken && block.presence?.bearerToken !== ''} class:is-clearing={block.presence?.bearerToken === ''} role="status">{block.presence?.bearerToken === '' ? t('Token sẽ bị xóa khi lưu.', 'Token will be cleared on save.') : block.presence?.hasBearerToken ? t('Đã cấu hình token.', 'Token configured.') : t('Chưa cấu hình token.', 'No token configured.')}</span>
+                    <button type="button" class="secondary presence-clear-btn" disabled={block.presence?.bearerToken === '' || (!block.presence?.hasBearerToken && !block.presence?.bearerToken)} onclick={() => replace(selected, { presence: { ...block.presence, bearerToken: '' } })}>{t('Xóa Bearer token', 'Clear Bearer token')}</button>
                   </div>
-                  <button type="button" class="secondary" aria-label={`${t('Xóa nhân viên', 'Remove employee')} ${index + 1}`} onclick={() => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.filter((_, i) => i !== index) } })}>{t('Xóa', 'Delete')}</button>
+                  <p class="stage-hint">{t('Đổi URL yêu cầu thay thế hoặc xóa token đã lưu.', 'Changing the URL requires replacing or clearing the saved token.')}</p>
+                  {#if block.presence?.url?.toLowerCase().startsWith('http:')}
+                    <p class="contrast-warn" role="status">{t('HTTP không mã hóa ID nhân viên hoặc dữ liệu trả về. Ưu tiên HTTPS.', 'HTTP does not encrypt employee IDs or responses. Prefer HTTPS.')}</p>
+                    {#if block.presence?.bearerToken ? true : block.presence?.bearerToken === undefined && block.presence?.hasBearerToken}
+                      <p class="contrast-warn" role="status">{t('Bearer token được truyền không mã hóa qua HTTP và có thể bị chặn. Ưu tiên HTTPS.', 'Bearer token is transmitted unencrypted over HTTP and may be intercepted. Prefer HTTPS.')}</p>
+                    {/if}
+                  {/if}
+                  <label>{t('Chu kỳ cập nhật (giây)', 'Refresh interval (seconds)')} <input type="number" min="10" max="3600" step="1" value={block.presence?.intervalSeconds ?? 10} oninput={(e) => replace(selected, { presence: { ...block.presence, intervalSeconds: Number(e.currentTarget.value) } })} /></label>
+                </div>
+              {:else}
+                <p class="stage-hint">{t('Chỉ quản trị viên được thay đổi nguồn.', 'Only administrators can change the source.')}</p>
+              {/if}
+              <fieldset class="presence-roster" disabled={!isAdmin}><legend>{t('Nhân viên', 'Employees')} ({block.presence?.employees?.length || 0}/100)</legend>
+                {#each block.presence?.employees || [] as employee, index (index)}
+                  <div class="presence-emp-row">
+                    <label>{t('Mã nhân viên', 'Employee ID')} <input class="mono" value={employee.id} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, id: e.currentTarget.value } : row) } })} /></label>
+                    <label>{t('Tên', 'Name')} <textarea rows="2" value={employee.name} oninput={(e) => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.map((row, i) => i === index ? { ...row, name: e.currentTarget.value } : row) } })}></textarea></label>
+                    <button type="button" class="icon-mini-btn is-danger" aria-label={`${t('Xóa nhân viên', 'Remove employee')} ${index + 1}`} title={`${t('Xóa nhân viên', 'Remove employee')} ${index + 1}`} onclick={() => replace(selected, { presence: { ...block.presence, employees: block.presence.employees.filter((_, i) => i !== index) } })}>×</button>
+                  </div>
                 {/each}
-                <button type="button" class="secondary" disabled={(block.presence?.employees?.length || 0) >= 100} onclick={() => replace(selected, { presence: { ...block.presence, employees: [...(block.presence?.employees || []), { id: '', name: '' }] } })}>{t('Thêm nhân viên', 'Add employee')}</button>
+                <button type="button" class="secondary presence-add-btn" disabled={(block.presence?.employees?.length || 0) >= 100} onclick={() => replace(selected, { presence: { ...block.presence, employees: [...(block.presence?.employees || []), { id: '', name: '' }] } })}><Icon name="plus" /><span>{t('Thêm nhân viên', 'Add employee')}</span></button>
               </fieldset>
               {#if isAdmin}
-                <button type="button" class="secondary" disabled={testBusy || !block.presence?.employees?.length || !validPresenceBlocks([block])} onclick={testPresence}>{testBusy ? t('Đang kiểm tra…', 'Testing…') : t('Kiểm tra nguồn', 'Test source')}</button>
-                <p role="status">{#if testBusy}{t('Đang kiểm tra nguồn bằng nhân viên đầu tiên.', 'Testing source with the first employee.')}{:else if testResult?.error}{presenceTestError(testResult.error)}{:else if testResult}{testResult.employeeId} · {testResult.date} · {testResult.present ? t('Đã có mặt', 'Present') : t('Chưa có mặt', 'Not yet present')}{/if}</p>
+                <div class="presence-test-bar">
+                  <button type="button" class="secondary" disabled={testBusy || !block.presence?.employees?.length || !validPresenceBlocks([block])} onclick={testPresence}>{testBusy ? t('Đang kiểm tra…', 'Testing…') : t('Kiểm tra nguồn', 'Test source')}</button>
+                  <p class="presence-test-status" class:is-ok={testResult && !testResult.error} class:is-err={Boolean(testResult?.error)} role="status">{#if testBusy}{t('Đang kiểm tra nguồn bằng nhân viên đầu tiên.', 'Testing source with the first employee.')}{:else if testResult?.error}{presenceTestError(testResult.error)}{:else if testResult}{testResult.employeeId} · {testResult.date} · {testResult.present ? t('Đã có mặt', 'Present') : t('Chưa có mặt', 'Not yet present')}{/if}</p>
+                </div>
               {/if}
             {/if}
             {#if block.type === 'branding'}
@@ -1768,6 +1779,131 @@
   .reset-widget-btn {
     width: 100%;
     font-size: 0.84rem;
+  }
+
+  .presence-section {
+    display: grid;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    min-width: 0;
+  }
+
+  .presence-section .stage-hint {
+    margin: 0;
+    font-size: 0.78rem;
+  }
+
+  .presence-token-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+
+  .presence-token-state {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .presence-token-state.is-set {
+    color: var(--success-ink, #065f46);
+  }
+
+  .presence-token-state.is-clearing {
+    color: var(--warning-ink, #92400e);
+  }
+
+  .presence-clear-btn {
+    min-height: 2rem !important;
+    padding: 0.28rem 0.65rem !important;
+    font-size: 0.8rem !important;
+  }
+
+  .presence-roster {
+    padding: 0.7rem;
+    gap: 0.5rem;
+    background: var(--bg-subtle);
+  }
+
+  .presence-emp-row {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 0.72fr) minmax(0, 1.28fr) auto;
+    align-items: start;
+    gap: 0.4rem;
+    padding: 0.45rem 0.5rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+  }
+
+  .presence-emp-row label {
+    font-size: 0.76rem;
+    gap: 0.2rem;
+  }
+
+  .presence-emp-row input,
+  .presence-emp-row textarea {
+    min-height: 2.15rem !important;
+    padding: 0.35rem 0.5rem !important;
+    font-size: 0.84rem !important;
+  }
+
+  .presence-emp-row input.mono {
+    font-size: 0.82rem !important;
+  }
+
+  .presence-emp-row textarea {
+    line-height: 1.3;
+    resize: vertical;
+  }
+
+  .presence-emp-row .icon-mini-btn {
+    min-width: 2.15rem !important;
+    min-height: 2.15rem !important;
+    margin-top: 1.3rem;
+  }
+
+  .presence-add-btn {
+    min-height: 2.25rem !important;
+    padding: 0.38rem 0.75rem !important;
+    font-size: 0.84rem !important;
+  }
+
+  .presence-test-bar {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .presence-test-status {
+    margin: 0;
+    padding: 0.5rem 0.65rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-subtle);
+    color: var(--ink-secondary);
+    font-size: 0.82rem;
+    font-weight: 500;
+  }
+
+  .presence-test-status:empty {
+    display: none;
+  }
+
+  .presence-test-status.is-ok {
+    background: var(--success-soft);
+    border-color: var(--success-border);
+    color: var(--success-ink);
+  }
+
+  .presence-test-status.is-err {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger-ink);
   }
 
   .coordinates {

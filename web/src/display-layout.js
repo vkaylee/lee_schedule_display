@@ -403,7 +403,7 @@ export function validPresence(presence) {
   return presence.employees.every(employee => {
     if (!employee || typeof employee.id !== 'string' || typeof employee.name !== 'string') return false;
     const id = employee.id.trim(), name = employee.name.trim();
-    if (!id || !name || id !== employee.id || name !== employee.name || ['\0', '\r', '\n'].some(char => (id + name).includes(char)) || new TextEncoder().encode(id).length > 64 || new TextEncoder().encode(name).length > 128 || ids.has(id)) return false;
+    if (!id || !name || id !== employee.id || name !== employee.name || ['\0', '\r', '\n'].some(char => id.includes(char)) || name.includes('\0') || new TextEncoder().encode(id).length > 64 || new TextEncoder().encode(name).length > 128 || ids.has(id)) return false;
     ids.add(id);
     return true;
   });

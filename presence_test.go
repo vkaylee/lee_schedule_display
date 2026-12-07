@@ -31,6 +31,18 @@ func TestPresenceConfigAndURL(t *testing.T) {
 	if !validPresenceConfig(config) {
 		t.Fatal("valid config rejected")
 	}
+	for _, name := range []string{"Nguyễn Văn\nAn", "Nguyễn Văn\r\nAn"} {
+		candidate := presenceTestConfig()
+		candidate.Employees[0].Name = name
+		if !validPresenceConfig(candidate) {
+			t.Fatal("multiline employee name rejected")
+		}
+		data, err := json.Marshal(candidate)
+		var decoded presenceConfig
+		if err != nil || json.Unmarshal(data, &decoded) != nil || decoded.Employees[0].Name != name {
+			t.Fatal("multiline employee name changed in JSON round trip")
+		}
+	}
 	for _, source := range []string{"http://source.example/{id}?date={date}", "http://source.example?id={id}&date={date}", "https://source.example/{id}?date={date}"} {
 		candidate := *config
 		candidate.URL = source
@@ -62,6 +74,12 @@ func TestPresenceConfigAndURL(t *testing.T) {
 		func(c *presenceConfig) { c.Employees = nil },
 		func(c *presenceConfig) { c.Employees = append(c.Employees, c.Employees[0]) },
 		func(c *presenceConfig) { c.Employees[0].ID = " " },
+		func(c *presenceConfig) { c.Employees[0].ID = "001\n002" },
+		func(c *presenceConfig) { c.Employees[0].ID = "001\r002" },
+		func(c *presenceConfig) { c.Employees[0].Name = "Name\x00Other" },
+		func(c *presenceConfig) { c.Employees[0].Name = " Name" },
+		func(c *presenceConfig) { c.Employees[0].Name = "Name\n" },
+		func(c *presenceConfig) { c.Employees[0].Name = strings.Repeat("é", 65) },
 		func(c *presenceConfig) { c.IntervalSeconds = 9 },
 		func(c *presenceConfig) { c.IntervalSeconds = 3601 },
 	} {

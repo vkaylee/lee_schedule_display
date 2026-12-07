@@ -1,5 +1,29 @@
 import assert from 'node:assert/strict';
-import { logoutFetch, logoutSucceeded, mutationRetryMessage, refreshOutcome, setCsrfToken, shouldReplayAfterRefresh, shouldRetryLogout, validateTokenLifetime } from './api.js';
+import { displaySaveError, logoutFetch, logoutSucceeded, mutationRetryMessage, refreshOutcome, setCsrfToken, shouldReplayAfterRefresh, shouldRetryLogout, validateTokenLifetime } from './api.js';
+
+for (const [status, reason, vi, en] of [
+  [503, 'source credential storage unavailable\n', /Bearer token.*PRESENCE_TOKEN_KEY/, /Bearer token.*PRESENCE_TOKEN_KEY/],
+  [400, 'replace or clear source credential when changing URL', /URL.*thay thế hoặc xóa Bearer token/, /URL.*replace or clear.*Bearer token/],
+  [400, 'invalid room', /phòng.*hoạt động/, /active room/],
+  [400, 'invalid request', /máy chủ từ chối cấu hình/i, /server rejected.*configuration/i],
+  [401, 'unauthorized', /đăng nhập/i, /sign in/i],
+  [403, 'forbidden', /quyền.*CSRF/, /permission.*CSRF/],
+  [404, '404 page not found', /thiết bị.*thu hồi/i, /device.*revoked/i],
+  [409, 'version conflict', /phiên bản.*tải lại/i, /version.*reload/i],
+  [413, '', /32 KiB/, /32 KiB/],
+  [500, 'internal error', /máy chủ.*HTTP 500/i, /server.*HTTP 500/i],
+  [502, '<html>secret upstream diagnostics</html>', /HTTP 502/, /HTTP 502/],
+  [0, '', /kết nối.*chưa xác nhận/i, /connection.*not confirmed/i],
+]) {
+  const messages = displaySaveError(status, reason);
+  assert.match(messages[0], vi);
+  assert.match(messages[1], en);
+  assert.match(messages[0], /Bản chỉnh.*giữ/);
+  assert.match(messages[1], /draft.*preserved/);
+  assert.ok(messages.every(message => !message.includes('secret upstream diagnostics')));
+}
+assert.match(displaySaveError(503, 'unknown')[1], /HTTP 503/);
+assert.doesNotMatch(displaySaveError(500, 'source credential storage unavailable')[1], /PRESENCE_TOKEN_KEY/);
 
 assert.equal(validateTokenLifetime({ access_minutes: 15, refresh_hours: 12 }), true);
 assert.equal(validateTokenLifetime({ access_minutes: 1, refresh_hours: 1 }), true);

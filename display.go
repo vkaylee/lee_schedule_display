@@ -304,6 +304,7 @@ var widgetHideParts = map[string]map[string]bool{
 	"status":   {"pill": true, "icon": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
 	"upcoming": {"count": true, "title": true, "organizer": true, "relative": true, "duration": true},
 	"footer":   {"badge": true, "zone": true},
+	"presence": {"heading": true, "count": true, "id": true},
 }
 
 var widgetStyleParts = map[string]map[string]bool{
@@ -313,6 +314,7 @@ var widgetStyleParts = map[string]map[string]bool{
 	"status":   {"pill": true, "icon": true, "state": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
 	"upcoming": {"heading": true, "count": true, "time": true, "title": true, "organizer": true, "relative": true, "duration": true},
 	"footer":   {"status": true, "badge": true, "zone": true},
+	"presence": {"heading": true, "count": true, "id": true, "name": true, "status": true},
 }
 
 func validHexOpt(value string) bool {

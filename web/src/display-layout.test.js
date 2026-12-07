@@ -6,6 +6,7 @@ import * as scheduleHelpers from './display-schedule.js';
 import * as layoutHelpers from './display-layout.js';
 import * as widgetRegistry from './widgets/registry.js';
 import * as i18nHelpers from './i18n.js';
+import { displaySaveError } from './api.js';
 const { blockKey, canvasScale, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, fitBlocksToGrid, gridCell, gridForConfig, gridForResolution, hasInvalidRoomAssignment, moveBlock, placePopover, resizeEdges, validDisplayLayout } = layoutHelpers;
 
 const compositionFixtures = JSON.parse(readFileSync(new URL('../../testdata/widget-composition.json', import.meta.url), 'utf8'));
@@ -336,7 +337,7 @@ assert.equal(rejectedDraft.busy, false);
 assert.match(rejectedDraft.message, /32 KiB/);
 
 // ponytail: exercises save state directly; add browser coverage when test-stack recreation is authorized.
-const bearerSave = new Function('apiFetch', 'flattenBlocks', 'findBlock', 'updateBlock', 'key', `
+const bearerSave = new Function('apiFetch', 'flattenBlocks', 'findBlock', 'updateBlock', 'key', 'displaySaveError', `
   let config = { blocks: [{ type: 'presence', presence: { url: 'https://source', hasBearerToken: true } }] };
   let saved = JSON.stringify(config), busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
   const setMessage = (vi, en) => { message = en; };
@@ -345,7 +346,7 @@ const bearerSave = new Function('apiFetch', 'flattenBlocks', 'findBlock', 'updat
   return { save, get: () => ({ config, saved, message }), edit: presence => { config = { ...config, blocks: [{ ...config.blocks[0], presence: { ...config.blocks[0].presence, ...presence } }] }; } };
 `);
 let finishSave, requestBody;
-const bearerDraft = bearerSave((url, options) => { requestBody = JSON.parse(options.body); return new Promise(resolve => { finishSave = resolve; }); }, layoutHelpers.flattenBlocks, layoutHelpers.findBlock, layoutHelpers.updateBlock, layoutHelpers.blockKey);
+const bearerDraft = bearerSave((url, options) => { requestBody = JSON.parse(options.body); return new Promise(resolve => { finishSave = resolve; }); }, layoutHelpers.flattenBlocks, layoutHelpers.findBlock, layoutHelpers.updateBlock, layoutHelpers.blockKey, displaySaveError);
 bearerDraft.edit({ url: 'http://new-source' });
 await bearerDraft.save();
 assert.match(bearerDraft.get().message, /Replace or clear/);
@@ -371,11 +372,20 @@ await clearingBearer;
 assert.equal(bearerDraft.get().config.blocks[0].presence.bearerToken, undefined);
 assert.equal(bearerDraft.get().config.blocks[0].presence.hasBearerToken, false);
 assert.equal(JSON.parse(bearerDraft.get().saved).blocks[0].presence.hasBearerToken, false);
+const beforeFailedSave = JSON.stringify(bearerDraft.get());
 const keepingBearer = bearerDraft.save();
 assert.equal(Object.hasOwn(requestBody.blocks[0].presence, 'bearerToken'), false);
-finishSave({ ok: false });
+finishSave(new Response('source credential storage unavailable\n', { status: 503 }));
 await keepingBearer;
-assert.match(bearerDraft.get().message, /Could not save/);
+assert.match(bearerDraft.get().message, /Bearer token.*PRESENCE_TOKEN_KEY/);
+assert.match(bearerDraft.get().message, /draft is preserved/);
+const beforeFailure = JSON.parse(beforeFailedSave);
+assert.deepEqual(bearerDraft.get().config, beforeFailure.config);
+assert.equal(bearerDraft.get().saved, beforeFailure.saved);
+const unreadableError = bearerDraft.save();
+finishSave({ ok: false, status: 502, text: () => Promise.reject(new Error('unreadable response')) });
+await unreadableError;
+assert.match(bearerDraft.get().message, /HTTP 502/);
 bearerDraft.edit({ bearerToken: 'a'.repeat(4097) });
 await bearerDraft.save();
 assert.match(bearerDraft.get().message, /Invalid Bearer/);
@@ -432,9 +442,10 @@ const widgetFiles = {
   status: readFileSync(new URL('./widgets/StatusWidget.svelte', import.meta.url), 'utf8'),
   upcoming: readFileSync(new URL('./widgets/UpcomingWidget.svelte', import.meta.url), 'utf8'),
   footer: readFileSync(new URL('./widgets/FooterWidget.svelte', import.meta.url), 'utf8'),
+  presence: readFileSync(new URL('./widgets/PresenceWidget.svelte', import.meta.url), 'utf8'),
 };
 const widgetCss = Object.values(widgetFiles).join('\n');
-for (const selector of ['clock', 'clock-zone', 'clock-date', 'widget-eyebrow', 'branding-name', 'room-eyebrow', 'room-name', 'status-pill', 'state', 'status-booking-kicker', 'status-booking-title', 'status-booking-organizer', 'status-until', 'status-remaining', 'status-note', 'kicker', 'upcoming-count', 'upcoming-range', 'upcoming-title', 'upcoming-sep', 'upcoming-organizer', 'upcoming-relative', 'upcoming-duration', 'upcoming-empty', 'footer-row', 'footer-badge', 'footer-zone']) {
+for (const selector of ['clock', 'clock-zone', 'clock-date', 'widget-eyebrow', 'branding-name', 'room-eyebrow', 'room-name', 'status-pill', 'state', 'status-booking-kicker', 'status-booking-title', 'status-booking-organizer', 'status-until', 'status-remaining', 'status-note', 'kicker', 'upcoming-count', 'upcoming-range', 'upcoming-title', 'upcoming-sep', 'upcoming-organizer', 'upcoming-relative', 'upcoming-duration', 'upcoming-empty', 'footer-row', 'footer-badge', 'footer-zone', 'presence-kicker', 'presence-count', 'presence-name', 'presence-id', 'presence-badge', 'presence-empty', 'presence-more']) {
   assert.match(widgetCss, new RegExp(`\\.${selector}\\s*\\{[^}]*font-size:\\s*calc\\([^;]*var\\(--w-font-scale, 1\\)`), `${selector} must scale`);
 }
 
@@ -501,7 +512,7 @@ assert.equal(spacingControl.get().spacing.padding, undefined, 'blank linked valu
 const IconComp = compileComponent('./Icon.svelte');
 const widgetComps = {
   Icon: IconComp,
-  PresenceWidget: compileComponent('./widgets/PresenceWidget.svelte'),
+  PresenceWidget: compileComponent('./widgets/PresenceWidget.svelte', { Icon: IconComp }),
   ClockWidget: compileComponent('./widgets/ClockWidget.svelte', { Icon: IconComp }),
   BrandingWidget: compileComponent('./widgets/BrandingWidget.svelte', { Icon: IconComp }),
   RoomWidget: compileComponent('./widgets/RoomWidget.svelte', { Icon: IconComp }),
@@ -782,11 +793,12 @@ const visibleParts = {
   status: { component: widgetComps.StatusWidget, props: { status: 'Đang họp', statusText: 'Busy', schedule: { current: { starts: nowSec - 300, ends: nowSec + 600, title: 'Meeting', organizer: 'Alex' } }, scheduleNow: nowSec, language: 'en' }, parts: { pill: 'status-pill', title: 'status-booking-title', organizer: 'status-booking-organizer', until: 'status-until', remaining: 'status-remaining', progress: 'status-progress' } },
   upcoming: { component: widgetComps.UpcomingWidget, props: { status: 'Trống', schedule: { upcoming: [{ starts: nowSec + 600, ends: nowSec + 1200, title: 'Meeting', organizer: 'Alex' }] }, scheduleNow: nowSec, language: 'en' }, parts: { count: 'upcoming-count', title: 'upcoming-title', organizer: 'upcoming-organizer', relative: 'upcoming-relative', duration: 'upcoming-duration' } },
   footer: { component: widgetComps.FooterWidget, props: { data: {}, zone: 'UTC' }, parts: { badge: 'footer-badge', zone: 'footer-zone' } },
+  presence: { component: widgetComps.PresenceWidget, props: { block: { presence: { employees: [{ id: '001', name: 'Name' }] } } }, parts: { heading: 'presence-kicker', count: 'presence-count', id: 'presence-id' } },
 };
 for (const [type, { component, props, parts }] of Object.entries(visibleParts)) {
   for (const [part, selector] of Object.entries(parts)) {
-    assert.match(render(component, { props: { ...props, block: {} } }).body, new RegExp(`class="${selector}\\b`), `${type}.${part} is shown`);
-    assert.doesNotMatch(render(component, { props: { ...props, block: { hideParts: [part] } } }).body, new RegExp(`class="${selector}\\b`), `${type}.${part} is hidden`);
+    assert.match(render(component, { props: { ...props, block: props.block || {} } }).body, new RegExp(`class="${selector}\\b`), `${type}.${part} is shown`);
+    assert.doesNotMatch(render(component, { props: { ...props, block: { ...(props.block || {}), hideParts: [part] } } }).body, new RegExp(`class="${selector}\\b`), `${type}.${part} is hidden`);
   }
 }
 for (const [type, selector] of [['clock', 'clock-zone'], ['footer', 'footer-meta'], ['upcoming', 'upcoming-organizer'], ['upcoming', 'upcoming-duration']]) {
@@ -795,6 +807,18 @@ for (const [type, selector] of [['clock', 'clock-zone'], ['footer', 'footer-meta
 
 const presenceConfig = { employees: [{ id: '001', name: 'Name' }], url: 'https://example.com/?id={id}&date={date}', intervalSeconds: 60 };
 assert.equal(layoutHelpers.validPresence(presenceConfig), true);
+for (const name of ['Nguyễn Văn\nAn', 'Nguyễn Văn\r\nAn']) {
+  const multiline = { ...presenceConfig, employees: [{ id: '001', name }] };
+  assert.equal(layoutHelpers.validPresence(multiline), true, 'multiline employee names are valid');
+  assert.equal(JSON.parse(JSON.stringify(multiline)).employees[0].name, name);
+  assert.ok(render(widgetComps.PresenceWidget, { props: { block: { presence: multiline } } }).body.includes(name));
+}
+for (const [id, name] of [['001\n002', 'Name'], ['001\r002', 'Name'], ['001', 'Name\0Other'], ['001', ' Name'], ['001', 'Name\n'], ['001', 'é'.repeat(65)]]) {
+  assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id, name }] }), false);
+}
+assert.match(editor, /<textarea\b[^>]*value=\{employee\.name\}[^>]*oninput=/);
+const presenceWidgetSource = readFileSync(new URL('./widgets/PresenceWidget.svelte', import.meta.url), 'utf8');
+assert.match(presenceWidgetSource, /\.presence-name\s*\{[^}]*white-space:\s*pre-wrap/);
 assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'http://example.com/{id}?date={date}' }), true);
 assert.equal(layoutHelpers.validPresence({ ...presenceConfig, url: 'http://example.com?id={id}&date={date}' }), true);
 for (const url of ['ftp://example.com/{id}/{date}', 'http://{id}.example.com/?date={date}', 'http://user@example.com/{id}/{date}']) {
@@ -809,9 +833,92 @@ assert.equal(layoutHelpers.validPresence({ ...presenceConfig, intervalSeconds: 9
 assert.equal(layoutHelpers.validPresenceBlocks([{ type: 'group', children: [{ type: 'presence', presence: { ...presenceConfig, url: '' } }] }]), false);
 assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 1, h: 1 }]), true);
 assert.equal(validDisplayLayout([{ type: 'presence', id: 'bad', x: 0, y: 0, w: 1, h: 1 }]), false);
+assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['heading', 'count', 'id'], partStyles: { heading: { textColor: '#112233', fontScale: 105 }, count: { textColor: '#223344', fontScale: 110 }, id: { textColor: '#334455', fontScale: 95 }, name: { textColor: '#0f172a', fontScale: 120 }, status: { textColor: '#065f46', fontScale: 115 } } }]), true);
+for (const badPresence of [
+  { type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['name'] },
+  { type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['status'] },
+  { type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['unknown'] },
+  { type: 'presence', x: 0, y: 0, w: 4, h: 3, partStyles: { unknown: { fontScale: 110 } } },
+]) assert.equal(validDisplayLayout([badPresence]), false, JSON.stringify(badPresence));
 
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const presenceProps = { block: { presence: presenceConfig }, zone: 'UTC', language: 'en' };
 assert.match(render(widgetComps.PresenceWidget, { props: { ...presenceProps, presence: { date: today, employees: { '001': { present: false, stale: true } } } } }).body, /Not yet present/);
 assert.match(render(widgetComps.PresenceWidget, { props: { ...presenceProps, presence: { date: '2000-01-01', employees: { '001': { present: false, stale: false } } } } }).body, /Unavailable/);
 assert.match(render(widgetComps.PresenceWidget, { props: { ...presenceProps, presence: { date: today, employees: { '001': { present: null, stale: false } } } } }).body, /Unavailable/);
+
+const mixedPresence = {
+  ...presenceConfig,
+  employees: [
+    { id: '001', name: 'Alice' },
+    { id: '002', name: 'Bob' },
+    { id: '003', name: 'Carol' },
+  ],
+};
+const mixedHTML = render(widgetComps.PresenceWidget, {
+  props: {
+    block: { presence: mixedPresence },
+    zone: 'UTC',
+    language: 'en',
+    presence: {
+      date: today,
+      employees: {
+        '001': { present: true, stale: false },
+        '002': { present: false, stale: true },
+      },
+    },
+  },
+}).body;
+assert.match(mixedHTML, /is-present/);
+assert.match(mixedHTML, /is-absent/);
+assert.match(mixedHTML, /is-unknown/);
+assert.match(mixedHTML, />1\/3</);
+assert.equal((mixedHTML.match(/class="presence-row-stale\b/g) || []).length, 1);
+assert.doesNotMatch(mixedHTML, /class="presence-stale-banner\b/);
+
+const allUnavailableHTML = render(widgetComps.PresenceWidget, {
+  props: {
+    ...presenceProps,
+    presence: { date: today, employees: {} },
+  },
+}).body;
+assert.match(allUnavailableHTML, />—\/1</);
+assert.match(allUnavailableHTML, /Unavailable/);
+
+for (const props of [
+  { ...presenceProps, stale: true, presence: { date: today, employees: { '001': { present: true, stale: false } } } },
+  { ...presenceProps, presence: { date: today, employees: { '001': { present: true, stale: true } } } },
+]) {
+  const staleHTML = render(widgetComps.PresenceWidget, { props }).body;
+  assert.equal((staleHTML.match(/class="presence-stale-banner\b/g) || []).length, 1);
+  assert.doesNotMatch(staleHTML, /class="presence-row-stale\b/);
+}
+
+const emptyPresenceHTML = render(widgetComps.PresenceWidget, {
+  props: { block: { presence: { ...presenceConfig, employees: [] } }, zone: 'UTC', language: 'en' },
+}).body;
+assert.match(emptyPresenceHTML, /class="presence-empty-box\b/);
+assert.match(emptyPresenceHTML, /No employees configured/);
+
+const presenceCanvasHTML = render(DisplayCanvasComp, {
+  props: {
+    config: {
+      blocks: [
+        {
+          type: 'presence',
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 4,
+          presence: presenceConfig,
+          partStyles: { name: { textColor: '#123456' }, status: { fontScale: 125 } },
+        },
+      ],
+    },
+    data: { presence: { date: today, employees: { '001': { present: true, stale: false } } } },
+    language: 'en',
+    zone: 'UTC',
+  },
+}).body;
+assert.match(presenceCanvasHTML, /--p-name-fg:#123456/);
+assert.match(presenceCanvasHTML, /--p-status-scale:1\.25/);

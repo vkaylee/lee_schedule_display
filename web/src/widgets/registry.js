@@ -1,5 +1,16 @@
 export const WIDGET_DEFS = {
-  presence: { label: ["Hiện diện", "Presence"], icon: "users", roomBound: false, parts: [] },
+  presence: {
+    label: ['Hiện diện', 'Presence'],
+    icon: 'users',
+    roomBound: false,
+    parts: [
+      { id: 'heading', hideable: true, label: ['Tiêu đề mục', 'Section heading'] },
+      { id: 'count', hideable: true, label: ['Số người có mặt', 'Present count'] },
+      { id: 'id', hideable: true, label: ['Mã nhân viên', 'Employee ID'] },
+      { id: 'name', hideable: false, label: ['Tên nhân viên', 'Employee name'] },
+      { id: 'status', hideable: false, label: ['Trạng thái', 'Status text'] }
+    ]
+  },
   container: { label: ['Khung chứa', 'Container'], icon: 'grid', roomBound: false, parts: [] },
   text: { label: ['Chữ', 'Text'], icon: 'text', roomBound: false, parts: [] },
   rectangle: { label: ['Hình chữ nhật', 'Rectangle'], icon: 'square', roomBound: false, parts: [] },

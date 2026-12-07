@@ -164,6 +164,22 @@ func TestDisplayWidgetStyleValidation(t *testing.T) {
 	c.Blocks[5].PartStyles = map[string]displayPartStyle{
 		"status": {TextColor: "#f8fafc", FontScale: 110},
 	}
+	c.Blocks = append(c.Blocks, displayBlock{
+		Type:      "presence",
+		X:         0,
+		Y:         0,
+		W:         4,
+		H:         3,
+		Presence:  presenceTestConfig(),
+		HideParts: []string{"heading", "count", "id"},
+		PartStyles: map[string]displayPartStyle{
+			"heading": {TextColor: "#112233", FontScale: 105},
+			"count":   {TextColor: "#223344", FontScale: 110},
+			"id":      {TextColor: "#334455", FontScale: 95},
+			"name":    {TextColor: "#0f172a", FontScale: 120},
+			"status":  {TextColor: "#065f46", FontScale: 115},
+		},
+	})
 	if !validDisplayConfig(c) {
 		t.Fatal("valid widget style rejected")
 	}
@@ -189,6 +205,9 @@ func TestDisplayWidgetStyleValidation(t *testing.T) {
 		{Type: "clock", X: 0, Y: 0, W: 3, H: 1, PartStyles: map[string]displayPartStyle{"zone": {FontScale: 251}}},
 		{Type: "text", ID: "layer_text", X: 0, Y: 0, W: 4, H: 1, Text: "hi", PartStyles: map[string]displayPartStyle{"title": {FontScale: 110}}},
 		{Type: "rectangle", ID: "layer_box", X: 0, Y: 0, W: 4, H: 1, Color: "#ffffff", PartStyles: map[string]displayPartStyle{"title": {FontScale: 110}}},
+		{Type: "presence", X: 0, Y: 0, W: 4, H: 3, Presence: presenceTestConfig(), HideParts: []string{"name"}},
+		{Type: "presence", X: 0, Y: 0, W: 4, H: 3, Presence: presenceTestConfig(), HideParts: []string{"status"}},
+		{Type: "presence", X: 0, Y: 0, W: 4, H: 3, Presence: presenceTestConfig(), PartStyles: map[string]displayPartStyle{"unknown": {FontScale: 110}}},
 	} {
 		candidate := displayConfig{Blocks: []displayBlock{invalid}}
 		if validDisplayConfig(candidate) {
