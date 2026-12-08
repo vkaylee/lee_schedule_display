@@ -837,8 +837,14 @@ assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: 
 for (const contact of [' 0901', '0901\n0902', '0901\r0902', '0901\0', 'é'.repeat(65)]) {
   assert.equal(layoutHelpers.validPresence({ ...presenceConfig, employees: [{ id: '001', name: 'Name', contact }] }), false);
 }
-assert.match(render(widgetComps.PresenceWidget, { props: { block: { presence: { ...presenceConfig, employees: [{ id: '001', name: 'Name', contact: '0901234567' }] } } } }).body, /class="presence-list\b[^"]*\bhas-contact\b/);
-assert.doesNotMatch(render(widgetComps.PresenceWidget, { props: { block: { hideParts: ['contact'], presence: { ...presenceConfig, employees: [{ id: '001', name: 'Name', contact: '0901234567' }] } } } }).body, /\bhas-contact\b/);
+const contactBlock = { presence: { ...presenceConfig, employees: [{ id: '001', name: 'Name', contact: '0901234567' }] } };
+const contactHTML = render(widgetComps.PresenceWidget, { props: { block: contactBlock } }).body;
+const statusGroupHTML = contactHTML.slice(contactHTML.indexOf('class="presence-status-wrap'), contactHTML.indexOf('</li>'));
+assert.match(statusGroupHTML, /class="presence-badge\b[\s\S]*class="presence-contact\b[\s\S]*0901234567/, 'contact follows badge inside status group');
+assert.doesNotMatch(render(widgetComps.PresenceWidget, { props: { block: { ...contactBlock, hideParts: ['contact'] } } }).body, /class="presence-contact\b/);
+assert.doesNotMatch(render(widgetComps.PresenceWidget, { props: { block: { presence: presenceConfig } } }).body, /class="presence-contact\b/);
+assert.match(presenceWidgetSource, /\.presence-item\s*\{[^}]*grid-template-columns:\s*subgrid/, 'rows share column widths');
+assert.match(presenceWidgetSource, /\.presence-status-wrap\s*\{[^}]*align-items:\s*flex-start/, 'status and contact align left');
 assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['heading', 'count', 'id', 'contact'], partStyles: { heading: { textColor: '#112233', fontScale: 105 }, count: { textColor: '#223344', fontScale: 110 }, id: { textColor: '#334455', fontScale: 95 }, name: { textColor: '#0f172a', fontScale: 120 }, contact: { textColor: '#475569', fontScale: 90 }, status: { textColor: '#065f46', fontScale: 115 } } }]), true);
 for (const badPresence of [
   { type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['name'] },
