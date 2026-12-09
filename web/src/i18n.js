@@ -233,6 +233,8 @@ const zhCN = {
   'Data may be stale — no recent update received.': '数据可能已过时，未收到最近更新。',
   'Connection lost. Schedule and clock may be outdated.': '连接中断，日程和时钟可能已过时。',
   'Last updated:': '最后更新：',
+  'WebView diagnostics': 'WebView 诊断',
+  'WebView diagnostics — local only': 'WebView 诊断 — 仅在本设备显示',
   'SAVED SCHEDULE': '已保存的日程',
   'No meetings in saved data': '已保存的数据中没有会议',
   'Loading pool statistics…': '正在加载连接池统计…',

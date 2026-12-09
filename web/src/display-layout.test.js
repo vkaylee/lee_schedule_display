@@ -7,6 +7,35 @@ import * as layoutHelpers from './display-layout.js';
 import * as widgetRegistry from './widgets/registry.js';
 import * as i18nHelpers from './i18n.js';
 import { displaySaveError } from './api.js';
+import { displayDiagnostics } from './display-diagnostics.js';
+
+// Diagnostics expose layout measurements, never employee content or URL credentials.
+const diagnosticStatus = { getBoundingClientRect: () => ({ left: 420, width: 260 }) };
+const diagnosticRow = {
+  hidden: false,
+  textContent: 'PRIVATE_EMPLOYEE_CONTACT',
+  getBoundingClientRect: () => ({ left: 20, width: 680 }),
+  querySelector: () => diagnosticStatus,
+};
+const diagnosticDocument = {
+  querySelectorAll: selector => selector.includes('stylesheet')
+    ? [{ href: 'https://example.test/assets/index-test.css?token=PRIVATE_TOKEN' }]
+    : [diagnosticRow, { hidden: true }],
+};
+const diagnosticWindow = {
+  navigator: { userAgent: 'Test WebView' },
+  innerWidth: 800, innerHeight: 600, devicePixelRatio: 2,
+  CSS: { supports: (property, value) => property === 'display' && value === 'grid' },
+  getComputedStyle: () => ({ display: 'grid', gridTemplateColumns: '396px 264px' }),
+};
+const diagnostics = displayDiagnostics(diagnosticDocument, diagnosticWindow);
+assert.equal(diagnostics.userAgent, 'Test WebView');
+assert.deepEqual(diagnostics.css, ['index-test.css']);
+assert.equal(diagnostics.support.grid, true);
+assert.equal(diagnostics.support.subgrid, false);
+assert.deepEqual(diagnostics.rows, [{ row: 1, width: 680, display: 'grid', columns: '396px 264px', statusOffset: 400, statusWidth: 260 }]);
+assert.doesNotMatch(JSON.stringify(diagnostics), /PRIVATE_|example\.test/);
+assert.equal(displayDiagnostics(diagnosticDocument, { ...diagnosticWindow, CSS: undefined }).support.grid, false);
 const { blockKey, canvasScale, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, fitBlocksToGrid, gridCell, gridForConfig, gridForResolution, hasInvalidRoomAssignment, moveBlock, placePopover, resizeEdges, validDisplayLayout } = layoutHelpers;
 
 const compositionFixtures = JSON.parse(readFileSync(new URL('../../testdata/widget-composition.json', import.meta.url), 'utf8'));
@@ -843,7 +872,10 @@ const statusGroupHTML = contactHTML.slice(contactHTML.indexOf('class="presence-s
 assert.match(statusGroupHTML, /class="presence-badge\b[\s\S]*class="presence-contact\b[\s\S]*0901234567/, 'contact follows badge inside status group');
 assert.doesNotMatch(render(widgetComps.PresenceWidget, { props: { block: { ...contactBlock, hideParts: ['contact'] } } }).body, /class="presence-contact\b/);
 assert.doesNotMatch(render(widgetComps.PresenceWidget, { props: { block: { presence: presenceConfig } } }).body, /class="presence-contact\b/);
-assert.match(presenceWidgetSource, /\.presence-item\s*\{[^}]*grid-template-columns:\s*subgrid/, 'rows share column widths');
+assert.match(presenceWidgetSource, /\.presence-item\s*\{[^}]*grid-template-columns:\s*minmax\(0, 3fr\) minmax\(0, 2fr\)/, 'all rows reserve the same right-hand status column');
+assert.match(presenceWidgetSource, /:global\(\.block\.widget-presence\.sublayout-reverse\)\s*\.presence-item\s*\{[^}]*grid-template-columns:\s*minmax\(0, 2fr\) minmax\(0, 3fr\)/, 'reverse layout mirrors the same column proportions');
+assert.doesNotMatch(presenceWidgetSource, /grid-template-columns:\s*subgrid/, 'alignment does not depend on subgrid support');
+assert.match(presenceWidgetSource, /@container\s*\(max-width:\s*270px\)\s*\{[\s\S]*?\.presence-item\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/, 'narrow fallback rows use one column');
 assert.match(presenceWidgetSource, /\.presence-status-wrap\s*\{[^}]*align-items:\s*flex-start/, 'status and contact align left');
 assert.equal(validDisplayLayout([{ type: 'presence', x: 0, y: 0, w: 4, h: 3, hideParts: ['heading', 'count', 'id', 'contact'], partStyles: { heading: { textColor: '#112233', fontScale: 105 }, count: { textColor: '#223344', fontScale: 110 }, id: { textColor: '#334455', fontScale: 95 }, name: { textColor: '#0f172a', fontScale: 120 }, contact: { textColor: '#475569', fontScale: 90 }, status: { textColor: '#065f46', fontScale: 115 } } }]), true);
 for (const badPresence of [

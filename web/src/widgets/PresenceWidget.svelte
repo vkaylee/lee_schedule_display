@@ -222,9 +222,9 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(55%);
-    gap: 0.45rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
     min-width: 0;
   }
   .presence-item:global([hidden]),
@@ -232,16 +232,15 @@
     display: none;
   }
   .presence-more {
-    grid-column: 1 / -1;
     font-size: calc(0.78rem * var(--w-font-scale, 1));
     font-weight: 600;
     color: var(--ink-muted, #526277);
     padding-inline: 0.2rem;
   }
   .presence-item {
-    grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: subgrid;
+    /* ponytail: fixed proportions support older kiosks without subgrid or JS measurement. */
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: center;
     gap: 0.35rem 0.75rem;
     padding: clamp(0.5rem, 2.1cqi, 0.8rem) clamp(0.65rem, 2.5cqi, 0.95rem);
@@ -333,7 +332,9 @@
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
     line-height: 1.25;
     color: var(--p-status-fg, var(--ink-secondary, #334155));
-    white-space: nowrap;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
     flex-shrink: 0;
   }
   .presence-badge.is-present {
@@ -488,8 +489,8 @@
   :global(.block.widget-presence.sublayout-reverse) .presence-stale-banner {
     order: 1;
   }
-  :global(.block.widget-presence.sublayout-reverse) .presence-list {
-    grid-template-columns: fit-content(55%) minmax(0, 1fr);
+  :global(.block.widget-presence.sublayout-reverse) .presence-item {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
   :global(.block.widget-presence.sublayout-reverse) .presence-status-wrap {
     grid-column: 1;
@@ -545,17 +546,14 @@
   }
 
   @container (max-width: 270px) {
-    .presence-list,
-    :global(.block.widget-presence.sublayout-reverse) .presence-list {
+    :global(.block.widget-presence.sublayout-reverse) .presence-item,
+    .presence-item {
       grid-template-columns: minmax(0, 1fr);
     }
     .presence-status-wrap {
       grid-column: 1;
       grid-row: 2;
       align-self: auto;
-    }
-    .presence-badge {
-      white-space: normal;
     }
     :global(.block.widget-presence.sublayout-reverse) .presence-identity {
       grid-column: 1;

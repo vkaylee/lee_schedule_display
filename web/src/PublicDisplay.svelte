@@ -6,6 +6,16 @@
   import DisplayCanvas from './DisplayCanvas.svelte';
   import { defaultDisplayLayout, validDisplayConfig, flattenBlocks } from './display-layout.js';
   import { translate } from './i18n.js';
+  import { displayDiagnostics } from './display-diagnostics.js';
+  let debug = $state(false), diagnostics = $state('');
+  function refreshDiagnostics() { diagnostics = JSON.stringify(displayDiagnostics(document, window), null, 2); }
+  onMount(() => {
+    debug = new URLSearchParams(window.location.search).get('debug') === '1';
+    if (!debug) return;
+    refreshDiagnostics();
+    const timer = setInterval(() => { if (debug) refreshDiagnostics(); }, 3000);
+    return () => clearInterval(timer);
+  });
   let { id } = $props();
   let data = $state(null), config = $state({ blocks:defaultDisplayLayout }), zone = $state('UTC'), statuses = $state({}), clock = $state(new Date()), scheduleNow = $state(null), language = $state('vi'), error = $state(''), stale = $state(false), lastUpdated = $state(null);
   const t = (vi, en) => translate(vi, en, language);
@@ -58,7 +68,42 @@
     </p>
   {/if}
 </main>
+{#if debug}
+  <aside class="display-diagnostics" aria-label={t('Chẩn đoán WebView', 'WebView diagnostics')}>
+    <strong>{t('Chẩn đoán WebView — chỉ hiển thị tại thiết bị', 'WebView diagnostics — local only')}</strong>
+    <button type="button" onclick={refreshDiagnostics}>{t('Đo lại', 'Refresh')}</button>
+    <button type="button" onclick={() => debug = false}>{t('Đóng', 'Close')}</button>
+    <pre>{diagnostics}</pre>
+  </aside>
+{/if}
 <style>
+  .display-diagnostics {
+    position: fixed;
+    top: 0.5rem;
+    right: 0.5rem;
+    left: 0.5rem;
+    z-index: 1000;
+    max-height: 85vh;
+    overflow: auto;
+    padding: 1rem;
+    border: 2px solid #fff;
+    background: #111827;
+    color: #fff;
+    font: 16px/1.4 monospace;
+    text-align: left;
+  }
+  .display-diagnostics button {
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0.5rem;
+    padding: 0.5rem;
+  }
+  .display-diagnostics pre {
+    margin: 0.5rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font: inherit;
+  }
   .public-display {
     position: relative;
     margin: 0;
