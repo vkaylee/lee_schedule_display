@@ -828,6 +828,14 @@
 
   async function handleFormSubmit(event) {
     event.preventDefault();
+    if (!title.trim()) {
+      formError = ['Vui lòng nhập tiêu đề.', 'Enter a title.'];
+      return;
+    }
+    if (new TextEncoder().encode(title.trim()).length > 256) {
+      formError = ['Tiêu đề không được vượt quá 256 byte UTF-8.', 'Title must not exceed 256 UTF-8 bytes.'];
+      return;
+    }
     if (!isRecurring) {
       await saveSingleBooking();
     } else {
@@ -937,7 +945,7 @@
 
               <div class="tw:grid tw:gap-[0.3rem]">
                 <label for="composer-title">{t('Tiêu đề', 'Title')}</label>
-                <input id="composer-title" bind:value={title} maxlength="256" required placeholder={t('Ví dụ: Họp giao ban tuần', 'e.g. Weekly sync')} />
+                <textarea id="composer-title" bind:value={title} maxlength="256" rows="2" required placeholder={t('Ví dụ: Họp giao ban tuần', 'e.g. Weekly sync')}></textarea>
               </div>
 
               <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
@@ -1331,7 +1339,7 @@
             </div>
 
             <div class="series-meta-grid tw:grid tw:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] tw:gap-[0.6rem] tw:p-[0.8rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)]">
-              <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Chuỗi lịch', 'Recurring series')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{title}</strong></div>
+              <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Chuỗi lịch', 'Recurring series')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)] tw:whitespace-pre-line tw:[overflow-wrap:anywhere]">{title}</strong></div>
               <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{bookedCount}</strong></div>
               <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{skipCount}</strong></div>
               <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Buổi đổi phòng/giờ', 'Rescheduled occurrences')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{overrideCount}</strong></div>

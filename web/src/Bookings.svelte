@@ -856,7 +856,7 @@
           {/if}
         </div>
 
-        <strong class="card-title tw:text-[1.04rem] tw:text-[var(--ink-primary)]">{item.title}</strong>
+        <strong class="card-title tw:text-[1.04rem] tw:text-[var(--ink-primary)] tw:whitespace-pre-line tw:[overflow-wrap:anywhere]">{item.title}</strong>
 
         <div class="card-meta tw:flex tw:flex-wrap tw:gap-y-[0.15rem] tw:gap-x-[0.75rem] tw:text-[0.85rem] tw:text-[var(--ink-muted)]">
           <span>{t('Người tổ chức', 'Organizer')}: <strong class="tw:text-[var(--ink-secondary)] tw:font-[600]">{item.organizer}</strong></span>
@@ -1577,10 +1577,12 @@
 <style>
   /* Unlayered .ui-pill and .workspace-content overrides win over @layer utilities until T16 */
   .room-strip-name {
+    white-space: pre-line;
     overflow-wrap: anywhere;
   }
 
   .tl-room-cell strong {
+    white-space: pre-line;
     overflow-wrap: anywhere;
   }
 

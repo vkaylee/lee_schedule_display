@@ -8,6 +8,7 @@
   const hasPart = (part) => !block.hideParts?.includes(part);
   const entryTitle = (entry) => (!entry || !hasPart('title')) ? '' : (entry.private ? t('Cuộc họp riêng tư', 'Private meeting') : (entry.title || ''));
   const entryOrganizer = (entry) => (!entry || entry.private || !hasPart('organizer')) ? '' : (entry.organizer || '');
+  const languageLines = (value) => value.split(/\r\n|\r|\n/).filter(line => line.trim());
   const time = (seconds) => new Date(seconds * 1000).toLocaleTimeString(locale, { timeZone: zone, hour: '2-digit', minute: '2-digit' });
   let progress = $derived(status === 'Đang họp' && scheduleNow !== null ? meetingProgress(schedule.current, scheduleNow) : 0);
 </script>
@@ -34,7 +35,7 @@
     {#if currentTitle || currentOrganizer}
       <div class="status-booking tw:grid tw:gap-[0.28rem] tw:min-w-0 tw:mb-auto">
         {#if currentTitle}
-          <p class={`status-booking-title tw:m-0 tw:font-[750] tw:leading-[1.25] tw:line-clamp-2 ${schedule.current.private ? 'is-private tw:italic tw:opacity-[0.85]' : ''}`.trim()}>{currentTitle}</p>
+          <p class={`status-booking-title tw:m-0 tw:font-[750] tw:leading-[1.25] tw:line-clamp-2 ${schedule.current.private ? 'is-private tw:italic tw:opacity-[0.85]' : ''}`.trim()}>{#each languageLines(currentTitle) as line, index (index)}<span class="language-segment">{line}{#if index < languageLines(currentTitle).length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</p>
         {/if}
         {#if currentOrganizer}
           <p class="status-booking-organizer tw:m-0 tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:min-w-0 tw:font-semibold">
@@ -70,7 +71,7 @@
           <span class="status-booking-kicker tw:font-[750] tw:uppercase">{t('Sắp tới', 'Up next')}</span>
         {/if}
         {#if nextTitle}
-          <p class={`status-booking-title tw:m-0 tw:font-[750] tw:leading-[1.25] tw:line-clamp-2 ${nextEntry.private ? 'is-private tw:italic tw:opacity-[0.85]' : ''}`.trim()}>{nextTitle}</p>
+          <p class={`status-booking-title tw:m-0 tw:font-[750] tw:leading-[1.25] tw:line-clamp-2 ${nextEntry.private ? 'is-private tw:italic tw:opacity-[0.85]' : ''}`.trim()}>{#each languageLines(nextTitle) as line, index (index)}<span class="language-segment">{line}{#if index < languageLines(nextTitle).length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</p>
         {/if}
         {#if nextOrganizer}
           <p class="status-booking-organizer tw:m-0 tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:min-w-0 tw:font-semibold">
@@ -153,11 +154,14 @@
     color: var(--p-kicker-fg, var(--success-hover, #047857));
   }
   .status-booking-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-size: calc(clamp(0.98rem, 4.4cqi, 1.75rem) * var(--w-font-scale, 1) * var(--p-title-scale, 1));
     letter-spacing: calc(-0.02em + var(--w-ls, 0) * 0.01em);
     color: var(--p-title-fg, var(--ink-primary, #0f172a));
     line-clamp: 2;
   }
+  .language-segment { display: inline-block; max-width: 100%; vertical-align: top; }
   .status-booking-organizer {
     font-size: calc(clamp(0.78rem, 2.8cqi, 1.05rem) * var(--w-font-scale, 1) * var(--p-organizer-scale, 1));
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);

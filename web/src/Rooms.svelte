@@ -62,6 +62,7 @@
   }
   async function save(event) {
     event.preventDefault();
+    if (!name.trim()) { modalError = ['Vui lòng nhập tên phòng.', 'Enter a room name.']; return; }
     if (new TextEncoder().encode(name.trim()).length > 128) { modalError = ['Tên phòng không được vượt quá 128 byte UTF-8.', 'Room name must not exceed 128 UTF-8 bytes.']; return; }
     if (editing && !active && !await confirmDialog.ask(t('Vô hiệu hóa phòng này? Dữ liệu lịch sẽ được giữ lại.', 'Disable this room? Booking data will be retained.'))) return;
     busy = true; modalError = ''; notice = '';
@@ -119,7 +120,7 @@
           <li class="ui-card room-card tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.9rem]" class:is-editing={modalOpen && editing === room.id}>
             <div class="room-main tw:min-w-0 tw:flex-[1_1_14rem]">
               <div class="room-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem] tw:mb-[0.45rem]">
-                <strong class="tw:text-[1.02rem] tw:text-[var(--ink-primary)]">{room.name}</strong>
+                <strong class="tw:text-[1.02rem] tw:text-[var(--ink-primary)] tw:whitespace-pre-line tw:[overflow-wrap:anywhere]">{room.name}</strong>
                 <span class={room.active ? 'ui-pill ui-pill--success' : 'ui-pill ui-pill--neutral'}>
                   {room.active ? t('Đang hoạt động', 'Active') : t('Đã vô hiệu hóa', 'Disabled')}
                 </span>
@@ -155,7 +156,7 @@
       {#if modalError}<Banner kind="error" text={t(...modalError)} />{/if}
       <form onsubmit={save}>
         <label for="room-name">{t('Tên phòng', 'Room name')}</label>
-        <input id="room-name" bind:value={name} maxlength="128" required placeholder={t('Ví dụ: Phòng họp Tầng 3', 'e.g. Boardroom 3A')} />
+        <textarea id="room-name" bind:value={name} maxlength="128" rows="2" required placeholder={t('Ví dụ: Phòng họp Tầng 3', 'e.g. Boardroom 3A')}></textarea>
 
         {#if editing}
           <label class="toggle-row tw:flex tw:items-start tw:gap-[0.65rem] tw:py-[0.65rem] tw:px-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">

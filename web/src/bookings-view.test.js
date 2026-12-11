@@ -19,6 +19,15 @@ import { instant } from './timezone.js';
 
 // Room names must remain readable in availability cards and timeline rows.
 const bookingsSource = readFileSync(new URL('./Bookings.svelte', import.meta.url), 'utf8');
+const roomsSource = readFileSync(new URL('./Rooms.svelte', import.meta.url), 'utf8');
+const composerSource = readFileSync(new URL('./BookingComposer.svelte', import.meta.url), 'utf8');
+assert.match(roomsSource, /<textarea\s+id="room-name"[^>]*bind:value=\{name\}/);
+assert.match(composerSource, /<textarea\s+id="composer-title"[^>]*bind:value=\{title\}/);
+for (const [file, selector] of [['widgets/RoomWidget.svelte', '.room-name'], ['widgets/StatusWidget.svelte', '.status-booking-title'], ['widgets/UpcomingWidget.svelte', '.upcoming-title']]) {
+  const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+  assert.match(source, /split\(\/\\r\\n\|\\r\|\\n\/\)/, `${selector} must split language lines`);
+  assert.match(source, /class="language-segment"/, `${selector} must group language lines`);
+}
 for (const selector of ['.room-strip-name', '.tl-room-cell strong']) {
   const rule = bookingsSource.slice(bookingsSource.indexOf(`  ${selector} {`)).split('}')[0];
   assert.match(rule, /overflow-wrap: anywhere;/, `${selector} must wrap long names`);

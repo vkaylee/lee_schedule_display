@@ -5,6 +5,7 @@
   let { block, roomData, language = 'vi' } = $props();
   const t = (vi, en) => translate(vi, en, language);
   const hasPart = (part) => !block.hideParts?.includes(part);
+  let roomLines = $derived((roomData?.room || (block.roomId ? t('Phòng không khả dụng', 'Room unavailable') : t('Chưa chọn phòng', 'No room selected'))).split(/\r\n|\r|\n/).filter(line => line.trim()));
 </script>
 
 {#if hasPart('eyebrow')}
@@ -13,7 +14,7 @@
     <span>{t('PHÒNG HỌP', 'MEETING ROOM')}</span>
   </div>
 {/if}
-<h1 class="room-name tw:font-extrabold tw:leading-[1.25] tw:m-0 tw:line-clamp-2">{roomData?.room || (block.roomId ? t('Phòng không khả dụng', 'Room unavailable') : t('Chưa chọn phòng', 'No room selected'))}</h1>
+<h1 class="room-name tw:font-extrabold tw:leading-[1.25] tw:m-0 tw:line-clamp-2">{#each roomLines as line, index (index)}<span class="language-segment">{line}{#if index < roomLines.length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</h1>
 
 <style>
   :global(.block.widget-room) {
@@ -71,11 +72,14 @@
   :global(.block.has-custom-fg) .room-eyebrow { color: var(--p-eyebrow-fg, color-mix(in srgb, var(--w-fg) 76%, transparent)); }
   :global(.block.has-custom-accent) .room-eyebrow :global(.icon) { color: var(--p-eyebrow-fg, var(--w-accent)); }
   .room-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-size: calc(clamp(1.25rem, 4.4cqi, 3rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));
     letter-spacing: calc(-0.03em + var(--w-ls, 0) * 0.01em);
     color: var(--p-name-fg, var(--w-fg, var(--ink-primary, #0f172a)));
     line-clamp: 2;
   }
+  .language-segment { display: inline-block; max-width: 100%; vertical-align: top; }
   :global(.canvas.fixed) .room-name {
     font-size: calc(clamp(1.05rem, min(4.4cqi, 4.4cqh), 3rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));
   }

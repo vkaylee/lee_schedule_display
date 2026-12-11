@@ -8,6 +8,7 @@
   const hasPart = (part) => !block.hideParts?.includes(part);
   const entryTitle = (entry) => (!entry || !hasPart('title')) ? '' : (entry.private ? t('Cuộc họp riêng tư', 'Private meeting') : (entry.title || ''));
   const entryOrganizer = (entry) => (!entry || entry.private || !hasPart('organizer')) ? '' : (entry.organizer || '');
+  const languageLines = (value) => value.split(/\r\n|\r|\n/).filter(line => line.trim());
   const scheduleTime = (seconds, now) => stale ? new Intl.DateTimeFormat(locale, { timeZone: zone, day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(seconds * 1000)) : formatScheduleDateTime(seconds, now, zone, locale);
   let visibleEntries = $derived(stale ? [schedule.current, ...schedule.upcoming].filter(Boolean) : schedule.upcoming);
   let displayNow = $derived(stale ? snapshotNow : scheduleNow);
@@ -72,7 +73,7 @@
         {#if itemTitle || itemOrganizer}
           <div class="upcoming-booking tw:col-span-full tw:row-start-2 tw:flex tw:items-baseline tw:gap-[0.35rem] tw:pl-[1.1rem] tw:min-w-0">
             {#if itemTitle}
-              <span class={`upcoming-title tw:truncate tw:flex-[0_1_auto] tw:min-w-0 ${entry.private ? 'is-private tw:italic tw:font-[550] tw:opacity-[0.82]' : 'tw:font-[650]'}`}>{itemTitle}</span>
+              <span class={`upcoming-title tw:flex-[0_1_auto] tw:min-w-0 ${entry.private ? 'is-private tw:italic tw:font-[550] tw:opacity-[0.82]' : 'tw:font-[650]'}`}>{#each languageLines(itemTitle) as line, index (index)}<span class="language-segment">{line}{#if index < languageLines(itemTitle).length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</span>
             {/if}
             {#if itemTitle && itemOrganizer}
               <span class="upcoming-sep tw:opacity-[0.65] tw:shrink-0" aria-hidden="true">·</span>
@@ -130,10 +131,13 @@
     color: var(--p-duration-fg, var(--ink-secondary, #334155));
   }
   .upcoming-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-size: calc(clamp(0.78rem, 3cqi, 0.96rem) * var(--w-font-scale, 1) * var(--p-title-scale, 1));
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
     color: var(--p-title-fg, var(--ink-primary, #0f172a));
   }
+  .language-segment { display: inline-block; max-width: 100%; vertical-align: top; }
   .upcoming-sep {
     font-size: calc(0.78rem * var(--w-font-scale, 1));
     color: var(--ink-muted, #526277);
