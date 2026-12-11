@@ -3,7 +3,7 @@
 </script>
 
 <svg
-  class={`icon ${extraClass}`.trim()}
+  class={`icon tw:shrink-0 tw:align-[-0.18em] ${extraClass}`.trim()}
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"

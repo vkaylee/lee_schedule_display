@@ -178,10 +178,10 @@
     {:else}
       <ul class="ui-card-list">
         {#each devices as device (device.id)}
-          <li class="ui-card device-card" class:is-revoked={device.revoked} class:is-editing={editing?.id === device.id}>
+          <li class="ui-card device-card tw:grid tw:gap-[0.9rem]" class:is-revoked={device.revoked} class:is-editing={editing?.id === device.id}>
             <div class="device-info">
-              <div class="device-title-row">
-                <strong>{device.name}</strong>
+              <div class="device-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.5rem]">
+                <strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)]">{device.name}</strong>
                 <span class={device.revoked ? 'ui-pill ui-pill--danger' : 'ui-pill ui-pill--success'}>
                   {device.revoked ? t('Đã thu hồi', 'Revoked') : t('Hoạt động', 'Active')}
                 </span>
@@ -189,7 +189,7 @@
             </div>
 
             {#if canManageDevices || canManageDisplays || (!device.revoked && device.public_id)}
-              <div class="device-controls">
+              <div class="device-controls tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem] tw:pt-[0.75rem] tw:border-0 tw:border-t tw:border-solid tw:border-[var(--border-subtle)]">
                 {#if canManageDevices}
                   <button class="secondary" type="button" disabled={busy || editing !== null} aria-label={`${t('Đổi tên', 'Rename')} ${device.name}`} onclick={() => openRename(device)}>
                     {t('Đổi tên', 'Rename')}
@@ -208,7 +208,7 @@
                       {t('Nhân bản', 'Clone')}
                     </button>
 
-                    <div class="inline-lang">
+                    <div class="inline-lang tw:inline-flex tw:items-center tw:gap-[0.45rem] tw:text-[0.85rem] tw:font-[600] tw:text-[var(--ink-secondary)]">
                       <span aria-hidden="true">{t('Ngôn ngữ', 'Language')}</span>
                       <LanguageMenu
                         id={`device-language-${device.id}`}
@@ -222,14 +222,14 @@
                   {/if}
 
                   {#if device.public_id}
-                    <a class="display-link" href={`/display/${device.public_id}`} target="_blank" rel="noopener noreferrer">
+                    <a class="display-link tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:min-h-[2.75rem] tw:py-[0.55rem] tw:px-[0.95rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[#ffffff] tw:text-[var(--accent)] tw:text-[0.9rem] tw:font-[650] tw:no-underline tw:transition-colors tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:bg-[var(--bg-subtle)] tw:hover:border-[var(--accent)]" href={`/display/${device.public_id}`} target="_blank" rel="noopener noreferrer">
                       <span>{t('Mở màn hình', 'Open display')}</span>
                       <Icon name="external" />
                     </a>
                   {/if}
 
                   {#if canManageDevices}
-                    <button class="danger" type="button" disabled={busy} aria-label={`${t('Thu hồi', 'Revoke')} ${device.name}`} onclick={() => revoke(device)}>
+                    <button class="danger tw:ml-0 tw:min-[541px]:ml-auto" type="button" disabled={busy} aria-label={`${t('Thu hồi', 'Revoke')} ${device.name}`} onclick={() => revoke(device)}>
                       {t('Thu hồi', 'Revoke')}
                     </button>
                   {/if}
@@ -238,7 +238,7 @@
                     {t('Kích hoạt lại', 'Reactivate')}
                   </button>
                   {#if isAdmin}
-                    <button class="danger" type="button" disabled={busy || editing !== null} aria-label={`${t('Xoá vĩnh viễn', 'Permanently delete')} ${device.name}`} onclick={() => deleteDevice(device)}>
+                    <button class="danger tw:ml-0 tw:min-[541px]:ml-auto" type="button" disabled={busy || editing !== null} aria-label={`${t('Xoá vĩnh viễn', 'Permanently delete')} ${device.name}`} onclick={() => deleteDevice(device)}>
                       {t('Xoá vĩnh viễn', 'Permanently delete')}
                     </button>
                   {/if}
@@ -273,74 +273,9 @@
 </section>
 
 <style>
-  .device-card {
-    display: grid;
-    gap: 0.9rem;
-  }
-
+  /* Unlayered .ui-card in styles.css wins over @layer utilities for background until T16 */
   .device-card.is-revoked {
     opacity: 0.78;
     background: var(--bg-subtle);
-  }
-
-  .device-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .device-title-row strong {
-    font-size: 1.05rem;
-    color: var(--ink-primary);
-  }
-
-  .device-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.55rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .inline-lang {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
-  .display-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-height: 2.75rem;
-    padding: 0.55rem 0.95rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: #ffffff;
-    color: var(--accent);
-    font-size: 0.9rem;
-    font-weight: 650;
-    text-decoration: none;
-    transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
-  }
-
-  .display-link:hover {
-    background: var(--bg-subtle);
-    border-color: var(--accent);
-  }
-
-  .device-controls .danger {
-    margin-left: auto;
-  }
-
-  @media (max-width: 540px) {
-    .device-controls .danger {
-      margin-left: 0;
-    }
   }
 </style>

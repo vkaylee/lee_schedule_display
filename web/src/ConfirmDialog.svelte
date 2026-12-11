@@ -41,10 +41,15 @@
   });
 </script>
 
-<dialog bind:this={dialog} on:close={finish} aria-label={message}>
+<dialog
+  bind:this={dialog}
+  on:close={finish}
+  aria-label={message}
+  class="tw:max-w-[min(30rem,calc(100%-2rem))] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:p-[1.5rem] tw:text-[var(--ink-primary)] tw:bg-[var(--bg-surface)] tw:shadow-[var(--shadow-md)]"
+>
   <form method="dialog">
-    <p>{message}</p>
-    <div class="actions">
+    <p class="tw:mt-0 tw:mr-0 tw:mb-[1.5rem] tw:ml-0 tw:whitespace-pre-wrap">{message}</p>
+    <div class="actions tw:flex tw:justify-end tw:gap-[0.75rem]">
       <button bind:this={cancelButton} class="secondary" value="cancel">{translate('Hủy', 'Cancel', language)}</button>
       <button value="confirm">{translate('Xác nhận', 'Confirm', language)}</button>
     </div>
@@ -52,8 +57,5 @@
 </dialog>
 
 <style>
-  dialog { max-width: min(30rem, calc(100% - 2rem)); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1.5rem; color: var(--ink-primary); background: var(--bg-surface); box-shadow: var(--shadow-md); }
   dialog::backdrop { background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(4px); }
-  p { margin: 0 0 1.5rem; white-space: pre-wrap; }
-  .actions { display: flex; justify-content: flex-end; gap: 0.75rem; }
 </style>

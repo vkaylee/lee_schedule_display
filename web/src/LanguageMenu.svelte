@@ -97,7 +97,7 @@
 
 <svelte:window onpointerdown={handleWindowPointerDown} />
 
-<div class="lang-menu" class:is-light={surface === 'light'} class:is-right={align === 'right'} bind:this={rootEl}>
+<div class="lang-menu tw:relative tw:inline-block" class:is-light={surface === 'light'} class:is-right={align === 'right'} bind:this={rootEl}>
   <button
     bind:this={triggerEl}
     {id}
@@ -111,16 +111,16 @@
     onclick={toggleMenu}
     onkeydown={handleTriggerKeydown}
   >
-    <Icon name="globe" class="lang-globe" />
-    <span class="lang-current">{current.label}</span>
-    <Icon name="chevron-down" class={`lang-chevron ${open ? 'is-open' : ''}`.trim()} />
+    <Icon name="globe" class={`lang-globe tw:w-4 tw:h-4 ${surface === 'light' ? 'tw:text-[var(--accent)]' : 'tw:text-[var(--bg-header-accent,#818cf8)]'}`.trim()} />
+    <span class="lang-current tw:whitespace-nowrap">{current.label}</span>
+    <Icon name="chevron-down" class={`lang-chevron tw:w-[0.95rem] tw:h-[0.95rem] tw:opacity-80 tw:transition-transform tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] ${open ? 'is-open tw:rotate-180' : ''}`.trim()} />
   </button>
 
   {#if open}
     <div
       bind:this={listboxEl}
       id={listboxId}
-      class="lang-listbox"
+      class={`lang-listbox tw:absolute tw:top-[calc(100%+0.4rem)] tw:z-40 tw:grid tw:gap-[0.2rem] tw:min-w-[max(100%,12rem)] tw:p-[0.35rem] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:shadow-[var(--shadow-md)] ${surface === 'light' ? 'tw:left-0 tw:right-auto tw:origin-top-left' : align === 'right' ? 'tw:right-0 tw:origin-top-right' : 'tw:left-0 tw:right-auto tw:origin-top-left tw:min-[481px]:left-auto tw:min-[481px]:right-0 tw:min-[481px]:origin-top-right'}`.trim()}
       role="listbox"
       tabindex="-1"
       aria-label={label}
@@ -141,13 +141,13 @@
           onmouseenter={() => (activeIndex = index)}
           onclick={() => selectOption(lang.code)}
         >
-          <span class="lang-option-main">
-            <span class="lang-tag" aria-hidden="true">{lang.tag}</span>
-            <span class="lang-option-label">{lang.label}</span>
+          <span class="lang-option-main tw:inline-flex tw:items-center tw:gap-[0.55rem] tw:min-w-0">
+            <span class={`lang-tag tw:inline-flex tw:items-center tw:justify-center tw:min-w-[2rem] tw:py-[0.12rem] tw:px-[0.35rem] tw:rounded-[0.3rem] tw:[font-family:var(--font-mono)] tw:text-[0.7rem] tw:font-bold tw:tracking-[0.03em] tw:shrink-0 ${selected ? 'tw:bg-[var(--accent-glow)] tw:text-[var(--accent-ink)]' : 'tw:bg-[var(--bg-muted)] tw:text-[var(--ink-secondary)]'}`.trim()} aria-hidden="true">{lang.tag}</span>
+            <span class="lang-option-label tw:whitespace-nowrap">{lang.label}</span>
           </span>
-          <span class="lang-check-slot" aria-hidden="true">
+          <span class="lang-check-slot tw:inline-flex tw:items-center tw:justify-center tw:w-4 tw:h-4 tw:shrink-0" aria-hidden="true">
             {#if selected}
-              <Icon name="check" class="lang-check" />
+              <Icon name="check" class="lang-check tw:w-4 tw:h-4 tw:text-[var(--accent)]" />
             {/if}
           </span>
         </button>
@@ -157,11 +157,6 @@
 </div>
 
 <style>
-  .lang-menu {
-    position: relative;
-    display: inline-block;
-  }
-
   .lang-menu .lang-trigger {
     display: inline-flex;
     align-items: center;
@@ -223,52 +218,8 @@
     outline-offset: 2px;
   }
 
-  :global(.lang-globe) {
-    width: 1rem;
-    height: 1rem;
-    color: var(--bg-header-accent, #818cf8);
-  }
-
-  .lang-menu.is-light :global(.lang-globe) {
-    color: var(--accent);
-  }
-
-  .lang-current {
-    white-space: nowrap;
-  }
-
-  :global(.lang-chevron) {
-    width: 0.95rem;
-    height: 0.95rem;
-    opacity: 0.8;
-    transition: transform var(--duration-fast) var(--ease-out);
-  }
-
-  :global(.lang-chevron.is-open) {
-    transform: rotate(180deg);
-  }
-
   .lang-listbox {
-    position: absolute;
-    top: calc(100% + 0.4rem);
-    right: 0;
-    z-index: 40;
-    min-width: max(100%, 12rem);
-    display: grid;
-    gap: 0.2rem;
-    padding: 0.35rem;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md);
-    transform-origin: top right;
     animation: lang-pop var(--duration-fast) var(--ease-out);
-  }
-
-  .lang-menu.is-light .lang-listbox {
-    left: 0;
-    right: auto;
-    transform-origin: top left;
   }
 
   .lang-listbox:focus {
@@ -319,53 +270,6 @@
     color: var(--accent-ink);
   }
 
-  .lang-option-main {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.55rem;
-    min-width: 0;
-  }
-
-  .lang-tag {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 2rem;
-    padding: 0.12rem 0.35rem;
-    border-radius: 0.3rem;
-    background: var(--bg-muted);
-    color: var(--ink-secondary);
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    flex-shrink: 0;
-  }
-
-  .lang-option.is-selected .lang-tag {
-    background: var(--accent-glow);
-    color: var(--accent-ink);
-  }
-
-  .lang-option-label {
-    white-space: nowrap;
-  }
-
-  .lang-check-slot {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1rem;
-    height: 1rem;
-    flex-shrink: 0;
-  }
-
-  :global(.lang-check) {
-    width: 1rem;
-    height: 1rem;
-    color: var(--accent);
-  }
-
   @keyframes lang-pop {
     from {
       opacity: 0;
@@ -374,14 +278,6 @@
     to {
       opacity: 1;
       transform: translateY(0) scale(1);
-    }
-  }
-
-  @media (max-width: 480px) {
-    .lang-menu:not(.is-right) .lang-listbox {
-      left: 0;
-      right: auto;
-      transform-origin: top left;
     }
   }
 

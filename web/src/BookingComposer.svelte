@@ -857,24 +857,23 @@
 
 <dialog
   bind:this={dialogEl}
-  class="ui-drawer"
-  class:ui-drawer--wide={isWideDrawer}
+  class={`ui-drawer tw:p-0 tw:max-w-[100vw] tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:shadow-[var(--shadow-md)] tw:overflow-hidden tw:animate-[ui-drawer-slide_var(--duration-base)_var(--ease-out)] tw:max-[640px]:mt-auto tw:max-[640px]:mr-0 tw:max-[640px]:mb-0 tw:max-[640px]:ml-0 tw:max-[640px]:w-screen tw:max-[640px]:max-w-[100vw] tw:max-[640px]:h-auto tw:max-[640px]:max-h-[92dvh] tw:max-[640px]:border-0 tw:max-[640px]:border-t tw:max-[640px]:rounded-t-[var(--radius-lg)] tw:max-[640px]:rounded-b-none ${isWideDrawer ? 'ui-drawer--wide tw:m-auto tw:w-[min(calc(100vw-2rem),56rem)] tw:h-auto tw:max-h-[calc(100dvh-2rem)] tw:border tw:rounded-[var(--radius-lg)]' : 'tw:m-0 tw:ml-auto tw:w-[min(100vw,33rem)] tw:h-[100dvh] tw:max-h-[100dvh] tw:border-0 tw:border-l tw:rounded-l-[var(--radius-lg)]'}`}
   aria-labelledby="composer-heading"
   oncancel={handleCancel}
   onpointerdown={handlePointerDown}
   onclick={handleClick}
 >
   {#if open}
-    <div class="ui-drawer-surface">
-      <header class="ui-drawer-head">
-        <div class="drawer-head-main">
+    <div class="ui-drawer-surface tw:flex tw:flex-col tw:h-full tw:max-h-[inherit]">
+      <header class="ui-drawer-head tw:flex tw:items-start tw:justify-between tw:gap-[0.75rem] tw:py-[1rem] tw:px-[1.3rem] tw:max-[640px]:py-[0.9rem] tw:max-[640px]:px-[1rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:shrink-0">
+        <div class="drawer-head-main tw:min-w-0">
           <p class="section-kicker">{t('ĐẶT LỊCH PHÒNG', 'BOOKING COMPOSER')}</p>
-          <div class="composer-title-row">
+          <div class="composer-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem]">
             <h2 id="composer-heading">{pageTitle}</h2>
             <span class="ui-pill" class:ui-pill--accent={isRecurring} class:ui-pill--neutral={!isRecurring}>{modeBadge}</span>
           </div>
           {#if selectedRoomName || (startDate && startTime && endTime)}
-            <p class="drawer-context mono">
+            <p class="drawer-context tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:mt-[0.25rem] tw:mb-0 tw:text-[0.8rem]">
               {#if selectedRoomName}{selectedRoomName}{/if}
               {#if selectedRoomName && startDate && startTime && endTime} · {/if}
               {#if startDate && startTime && endTime}
@@ -895,23 +894,23 @@
         </button>
       </header>
 
-      <div class="ui-drawer-body">
+      <div class="ui-drawer-body tw:flex-[1_1_auto] tw:overflow-y-auto tw:py-[1.15rem] tw:px-[1.3rem] tw:max-[640px]:p-[1rem]">
         {#if isRecurring && !seriesEdit}
-          <nav class="composer-stepper" aria-label={t('Các bước tạo chuỗi lịch', 'Series creation steps')}>
-            <ol>
-              <li class:is-active={step === 'form'} class:is-done={step !== 'form'} aria-current={step === 'form' ? 'step' : undefined}>
-                <span class="step-num">1</span>
+          <nav class="composer-stepper tw:mb-[0.9rem]" aria-label={t('Các bước tạo chuỗi lịch', 'Series creation steps')}>
+            <ol class="tw:flex tw:flex-wrap tw:gap-[0.45rem] tw:m-0 tw:p-0 tw:list-none">
+              <li class={`tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:py-[0.35rem] tw:px-[0.7rem] tw:border tw:border-solid tw:rounded-[var(--radius-pill)] tw:text-[0.82rem] tw:font-[600] ${step === 'form' ? 'is-active tw:border-[var(--accent)] tw:bg-[var(--accent-soft)] tw:text-[var(--accent-ink)]' : 'is-done tw:border-[var(--accent-border)] tw:bg-[var(--bg-subtle)] tw:text-[var(--ink-secondary)]'}`} aria-current={step === 'form' ? 'step' : undefined}>
+                <span class="step-num tw:inline-grid tw:place-items-center tw:w-[1.25rem] tw:h-[1.25rem] tw:rounded-full tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-current tw:text-[0.72rem] tw:font-bold">1</span>
                 <span>{t('Thông tin & Quy tắc', 'Details & pattern')}</span>
               </li>
-              <li class:is-active={step === 'conflicts'} class:is-done={step === 'summary'} aria-current={step === 'conflicts' ? 'step' : undefined}>
-                <span class="step-num">2</span>
+              <li class={`tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:py-[0.35rem] tw:px-[0.7rem] tw:border tw:border-solid tw:rounded-[var(--radius-pill)] tw:text-[0.82rem] tw:font-[600] ${step === 'conflicts' ? 'is-active tw:border-[var(--accent)] tw:bg-[var(--accent-soft)] tw:text-[var(--accent-ink)]' : step === 'summary' ? 'is-done tw:border-[var(--accent-border)] tw:bg-[var(--bg-subtle)] tw:text-[var(--ink-secondary)]' : 'tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:text-[var(--ink-muted)]'}`} aria-current={step === 'conflicts' ? 'step' : undefined}>
+                <span class="step-num tw:inline-grid tw:place-items-center tw:w-[1.25rem] tw:h-[1.25rem] tw:rounded-full tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-current tw:text-[0.72rem] tw:font-bold">2</span>
                 <span>{t('Xử lý trùng lịch', 'Resolve conflicts')}</span>
                 {#if step === 'conflicts' && previewData?.occurrences?.length}
                   <span class="ui-pill ui-pill--warning">{previewData.occurrences.length}</span>
                 {/if}
               </li>
-              <li class:is-active={step === 'summary'} aria-current={step === 'summary' ? 'step' : undefined}>
-                <span class="step-num">3</span>
+              <li class={`tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:py-[0.35rem] tw:px-[0.7rem] tw:border tw:border-solid tw:rounded-[var(--radius-pill)] tw:text-[0.82rem] tw:font-[600] ${step === 'summary' ? 'is-active tw:border-[var(--accent)] tw:bg-[var(--accent-soft)] tw:text-[var(--accent-ink)]' : 'tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:text-[var(--ink-muted)]'}`} aria-current={step === 'summary' ? 'step' : undefined}>
+                <span class="step-num tw:inline-grid tw:place-items-center tw:w-[1.25rem] tw:h-[1.25rem] tw:rounded-full tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-current tw:text-[0.72rem] tw:font-bold">3</span>
                 <span>{t('Xác nhận', 'Confirm')}</span>
               </li>
             </ol>
@@ -921,9 +920,9 @@
         {#if formError}<Banner kind="error" text={t(...formError)} />{/if}
 
         {#if step === 'form' || seriesEdit}
-          <form id="booking-composer-form" class="composer-form" onsubmit={handleFormSubmit}>
-            <div class="composer-fields">
-              <div>
+          <form id="booking-composer-form" class="composer-form tw:grid tw:gap-[0.9rem]" onsubmit={handleFormSubmit}>
+            <div class="composer-fields tw:grid tw:gap-[0.75rem]">
+              <div class="tw:grid tw:gap-[0.3rem]">
                 <label for="composer-room">{t('Phòng', 'Room')}</label>
                 <select id="composer-room" bind:value={roomId} required>
                   <option value="">{t('Chọn phòng', 'Select room')}</option>
@@ -932,77 +931,77 @@
                   {/each}
                 </select>
                 {#if activeRooms.length === 0}
-                  <p class="field-hint">{t('Chưa có phòng nào đang hoạt động. Hãy tạo hoặc kích hoạt phòng trước.', 'No active rooms yet. Create or activate a room first.')}</p>
+                  <p class="field-hint tw:m-0 tw:text-[0.78rem]">{t('Chưa có phòng nào đang hoạt động. Hãy tạo hoặc kích hoạt phòng trước.', 'No active rooms yet. Create or activate a room first.')}</p>
                 {/if}
               </div>
 
-              <div>
+              <div class="tw:grid tw:gap-[0.3rem]">
                 <label for="composer-title">{t('Tiêu đề', 'Title')}</label>
                 <input id="composer-title" bind:value={title} maxlength="256" required placeholder={t('Ví dụ: Họp giao ban tuần', 'e.g. Weekly sync')} />
               </div>
 
-              <div class="form-grid-2">
-                <div>
+              <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-organizer">{t('Người tổ chức', 'Organizer')}</label>
-                  <div class="organizer-combobox">
+                  <div class="organizer-combobox tw:relative">
                     <input id="composer-organizer" bind:this={organizerInput} bind:value={organizer} role="combobox" aria-autocomplete="list" aria-expanded={organizerOpen} aria-controls="composer-organizer-options" aria-activedescendant={organizerOpen && organizerActive >= 0 && matchingOrganizers[organizerActive] ? `organizer-option-${organizerActive}` : undefined} autocomplete="off" maxlength="128" required placeholder={t('Ví dụ: Nguyễn Văn A', 'e.g. Alex Rivera')} oninput={() => { organizerQuery = organizer; organizerOpen = true; organizerActive = -1; }} onkeydown={organizerKeydown} onblur={() => { organizerOpen = false; organizerActive = -1; }} />
-                    <button type="button" class="organizer-toggle" tabindex="-1" aria-label={t('Hiện danh sách người tổ chức', 'Show organizers')} onpointerdown={(event) => event.preventDefault()} onclick={() => { organizerOpen = !organizerOpen; organizerQuery = ''; organizerActive = -1; organizerInput?.focus(); }}><Icon name="chevron-down" /></button>
+                    <button type="button" class="organizer-toggle tw:absolute tw:top-[0.25rem] tw:right-[0.25rem] tw:h-[calc(100%-0.5rem)] tw:w-[2.25rem] tw:cursor-pointer" tabindex="-1" aria-label={t('Hiện danh sách người tổ chức', 'Show organizers')} onpointerdown={(event) => event.preventDefault()} onclick={() => { organizerOpen = !organizerOpen; organizerQuery = ''; organizerActive = -1; organizerInput?.focus(); }}><Icon name="chevron-down" /></button>
                     {#if organizerOpen}
-                      <div class="organizer-popup">
-                        <ul id="composer-organizer-options" role="listbox" aria-label={t('Người tổ chức', 'Organizer')}>
+                      <div class="organizer-popup tw:absolute tw:z-10 tw:top-full tw:left-0 tw:right-0 tw:max-h-[14rem] tw:overflow-y-auto tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:shadow-[0_4px_12px_#0002]">
+                        <ul id="composer-organizer-options" role="listbox" aria-label={t('Người tổ chức', 'Organizer')} class="tw:list-none tw:p-0 tw:m-0">
                           {#each matchingOrganizers as option, index (option)}
                             <!-- svelte-ignore a11y_click_events_have_key_events -->
-                            <li id={`organizer-option-${index}`} role="option" aria-selected={organizerActive === index} onpointerdown={(event) => event.preventDefault()} onclick={() => selectOrganizer(option)}>{option}</li>
+                            <li id={`organizer-option-${index}`} role="option" aria-selected={organizerActive === index} class="tw:py-[0.6rem] tw:px-[0.75rem] tw:cursor-pointer tw:[overflow-wrap:anywhere]" onpointerdown={(event) => event.preventDefault()} onclick={() => selectOrganizer(option)}>{option}</li>
                           {/each}
                         </ul>
                         {#if matchingOrganizers.length === 0}
-                          <div class="organizer-empty">{t('Không có gợi ý. Bạn có thể nhập tên mới.', 'No suggestions. You can enter a new name.')}</div>
+                          <div class="organizer-empty tw:py-[0.6rem] tw:px-[0.75rem] tw:text-[var(--ink-muted)] tw:text-[0.85rem]">{t('Không có gợi ý. Bạn có thể nhập tên mới.', 'No suggestions. You can enter a new name.')}</div>
                         {/if}
                       </div>
                     {/if}
                   </div>
                 </div>
-                <div class="private-col">
-                  <label class="checkbox-card">
-                    <input type="checkbox" bind:checked={isPrivate} />
-                    <div>
-                      <strong>{t('Riêng tư', 'Private')}</strong>
-                      <span class="checkbox-sub">{t('Ẩn tiêu đề và người tổ chức trên màn hình công khai.', 'Hides title and organizer on public displays.')}</span>
+                <div class="private-col tw:flex tw:items-end tw:min-w-0">
+                  <label class="checkbox-card tw:w-full tw:flex tw:items-start tw:gap-[0.55rem] tw:py-[0.55rem] tw:px-[0.7rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-subtle)] tw:cursor-pointer">
+                    <input class="tw:mt-[0.15rem]" type="checkbox" bind:checked={isPrivate} />
+                    <div class="tw:grid tw:gap-[0.08rem]">
+                      <strong class="tw:text-[0.86rem] tw:text-[var(--ink-primary)]">{t('Riêng tư', 'Private')}</strong>
+                      <span class="checkbox-sub tw:text-[0.76rem] tw:font-[450] tw:text-[var(--ink-muted)] tw:leading-[1.3]">{t('Ẩn tiêu đề và người tổ chức trên màn hình công khai.', 'Hides title and organizer on public displays.')}</span>
                     </div>
                   </label>
                 </div>
               </div>
             </div>
 
-            <fieldset class="time-section">
+            <fieldset class="time-section tw:grid tw:gap-[0.65rem] tw:m-0 tw:p-[0.9rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]">
               <legend class="sr-only">{t('Thời gian họp', 'Meeting time')}</legend>
 
-              <div class="time-date-row" class:has-end-date={multiDay}>
-                <div class="time-field">
+              <div class={`time-date-row tw:grid tw:gap-[0.65rem] ${multiDay ? 'has-end-date tw:grid-cols-2 tw:max-[560px]:grid-cols-1' : 'tw:grid-cols-1'}`}>
+                <div class="time-field tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-date">{multiDay ? t('Ngày bắt đầu', 'Start date') : t('Ngày họp', 'Date')}</label>
                   <input id="composer-date" type="date" bind:value={startDate} oninput={() => queueMicrotask(onStartChanged)} required />
                 </div>
                 {#if multiDay}
-                  <div class="time-field">
+                  <div class="time-field tw:grid tw:gap-[0.3rem] tw:min-w-0">
                     <label for="composer-end-date">{t('Ngày kết thúc', 'End date')}</label>
                     <input id="composer-end-date" type="date" bind:value={endDate} min={startDate || undefined} oninput={() => queueMicrotask(onEndChanged)} required />
                   </div>
                 {/if}
               </div>
 
-              <div class="form-grid-2">
-                <div class="time-field">
+              <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                <div class="time-field tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-start">{t('Bắt đầu', 'Start')}</label>
                   <input id="composer-start" type="time" step="60" bind:value={startTime} oninput={() => queueMicrotask(onStartChanged)} required />
                 </div>
-                <div class="time-field">
+                <div class="time-field tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-end">{t('Kết thúc', 'End')}</label>
                   <input id="composer-end" type="time" step="60" bind:value={endTime} oninput={() => queueMicrotask(onEndChanged)} required />
                 </div>
               </div>
 
-              <div class="time-meta-bar">
-                <div class="duration-presets" role="group" aria-label={t('Thời lượng nhanh', 'Quick duration')}>
+              <div class="time-meta-bar tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.45rem]">
+                <div class="duration-presets tw:flex tw:flex-wrap tw:gap-[0.3rem]" role="group" aria-label={t('Thời lượng nhanh', 'Quick duration')}>
                   {#each DURATION_PRESETS as preset (preset.minutes)}
                     <button
                       type="button"
@@ -1021,14 +1020,14 @@
               </div>
 
               {#if durationMinutes !== null && durationMinutes > 0}
-                <p class="field-hint duration-summary">
-                  {t('Thời lượng:', 'Duration:')} <strong>{formatDuration(durationMinutes, language)}</strong>
+                <p class="field-hint duration-summary tw:m-0 tw:text-[0.78rem]">
+                  {t('Thời lượng:', 'Duration:')} <strong class="tw:text-[var(--ink-primary)]">{formatDuration(durationMinutes, language)}</strong>
                   {#if multiDay && startDate && endDate && endDate !== startDate}
                     <span class="mono">({startDate} → {endDate})</span>
                   {/if}
                 </p>
               {:else if durationMinutes !== null && durationMinutes <= 0 && startTime && endTime}
-                <div class="time-error" role="alert">
+                <div class="time-error tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.4rem] tw:py-[0.45rem] tw:px-[0.6rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--danger-soft)] tw:border tw:border-solid tw:border-[var(--danger-border)] tw:text-[var(--danger-ink)] tw:text-[0.82rem] tw:font-[550]" role="alert">
                   <span>{t('Giờ kết thúc phải sau giờ bắt đầu.', 'End time must be after start time.')}</span>
                   {#if !multiDay}
                     <button type="button" class="link-toggle" onclick={moveEndToNextDay}>
@@ -1039,16 +1038,16 @@
               {/if}
             </fieldset>
 
-            <div class="composer-card">
+            <div class="composer-card tw:grid tw:gap-[0.75rem] tw:p-[0.95rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]">
               <div class="composer-card-head">
                 <h3>{t('Lặp lại', 'Recurrence')}</h3>
                 {#if isSingleEditLocked}
-                  <p>{t('Chế độ sửa lịch đơn hoặc 1 buổi không thay đổi quy tắc lặp.', 'Editing a single booking or single occurrence does not change recurrence.')}</p>
+                  <p class="tw:mt-[0.18rem] tw:mb-0 tw:text-[0.82rem]">{t('Chế độ sửa lịch đơn hoặc 1 buổi không thay đổi quy tắc lặp.', 'Editing a single booking or single occurrence does not change recurrence.')}</p>
                 {/if}
               </div>
 
               {#if !isSingleEditLocked}
-                <div class="repeat-segmented" role="group" aria-label={t('Chế độ lặp lại', 'Recurrence mode')}>
+                <div class="repeat-segmented tw:grid tw:grid-cols-4 tw:max-[560px]:grid-cols-1 tw:gap-[0.3rem] tw:p-[0.25rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-surface)]" role="group" aria-label={t('Chế độ lặp lại', 'Recurrence mode')}>
                   {#if !isSeriesEdit}
                     <button
                       type="button"
@@ -1091,13 +1090,13 @@
               {/if}
 
               {#if isRecurring}
-                <div class="recurrence-fields">
-                  <div class="form-grid-2">
-                    <div>
+                <div class="recurrence-fields tw:grid tw:gap-[0.75rem] tw:pt-[0.15rem]">
+                  <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                    <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                       <label for="composer-interval">{t('Khoảng lặp', 'Interval')}</label>
                       <input id="composer-interval" type="number" min="1" max="366" bind:value={repeatInterval} required />
                     </div>
-                    <div>
+                    <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                       <label for="composer-end-mode">{t('Kết thúc theo', 'End by')}</label>
                       <select id="composer-end-mode" bind:value={repeatEnd}>
                         <option value="count">{t('Số buổi', 'Occurrence count')}</option>
@@ -1108,11 +1107,11 @@
                   </div>
 
                   {#if Number(repeatFrequency) === 2}
-                    <fieldset class="weekdays-fieldset">
-                      <legend>{t('Thứ trong tuần', 'Weekdays')}</legend>
-                      <div class="weekdays-grid">
+                    <fieldset class="weekdays-fieldset tw:m-0 tw:py-[0.65rem] tw:px-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)]">
+                      <legend class="tw:px-[0.25rem] tw:text-[0.82rem] tw:font-[600] tw:text-[var(--ink-secondary)]">{t('Thứ trong tuần', 'Weekdays')}</legend>
+                      <div class="weekdays-grid tw:flex tw:flex-wrap tw:gap-[0.35rem]">
                         {#each WEEKDAY_NAMES as [viDay, enDay], i (i)}
-                          <label class="weekday-chip">
+                          <label class="weekday-chip tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:py-[0.3rem] tw:px-[0.6rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-pill)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
                             <input type="checkbox" value={i} bind:group={repeatWeekdays} />
                             <span>{t(viDay, enDay)}</span>
                           </label>
@@ -1122,8 +1121,8 @@
                   {/if}
 
                   {#if Number(repeatFrequency) === 3}
-                    <div class="form-grid-2">
-                      <div>
+                    <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                      <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                         <label for="composer-month-mode">{t('Quy tắc tháng', 'Monthly rule')}</label>
                         <select id="composer-month-mode" bind:value={repeatMonthMode}>
                           <option value="day">{t('Ngày trong tháng', 'Day of month')}</option>
@@ -1131,17 +1130,17 @@
                         </select>
                       </div>
                       {#if repeatMonthMode === 'day'}
-                        <div>
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for="composer-month-day">{t('Ngày trong tháng', 'Day of month')}</label>
                           <input id="composer-month-day" type="number" min="1" max="31" bind:value={repeatMonthDay} required />
                         </div>
                       {/if}
                     </div>
                     {#if repeatMonthMode === 'day'}
-                      <p class="field-hint">{t('Tháng không có ngày này sẽ được bỏ qua.', 'Months without this day are skipped.')}</p>
+                      <p class="field-hint tw:m-0 tw:text-[0.78rem]">{t('Tháng không có ngày này sẽ được bỏ qua.', 'Months without this day are skipped.')}</p>
                     {:else}
-                      <div class="form-grid-2">
-                        <div>
+                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for="composer-nth">{t('Thứ tự', 'Position')}</label>
                           <select id="composer-nth" bind:value={repeatNth}>
                             <option value={1}>1</option>
@@ -1152,7 +1151,7 @@
                             <option value={-1}>{t('Cuối', 'Last')}</option>
                           </select>
                         </div>
-                        <div>
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for="composer-nth-weekday">{t('Thứ', 'Weekday')}</label>
                           <select id="composer-nth-weekday" bind:value={repeatNthWeekday}>
                             {#each WEEKDAY_NAMES as [viDay, enDay], i (i)}
@@ -1165,12 +1164,12 @@
                   {/if}
 
                   {#if repeatEnd === 'count'}
-                    <div>
+                    <div class="tw:grid tw:gap-[0.3rem]">
                       <label for="composer-repeat-count">{t('Số buổi', 'Number of occurrences')}</label>
                       <input id="composer-repeat-count" type="number" min="1" max="10000" bind:value={repeatCount} required />
                     </div>
                   {:else if repeatEnd === 'until'}
-                    <div>
+                    <div class="tw:grid tw:gap-[0.3rem]">
                       <label for="composer-repeat-until">{t('Ngày cuối (bao gồm)', 'Last date (inclusive)')}</label>
                       <input id="composer-repeat-until" type="date" bind:value={repeatUntil} min={startDate || undefined} required />
                     </div>
@@ -1178,7 +1177,7 @@
                     <Banner kind="warning" text={t('Chuỗi không có ngày kết thúc chỉ được quét từng cửa sổ 12 tháng và chỉ hỗ trợ đến năm 2400. Giờ không tồn tại hoặc mơ hồ do DST có thể làm worker ngừng quét; khi worker lỗi hoặc quá hạn, cảnh báo có thể thiếu và màn hình có thể chuyển Không xác định.', 'A series without an end date is scanned in 12-month windows and supported only through year 2400. A nonexistent or ambiguous DST time can stop the worker scan; when the worker fails or is overdue, alerts may be incomplete and displays may become Unknown.')} />
                   {/if}
 
-                  <p class="summary-policy">
+                  <p class="summary-policy tw:flex tw:items-start tw:gap-[0.45rem] tw:m-0 tw:py-[0.65rem] tw:px-[0.75rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:text-[0.8rem] tw:leading-[1.4]">
                     <Icon name="shield" />
                     <span>{recurrenceSummaryText} · {t('Hệ thống sẽ kiểm tra trùng lịch trong 12 tháng tới trước khi tạo chuỗi.', 'Conflicts are checked 12 months ahead before creating the series.')}</span>
                   </p>
@@ -1187,15 +1186,15 @@
             </div>
           </form>
         {:else if step === 'conflicts' && previewData}
-          <div class="composer-card conflict-review" tabindex="-1" bind:this={conflictHeadingEl}>
-            <div class="summary-stats">
-              <div><span>{t('Buổi trùng', 'Conflicting')}</span><strong>{conflictStats.total}</strong></div>
-              <div><span>{t('Chưa chọn', 'Pending')}</span><strong>{conflictStats.unresolved}</strong></div>
-              <div><span>{t('Bỏ qua', 'Skip')}</span><strong>{conflictStats.skipped}</strong></div>
-              <div><span>{t('Đổi giờ/phòng', 'Reschedule')}</span><strong>{conflictStats.overridden}</strong></div>
+          <div class="composer-card conflict-review tw:grid tw:gap-[0.75rem] tw:p-[0.95rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]" tabindex="-1" bind:this={conflictHeadingEl}>
+            <div class="summary-stats tw:grid tw:grid-cols-4 tw:max-[560px]:grid-cols-2 tw:gap-[0.55rem] tw:p-[0.75rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)]">
+              <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Buổi trùng', 'Conflicting')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.total}</strong></div>
+              <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Chưa chọn', 'Pending')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.unresolved}</strong></div>
+              <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Bỏ qua', 'Skip')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.skipped}</strong></div>
+              <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Đổi giờ/phòng', 'Reschedule')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.overridden}</strong></div>
             </div>
 
-            <p class="ui-banner ui-banner--info">
+            <p class="ui-banner ui-banner--info tw:flex tw:items-start tw:gap-[0.65rem] tw:my-[0.75rem] tw:mx-0 tw:py-[0.85rem] tw:px-[1rem] tw:rounded-banner tw:border tw:border-solid tw:border-l-4 tw:text-[0.92rem] tw:leading-[1.45] tw:bg-banner-info-bg tw:border-banner-info-border tw:border-l-banner-info-accent tw:text-banner-info-ink">
               <Icon name="shield" />
               <span>
                 <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
@@ -1214,7 +1213,7 @@
               <Banner kind="warning" text={t('Trạng thái quét nền đang lỗi hoặc quá hạn; nên kiểm tra kỹ lịch phòng.', 'Background conflict scan is failing or overdue; verify room schedules carefully.')} />
             {/if}
 
-            <div class="conflict-toolbar">
+            <div class="conflict-toolbar tw:flex tw:flex-wrap tw:gap-[0.5rem]">
               <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'form'; }}>
                 {t('Quay lại sửa chuỗi', 'Back to edit series')}
               </button>
@@ -1223,12 +1222,12 @@
               </button>
             </div>
 
-            <ul class="conflict-occ-list">
+            <ul class="conflict-occ-list tw:grid tw:gap-[0.65rem] tw:list-none">
               {#each previewData.occurrences ?? [] as occ (occ.original_starts)}
                 {@const choice = conflictChoices[String(occ.original_starts)] || makeDefaultChoice(occ)}
-                <li class="conflict-occ-card">
-                  <div class="conflict-occ-head">
-                    <div>
+                <li class="conflict-occ-card tw:grid tw:gap-[0.65rem] tw:p-[0.9rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)]">
+                  <div class="conflict-occ-head tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.5rem]">
+                    <div class="tw:flex tw:flex-wrap tw:items-center tw:gap-[0.45rem]">
                       <strong class="mono">{localTimeSeconds(occ.original_starts, zone)} – {localTimeSeconds(occ.ends, zone)}</strong>
                       <span class="room-badge">{rooms.find(r => r.id === occ.room_id)?.name ?? occ.room_id}</span>
                     </div>
@@ -1237,11 +1236,11 @@
                     </span>
                   </div>
 
-                  <ul class="conflict-items">
+                  <ul class="conflict-items tw:grid tw:gap-[0.65rem] tw:list-none">
                     {#each occ.conflicts as c, i (`${c.kind}-${c.starts}-${c.ends}-${i}`)}
                       {@const overlapStart = Math.max(occ.starts, c.starts)}
                       {@const overlapEnd = Math.min(occ.ends, c.ends)}
-                      <li class="conflict-item">
+                      <li class="conflict-item tw:py-[0.5rem] tw:px-[0.65rem] tw:rounded-[var(--radius-sm)] tw:border tw:border-solid tw:border-[var(--warning-border)] tw:bg-[var(--warning-soft)] tw:text-[0.85rem]">
                         {#if c.kind === 'self'}
                           <strong>{t('Trùng với buổi khác trong chính chuỗi này', 'Overlaps another occurrence in this series')}</strong>
                         {:else if c.private}
@@ -1250,16 +1249,16 @@
                           <strong>{c.title}</strong>
                           <span>({c.organizer} · {c.kind === 'booking' ? t('Lịch đơn', 'Single booking') : t('Chuỗi lịch', 'Series')})</span>
                         {/if}
-                        <div class="mono conflict-overlap">
+                        <div class="mono conflict-overlap tw:text-[0.78rem] tw:text-[var(--ink-muted)] tw:mt-[0.15rem]">
                           {t('Giao nhau:', 'Overlap:')} {localTimeSeconds(overlapStart, zone)} – {localTimeSeconds(overlapEnd, zone)}
                         </div>
                       </li>
                     {/each}
                   </ul>
 
-                  <fieldset class="conflict-choice-group">
+                  <fieldset class="conflict-choice-group tw:flex tw:flex-wrap tw:max-[560px]:flex-col tw:gap-[0.6rem] tw:m-0 tw:p-0 tw:border-0">
                     <legend class="sr-only">{t('Chọn cách xử lý buổi trùng', 'Choose how to resolve conflict')}</legend>
-                    <label class="choice-radio">
+                    <label class="choice-radio tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:py-[0.45rem] tw:px-[0.7rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
                       <input
                         type="radio"
                         name={`choice-${occ.original_starts}`}
@@ -1268,7 +1267,7 @@
                       />
                       <span>{t('Bỏ qua buổi này', 'Skip this occurrence')}</span>
                     </label>
-                    <label class="choice-radio">
+                    <label class="choice-radio tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:py-[0.45rem] tw:px-[0.7rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
                       <input
                         type="radio"
                         name={`choice-${occ.original_starts}`}
@@ -1280,8 +1279,8 @@
                   </fieldset>
 
                   {#if choice.mode === 'override'}
-                    <div class="override-fields">
-                      <div>
+                    <div class="override-fields tw:grid tw:gap-[0.55rem] tw:p-[0.75rem] tw:rounded-[var(--radius-sm)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)]">
+                      <div class="tw:grid tw:gap-[0.25rem]">
                         <label for={`ov-room-${occ.original_starts}`}>{t('Phòng thay thế', 'Replacement room')}</label>
                         <select
                           id={`ov-room-${occ.original_starts}`}
@@ -1293,22 +1292,22 @@
                           {/each}
                         </select>
                       </div>
-                      <div class="form-grid-2">
-                        <div>
+                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for={`ov-sdate-${occ.original_starts}`}>{t('Ngày bắt đầu', 'Start date')}</label>
                           <input id={`ov-sdate-${occ.original_starts}`} type="date" value={choice.startDate} oninput={(e) => updateChoiceField(occ.original_starts, 'startDate', e.currentTarget.value)} required />
                         </div>
-                        <div>
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for={`ov-edate-${occ.original_starts}`}>{t('Ngày kết thúc', 'End date')}</label>
                           <input id={`ov-edate-${occ.original_starts}`} type="date" value={choice.endDate} oninput={(e) => updateChoiceField(occ.original_starts, 'endDate', e.currentTarget.value)} required />
                         </div>
                       </div>
-                      <div class="form-grid-2">
-                        <div>
+                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for={`ov-stime-${occ.original_starts}`}>{t('Bắt đầu', 'Start')}</label>
                           <input id={`ov-stime-${occ.original_starts}`} type="time" step="60" value={choice.startTime} oninput={(e) => updateChoiceField(occ.original_starts, 'startTime', e.currentTarget.value)} required />
                         </div>
-                        <div>
+                        <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for={`ov-etime-${occ.original_starts}`}>{t('Kết thúc', 'End')}</label>
                           <input id={`ov-etime-${occ.original_starts}`} type="time" step="60" value={choice.endTime} oninput={(e) => updateChoiceField(occ.original_starts, 'endTime', e.currentTarget.value)} required />
                         </div>
@@ -1325,20 +1324,20 @@
           {@const skipCount = exList.filter(e => e.action === 'skip').length}
           {@const overrideCount = exList.filter(e => e.action === 'override').length}
           {@const bookedCount = Math.max(0, previewData.total_occurrences - skipCount)}
-          <div class="composer-card conflict-summary">
+          <div class="composer-card conflict-summary tw:grid tw:gap-[0.75rem] tw:p-[0.95rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]">
             <div class="composer-card-head">
               <h3>{t('Chi tiết xác nhận', 'Confirmation details')}</h3>
-              <p>{t('Kiểm tra lại toàn bộ thông số và ngoại lệ trước khi lưu chuỗi.', 'Review all details and exceptions before creating the series.')}</p>
+              <p class="tw:mt-[0.18rem] tw:mb-0 tw:text-[0.82rem]">{t('Kiểm tra lại toàn bộ thông số và ngoại lệ trước khi lưu chuỗi.', 'Review all details and exceptions before creating the series.')}</p>
             </div>
 
-            <div class="series-meta-grid">
-              <div><span>{t('Chuỗi lịch', 'Recurring series')}</span><strong>{title}</strong></div>
-              <div><span>{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong>{bookedCount}</strong></div>
-              <div><span>{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong>{skipCount}</strong></div>
-              <div><span>{t('Buổi đổi phòng/giờ', 'Rescheduled occurrences')}</span><strong>{overrideCount}</strong></div>
+            <div class="series-meta-grid tw:grid tw:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] tw:gap-[0.6rem] tw:p-[0.8rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)]">
+              <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Chuỗi lịch', 'Recurring series')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{title}</strong></div>
+              <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Buổi sẽ đặt', 'Occurrences to book')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{bookedCount}</strong></div>
+              <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Buổi bỏ qua', 'Skipped occurrences')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{skipCount}</strong></div>
+              <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Buổi đổi phòng/giờ', 'Rescheduled occurrences')}</span><strong class="tw:text-[0.9rem] tw:text-[var(--ink-primary)]">{overrideCount}</strong></div>
             </div>
 
-            <p class="ui-banner ui-banner--info">
+            <p class="ui-banner ui-banner--info tw:flex tw:items-start tw:gap-[0.65rem] tw:my-[0.75rem] tw:mx-0 tw:py-[0.85rem] tw:px-[1rem] tw:rounded-banner tw:border tw:border-solid tw:border-l-4 tw:text-[0.92rem] tw:leading-[1.45] tw:bg-banner-info-bg tw:border-banner-info-border tw:border-l-banner-info-accent tw:text-banner-info-ink">
               <Icon name="shield" />
               <span>
                 <strong>{t('Phạm vi đã kiểm tra:', 'Checked range:')}</strong>
@@ -1351,9 +1350,9 @@
             {/if}
 
             {#if exList.length > 0}
-              <ul class="summary-exc-list">
+              <ul class="summary-exc-list tw:grid tw:gap-[0.65rem] tw:list-none">
                 {#each exList as ex (ex.original_starts)}
-                  <li>
+                  <li class="tw:py-[0.55rem] tw:px-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[0.86rem]">
                     <span class="mono">{localTimeSeconds(ex.original_starts, zone)}</span>:
                     {#if ex.action === 'skip'}
                       <strong>{t('Bỏ qua buổi này', 'Skip this occurrence')}</strong>
@@ -1366,7 +1365,7 @@
               </ul>
             {/if}
 
-            <div class="conflict-toolbar">
+            <div class="conflict-toolbar tw:flex tw:flex-wrap tw:gap-[0.5rem]">
               <button type="button" class="secondary" disabled={busy} onclick={() => { formError = ''; step = 'conflicts'; }}>
                 {t('Quay lại chỉnh ngoại lệ', 'Back to exceptions')}
               </button>
@@ -1378,9 +1377,9 @@
         {/if}
       </div>
 
-      <footer class="ui-drawer-foot">
+      <footer class="ui-drawer-foot tw:flex tw:flex-wrap tw:gap-[0.55rem] tw:py-[0.9rem] tw:px-[1.3rem] tw:max-[640px]:py-[0.85rem] tw:max-[640px]:px-[1rem] tw:border-0 tw:border-t tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:shrink-0">
         {#if step === 'form' || seriesEdit}
-          <button type="submit" form="booking-composer-form" disabled={!canSubmitForm}>
+          <button class="tw:flex-[1_1_12rem]" type="submit" form="booking-composer-form" disabled={!canSubmitForm}>
             {#if seriesEdit}
               {t('Lưu thay đổi chuỗi', 'Save series changes')}
             {:else if isRecurring}
@@ -1392,12 +1391,12 @@
             {/if}
           </button>
         {:else if step === 'conflicts'}
-          <button type="button" disabled={busy || conflictStats.unresolved > 0} onclick={reviewConflictsAndProceed}>
+          <button class="tw:flex-[1_1_12rem]" type="button" disabled={busy || conflictStats.unresolved > 0} onclick={reviewConflictsAndProceed}>
             {t('Kiểm tra & xem tóm tắt', 'Verify & review summary')}
           </button>
         {:else if step === 'summary'}
           {@const exList = buildExceptionsPayload(false).exceptions ?? []}
-          <button type="button" disabled={busy} onclick={() => confirmCreateSeries(exList, createIdempotencyKey)}>
+          <button class="tw:flex-[1_1_12rem]" type="button" disabled={busy} onclick={() => confirmCreateSeries(exList, createIdempotencyKey)}>
             {t('Xác nhận tạo chuỗi', 'Confirm series creation')}
           </button>
         {/if}
@@ -1410,17 +1409,7 @@
 <ConfirmDialog bind:this={confirmDialog} {language} />
 
 <style>
-  .drawer-head-main {
-    min-width: 0;
-  }
-
-  .composer-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.55rem;
-  }
-
+  /* Unlayered .workspace-content overrides in styles.css win over @layer utilities until T16 */
   .ui-drawer-head h2 {
     margin: 0;
     font-size: 1.2rem;
@@ -1428,76 +1417,21 @@
     color: var(--ink-primary);
   }
 
-  .drawer-context {
-    margin: 0.25rem 0 0;
-    font-size: 0.8rem;
+  .drawer-context,
+  .composer-card-head p,
+  .field-hint {
     color: var(--ink-muted);
   }
 
-  .composer-stepper {
-    margin-bottom: 0.9rem;
-  }
-
-  .composer-stepper ol {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .composer-stepper li {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.35rem 0.7rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: var(--bg-subtle);
-    color: var(--ink-muted);
-    font-size: 0.82rem;
-    font-weight: 600;
-  }
-
-  .composer-stepper li.is-active {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-  }
-
-  .composer-stepper li.is-done {
-    border-color: var(--accent-border);
+  .summary-policy {
     color: var(--ink-secondary);
   }
 
-  .step-num {
-    display: inline-grid;
-    place-items: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 50%;
-    background: var(--bg-surface);
-    border: 1px solid currentColor;
-    font-size: 0.72rem;
-    font-weight: 700;
-  }
-
   .composer-form {
-    display: grid;
     gap: 0.9rem;
     padding: 0 !important;
     border: 0 !important;
     background: transparent !important;
-  }
-
-  .composer-card {
-    display: grid;
-    gap: 0.75rem;
-    padding: 0.95rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
   }
 
   .composer-card-head h3 {
@@ -1506,149 +1440,32 @@
     color: var(--ink-primary);
   }
 
-  .composer-card-head p {
-    margin: 0.18rem 0 0;
-    font-size: 0.82rem;
-    color: var(--ink-muted);
-  }
-
-  .composer-fields {
-    display: grid;
-    gap: 0.75rem;
-  }
-
-  .composer-fields > div {
-    display: grid;
-    gap: 0.3rem;
-  }
-
-  .private-col {
-    display: flex;
-    align-items: flex-end;
-  }
-
-  .checkbox-card {
+  .organizer-combobox input {
     width: 100%;
-    display: flex;
-    align-items: flex-start;
-    gap: 0.55rem;
-    padding: 0.55rem 0.7rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-    cursor: pointer;
+    padding-right: 2.5rem;
   }
 
-  .checkbox-card input {
-    margin-top: 0.15rem;
-  }
-
-  .checkbox-card > div {
-    display: grid;
-    gap: 0.08rem;
-  }
-
-  .checkbox-card strong {
-    font-size: 0.86rem;
-    color: var(--ink-primary);
-  }
-
-  .checkbox-sub {
-    font-size: 0.76rem;
-    font-weight: 450;
-    color: var(--ink-muted);
-    line-height: 1.3;
-  }
-
-  .time-section {
-    display: grid;
-    gap: 0.65rem;
-    margin: 0;
-    padding: 0.9rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
-  }
-
-  .time-date-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.65rem;
-  }
-
-  .time-date-row.has-end-date {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .time-field {
-    display: grid;
-    gap: 0.3rem;
-    min-width: 0;
-  }
-
-  .organizer-combobox { position: relative; }
-  .organizer-combobox input { width: 100%; padding-right: 2.5rem; }
   .organizer-combobox .organizer-toggle {
-    position: absolute;
-    top: 0.25rem;
-    right: 0.25rem;
-    height: calc(100% - 0.5rem);
     min-height: 0;
-    width: 2.25rem;
     padding: 0;
     border: 0;
     background: var(--bg-subtle);
     color: var(--ink-primary);
-    cursor: pointer;
   }
+
   .organizer-combobox .organizer-toggle:hover:not(:disabled) {
     background: var(--accent-soft);
     color: var(--ink-primary);
   }
-  .organizer-toggle :global(svg) { width: 1.125rem; height: 1.125rem; }
-  .organizer-popup {
-    position: absolute;
-    z-index: 10;
-    top: 100%;
-    left: 0;
-    right: 0;
-    max-height: 14rem;
-    overflow-y: auto;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    box-shadow: 0 4px 12px #0002;
-  }
-  .organizer-popup ul { list-style: none; padding: 0; margin: 0; }
-  .organizer-popup li, .organizer-empty { padding: 0.6rem 0.75rem; }
-  .organizer-popup li { cursor: pointer; overflow-wrap: anywhere; }
-  .organizer-popup li:hover, .organizer-popup li[aria-selected='true'] { background: var(--accent-soft); }
-  .organizer-empty { color: var(--ink-muted); font-size: 0.85rem; }
 
-  .form-grid-2 {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65rem;
+  .organizer-toggle :global(svg) {
+    width: 1.125rem;
+    height: 1.125rem;
   }
 
-  .form-grid-2 > div {
-    display: grid;
-    gap: 0.3rem;
-    min-width: 0;
-  }
-
-  .time-meta-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.45rem;
-  }
-
-  .duration-presets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem;
+  .organizer-popup li:hover,
+  .organizer-popup li[aria-selected='true'] {
+    background: var(--accent-soft);
   }
 
   .preset-chip {
@@ -1696,41 +1513,6 @@
     background: var(--accent-soft) !important;
   }
 
-  .field-hint {
-    margin: 0;
-    font-size: 0.78rem;
-    color: var(--ink-muted);
-  }
-
-  .duration-summary strong {
-    color: var(--ink-primary);
-  }
-
-  .time-error {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem;
-    padding: 0.45rem 0.6rem;
-    border-radius: var(--radius-sm);
-    background: var(--danger-soft);
-    border: 1px solid var(--danger-border);
-    color: var(--danger-ink);
-    font-size: 0.82rem;
-    font-weight: 550;
-  }
-
-  .repeat-segmented {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.3rem;
-    padding: 0.25rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
-  }
-
   .repeat-seg-btn {
     min-height: 2.2rem !important;
     padding: 0.3rem 0.45rem !important;
@@ -1754,48 +1536,8 @@
     color: var(--accent-ink) !important;
   }
 
-  .recurrence-fields {
-    display: grid;
-    gap: 0.75rem;
-    padding-top: 0.15rem;
-  }
-
-  .recurrence-fields > div {
-    display: grid;
-    gap: 0.3rem;
-  }
-
-  .weekdays-fieldset {
-    margin: 0;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-  }
-
-  .weekdays-fieldset legend {
-    padding-inline: 0.25rem;
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
-  .weekdays-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
   .weekday-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.3rem 0.6rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-pill);
-    background: var(--bg-surface);
     font-size: 0.8rem !important;
-    cursor: pointer;
   }
 
   .weekday-chip:has(input:checked) {
@@ -1804,119 +1546,15 @@
     color: var(--accent-ink);
   }
 
-  .summary-policy {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.45rem;
-    margin: 0;
-    padding: 0.65rem 0.75rem;
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    font-size: 0.8rem;
-    line-height: 1.4;
-    color: var(--ink-secondary);
-  }
-
-  .summary-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.55rem;
-    padding: 0.75rem;
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .summary-stats > div {
-    display: grid;
-    gap: 0.1rem;
-  }
-
-  .summary-stats span {
-    font-size: 0.74rem;
-    color: var(--ink-muted);
-  }
-
-  .summary-stats strong {
-    font-size: 1.05rem;
-    color: var(--ink-primary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .conflict-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
   .conflict-occ-list,
   .conflict-items,
   .summary-exc-list {
-    display: grid;
-    gap: 0.65rem;
     margin: 0 !important;
     padding: 0 !important;
-    list-style: none;
-  }
-
-  .conflict-occ-card {
-    display: grid;
-    gap: 0.65rem;
-    padding: 0.9rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-  }
-
-  .conflict-occ-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .conflict-occ-head > div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-  }
-
-  .conflict-item {
-    padding: 0.5rem 0.65rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--warning-border);
-    background: var(--warning-soft);
-    font-size: 0.85rem;
-  }
-
-  .conflict-overlap {
-    font-size: 0.78rem;
-    color: var(--ink-muted);
-    margin-top: 0.15rem;
-  }
-
-  .conflict-choice-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   .choice-radio {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.45rem 0.7rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
     font-size: 0.85rem;
-    cursor: pointer;
   }
 
   .choice-radio:has(input:checked) {
@@ -1924,66 +1562,5 @@
     background: var(--accent-soft);
     color: var(--accent-ink);
     font-weight: 600;
-  }
-
-  .override-fields {
-    display: grid;
-    gap: 0.55rem;
-    padding: 0.75rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-subtle);
-  }
-
-  .override-fields > div {
-    display: grid;
-    gap: 0.25rem;
-  }
-
-  .series-meta-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-    gap: 0.6rem;
-    padding: 0.8rem;
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .series-meta-grid > div {
-    display: grid;
-    gap: 0.15rem;
-  }
-
-  .series-meta-grid span {
-    font-size: 0.75rem;
-    color: var(--ink-muted);
-  }
-
-  .series-meta-grid strong {
-    font-size: 0.9rem;
-    color: var(--ink-primary);
-  }
-
-  .summary-exc-list li {
-    padding: 0.55rem 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    font-size: 0.86rem;
-  }
-
-  @media (max-width: 560px) {
-    .form-grid-2,
-    .time-date-row.has-end-date,
-    .repeat-segmented {
-      grid-template-columns: 1fr;
-    }
-    .summary-stats {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .conflict-choice-group {
-      flex-direction: column;
-    }
   }
 </style>

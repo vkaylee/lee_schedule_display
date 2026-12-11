@@ -188,18 +188,18 @@
     {:else}
       <ul class="ui-card-list">
         {#each roles as role (role.id)}
-          <li class="ui-card role-card">
-            <div class="role-main">
-              <div class="role-title-row">
+          <li class="ui-card role-card tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-[0.9rem]">
+            <div class="role-main tw:min-w-0 tw:flex-[1_1_18rem]">
+              <div class="role-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.5rem] tw:mb-[0.55rem]">
                 <strong>{role.name}</strong>
                 {#if role.is_default}
                   <span class="ui-pill ui-pill--neutral">{t('Mặc định', 'Default')}</span>
                 {/if}
                 <span class="ui-pill ui-pill--neutral">{role.user_count} {t('tài khoản', 'accounts')}</span>
               </div>
-              <div class="role-perms">
+              <div class="role-perms tw:flex tw:flex-wrap tw:gap-[0.4rem]">
                 {#if role.permissions.length === 0}
-                  <span class="role-empty-perms">{t('Không có quyền nào', 'No permissions')}</span>
+                  <span class="role-empty-perms tw:text-[0.85rem] tw:text-[var(--ink-muted)]">{t('Không có quyền nào', 'No permissions')}</span>
                 {:else}
                   {#each role.permissions as perm (perm)}
                     <span class="ui-pill ui-pill--accent mono">{perm}</span>
@@ -208,7 +208,7 @@
               </div>
             </div>
             {#if !role.is_default}
-              <div class="role-actions">
+              <div class="role-actions tw:flex tw:flex-wrap tw:gap-[0.5rem]">
                 <button class="secondary" type="button" disabled={busy} onclick={() => openEdit(role)}>
                   <Icon name="edit" />
                   <span>{t('Sửa', 'Edit')}</span>
@@ -222,22 +222,22 @@
         {/each}
       </ul>
 
-      <div class="audit-wrap">
+      <div class="audit-wrap tw:mt-[1.5rem] tw:grid tw:gap-[0.75rem]">
         <button class="secondary" type="button" aria-expanded={showAudit} onclick={() => showAudit = !showAudit}>
           <Icon name="shield" />
           <span>{t('Nhật ký thay đổi quyền', 'RBAC audit log')} ({audit.length})</span>
         </button>
         {#if showAudit}
           {#if audit.length === 0}
-            <p class="audit-empty">{t('Chưa có nhật ký thay đổi quyền.', 'No RBAC audit entries yet.')}</p>
+            <p class="audit-empty tw:text-[0.82rem]">{t('Chưa có nhật ký thay đổi quyền.', 'No RBAC audit entries yet.')}</p>
           {:else}
-            <ul class="audit-list">
+            <ul class="audit-list tw:list-none tw:m-0 tw:p-0 tw:grid tw:gap-[0.45rem]">
               {#each audit as entry (entry.id)}
-                <li class="audit-row">
+                <li class="audit-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[0.86rem]">
                   <span class="ui-pill ui-pill--neutral">{actionLabel(entry.action)}</span>
                   <strong>{entry.actor}</strong>
-                  <code class="audit-detail">{entry.detail}</code>
-                  <span class="audit-time">{formatTimestamp(entry.created_at)}</span>
+                  <code class="audit-detail tw:text-[var(--ink-secondary)] tw:[word-break:break-word]">{entry.detail}</code>
+                  <span class="audit-time tw:ml-auto tw:text-[0.82rem] tw:text-[var(--ink-muted)]">{formatTimestamp(entry.created_at)}</span>
                 </li>
               {/each}
             </ul>
@@ -259,23 +259,24 @@
       <label for="role-name">{t('Tên vai trò', 'Role name')}</label>
       <input id="role-name" bind:value={roleName} maxlength="64" required placeholder={t('Ví dụ: Điều phối lịch', 'e.g. Scheduler')} />
 
-      <div class="perm-groups">
+      <div class="perm-groups tw:grid tw:gap-[0.85rem] tw:my-[0.5rem]">
         {#each PERMISSION_GROUPS as group (group.id)}
-          <fieldset class="perm-group">
-            <legend>{t(group.vi, group.en)}</legend>
+          <fieldset class="perm-group tw:grid tw:gap-[0.45rem] tw:m-0 tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)]">
+            <legend class="tw:px-[0.35rem] tw:text-[0.86rem] tw:font-bold tw:text-[var(--ink-primary)]">{t(group.vi, group.en)}</legend>
             {#each group.items as item (item.id)}
               {@const direct = selectedPermissions.includes(item.id)}
               {@const implied = !direct && effectivePreview.has(item.id)}
-              <label class="perm-row">
+              <label class="perm-row tw:flex tw:items-start tw:gap-[0.55rem] tw:cursor-pointer">
                 <input
+                  class="tw:mt-[0.22rem]"
                   type="checkbox"
                   checked={direct || implied}
                   disabled={implied || busy}
                   onchange={(e) => togglePermission(item.id, e.currentTarget.checked)}
                 />
-                <span>
-                  <strong class="mono">{item.id}</strong>
-                  <small>
+                <span class="tw:grid tw:gap-[0.08rem]">
+                  <strong class="tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.84rem]">{item.id}</strong>
+                  <small class="tw:text-[0.8rem] tw:text-[var(--ink-muted)]">
                     {t(item.vi, item.en)}
                     {#if implied}
                       ({t('tự động bao gồm', 'implied')})
@@ -297,111 +298,12 @@
 </section>
 
 <style>
-  .role-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.9rem;
-  }
-  .role-main {
-    min-width: 0;
-    flex: 1 1 18rem;
-  }
-  .role-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.55rem;
-  }
-  .role-perms {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .role-empty-perms {
-    font-size: 0.85rem;
-    color: var(--ink-muted);
-  }
-  .role-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  .perm-groups {
-    display: grid;
-    gap: 0.85rem;
-    margin-block: 0.5rem;
-  }
-  .perm-group {
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 0.65rem 0.85rem;
-    margin: 0;
-    display: grid;
-    gap: 0.45rem;
-  }
-  .perm-group legend {
-    font-weight: 700;
-    font-size: 0.86rem;
-    padding-inline: 0.35rem;
-    color: var(--ink-primary);
-  }
+  /* Unlayered .workspace-content label/p in styles.css win over @layer utilities until T16 */
   .perm-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.55rem;
-    cursor: pointer;
     font-weight: 400;
   }
-  .perm-row input[type='checkbox'] {
-    margin-top: 0.22rem;
-  }
-  .perm-row span {
-    display: grid;
-    gap: 0.08rem;
-  }
-  .perm-row strong {
-    font-size: 0.84rem;
-  }
-  .perm-row small {
-    font-size: 0.8rem;
-    color: var(--ink-muted);
-  }
-  .audit-wrap {
-    margin-top: 1.5rem;
-    display: grid;
-    gap: 0.75rem;
-  }
-  .audit-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 0.45rem;
-  }
-  .audit-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.65rem 0.85rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    font-size: 0.86rem;
-  }
-  .audit-detail {
-    color: var(--ink-secondary);
-    word-break: break-word;
-  }
-  .audit-time,
+
   .audit-empty {
-    font-size: 0.82rem;
     color: var(--ink-muted);
-  }
-  .audit-time {
-    margin-left: auto;
   }
 </style>

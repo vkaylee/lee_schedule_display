@@ -44,14 +44,14 @@
   }
 </script>
 
-<div class="upcoming-head">
-  <span class="kicker">{stale ? t('LỊCH ĐÃ LƯU', 'SAVED SCHEDULE') : t('LỊCH TIẾP THEO', 'UPCOMING')}</span>
+<div class="upcoming-head tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem]">
+  <span class="kicker tw:font-[750]">{stale ? t('LỊCH ĐÃ LƯU', 'SAVED SCHEDULE') : t('LỊCH TIẾP THEO', 'UPCOMING')}</span>
   {#if hasPart('count') && (stale || status !== 'Không xác định') && displayNow !== null && visibleEntries.length}
-    <span class="upcoming-count mono">{visibleEntries.length}</span>
+    <span class="upcoming-count mono tw:inline-grid tw:place-items-center tw:min-w-[1.5rem] tw:h-[1.5rem] tw:px-[0.4rem] tw:rounded-full tw:font-bold">{visibleEntries.length}</span>
   {/if}
 </div>
 {#if (stale || status !== 'Không xác định') && displayNow !== null && visibleEntries.length}
-  <ul class="upcoming-list" use:fitUpcoming={{ entries: visibleEntries, block, scheduleNow: displayNow, more: t('lịch khác', 'more meetings') }}>
+  <ul class="upcoming-list tw:m-0 tw:p-0 tw:list-none tw:grid tw:gap-[0.55rem]" use:fitUpcoming={{ entries: visibleEntries, block, scheduleNow: displayNow, more: t('lịch khác', 'more meetings') }}>
     {#each visibleEntries as entry, index (`${entry.starts}-${entry.ends}-${index}`)}
       {@const untilStart = index === 0 && !stale ? formatDuration(entry.starts - displayNow, language) : ''}
       {@const startTime = scheduleTime(entry.starts, displayNow)}
@@ -59,41 +59,41 @@
       {@const slotDuration = formatDuration(entry.ends - entry.starts, language)}
       {@const itemTitle = entryTitle(entry)}
       {@const itemOrganizer = entryOrganizer(entry)}
-      <li class="upcoming-item" class:is-next={!stale && index === 0}>
-        <div class="upcoming-time-wrap">
-          <span class="upcoming-dot" aria-hidden="true"></span>
+      <li class="upcoming-item tw:grid tw:items-center tw:gap-y-[0.3rem] tw:gap-x-[0.65rem] tw:py-[clamp(0.55rem,2.4cqi,0.85rem)] tw:px-[clamp(0.65rem,2.6cqi,0.95rem)] tw:rounded-[0.75rem] tw:min-w-0" class:is-next={!stale && index === 0}>
+        <div class="upcoming-time-wrap tw:col-start-1 tw:row-start-1 tw:flex tw:items-center tw:gap-[0.6rem] tw:min-w-0">
+          <span class="upcoming-dot tw:w-[0.5rem] tw:h-[0.5rem] tw:rounded-full tw:shrink-0" aria-hidden="true"></span>
           <div>
-            <strong class="upcoming-range">{startTime} – {endTime}</strong>
+            <strong class="upcoming-range tw:block tw:font-bold tw:tabular-nums tw:leading-[1.2]">{startTime} – {endTime}</strong>
             {#if !stale && index === 0 && hasPart('relative')}
-              <span class="upcoming-relative">{untilStart ? `${t('Kế tiếp', 'Next')} · ${t('Sau', 'In')} ${untilStart}` : t('Kế tiếp', 'Next')}</span>
+              <span class="upcoming-relative tw:block tw:mt-[0.14rem] tw:font-semibold">{untilStart ? `${t('Kế tiếp', 'Next')} · ${t('Sau', 'In')} ${untilStart}` : t('Kế tiếp', 'Next')}</span>
             {/if}
           </div>
         </div>
         {#if itemTitle || itemOrganizer}
-          <div class="upcoming-booking">
+          <div class="upcoming-booking tw:col-span-full tw:row-start-2 tw:flex tw:items-baseline tw:gap-[0.35rem] tw:pl-[1.1rem] tw:min-w-0">
             {#if itemTitle}
-              <span class="upcoming-title" class:is-private={entry.private}>{itemTitle}</span>
+              <span class={`upcoming-title tw:truncate tw:flex-[0_1_auto] tw:min-w-0 ${entry.private ? 'is-private tw:italic tw:font-[550] tw:opacity-[0.82]' : 'tw:font-[650]'}`}>{itemTitle}</span>
             {/if}
             {#if itemTitle && itemOrganizer}
-              <span class="upcoming-sep" aria-hidden="true">·</span>
+              <span class="upcoming-sep tw:opacity-[0.65] tw:shrink-0" aria-hidden="true">·</span>
             {/if}
             {#if itemOrganizer}
-              <span class="upcoming-organizer">
-                {#if !itemTitle}<Icon name="user" class="upcoming-org-icon" />{/if}
-                <span>{itemOrganizer}</span>
+              <span class="upcoming-organizer tw:inline-flex tw:items-center tw:gap-[0.28rem] tw:font-medium tw:min-w-0 tw:flex-[0_1_auto]">
+                {#if !itemTitle}<Icon name="user" class="upcoming-org-icon tw:w-[0.95em] tw:h-[0.95em] tw:opacity-[0.78]" />{/if}
+                <span class="tw:truncate">{itemOrganizer}</span>
               </span>
             {/if}
           </div>
         {/if}
-        {#if slotDuration && hasPart('duration')}<span class="upcoming-duration">{slotDuration}</span>{/if}
+        {#if slotDuration && hasPart('duration')}<span class="upcoming-duration tw:col-start-2 tw:row-start-1 tw:[justify-self:end] tw:py-[0.2rem] tw:px-[0.55rem] tw:rounded-full tw:font-[650] tw:tabular-nums tw:whitespace-nowrap tw:shrink-0">{slotDuration}</span>{/if}
       </li>
     {/each}
     <li class="upcoming-more" hidden></li>
   </ul>
 {:else}
-  <div class="upcoming-empty-box">
+  <div class="upcoming-empty-box tw:flex-1 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-[0.45rem] tw:p-[1rem] tw:rounded-[0.75rem] tw:text-center">
     <Icon name={status === 'Không xác định' ? 'warning' : 'calendar'} />
-    <p class="upcoming-empty">{stale ? t('Không có lịch trong dữ liệu đã lưu', 'No meetings in saved data') : status === 'Không xác định' ? t('Không thể xác minh lịch', 'Schedule cannot be verified') : t('Không có lịch sắp tới', 'No upcoming meetings')}</p>
+    <p class="upcoming-empty tw:m-0 tw:font-medium">{stale ? t('Không có lịch trong dữ liệu đã lưu', 'No meetings in saved data') : status === 'Không xác định' ? t('Không thể xác minh lịch', 'Schedule cannot be verified') : t('Không có lịch sắp tới', 'No upcoming meetings')}</p>
   </div>
 {/if}
 
@@ -102,37 +102,16 @@
     justify-content: flex-start;
     gap: 0.75rem;
   }
-  .upcoming-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
   .kicker {
     font-size: calc(clamp(0.7rem, 2.6cqi, 0.82rem) * var(--w-font-scale, 1) * var(--p-heading-scale, 1));
-    font-weight: 750;
     letter-spacing: calc(0.13em + var(--w-ls, 0) * 0.01em);
     color: var(--p-heading-fg, var(--ink-muted, #526277));
   }
   .upcoming-count {
-    display: inline-grid;
-    place-items: center;
-    min-width: 1.5rem;
-    height: 1.5rem;
-    padding-inline: 0.4rem;
-    border-radius: 9999px;
     background: var(--accent-soft, #eef2ff);
     border: 1px solid var(--accent-border, #c7d2fe);
     color: var(--p-count-fg, var(--accent-ink, #3730a3));
     font-size: calc(0.74rem * var(--w-font-scale, 1) * var(--p-count-scale, 1));
-    font-weight: 700;
-  }
-  .upcoming-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: grid;
-    gap: 0.55rem;
   }
   .upcoming-item:global([hidden]), .upcoming-more:global([hidden]) { display: none; }
   .upcoming-more {
@@ -140,91 +119,29 @@
     color: var(--ink-muted, #526277);
   }
   .upcoming-item {
-    display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.3rem 0.65rem;
-    padding: clamp(0.55rem, 2.4cqi, 0.85rem) clamp(0.65rem, 2.6cqi, 0.95rem);
-    border-radius: 0.75rem;
     background: var(--bg-subtle, #f1f5f9);
     border: 1px solid var(--border-subtle, #e2e8f0);
-    min-width: 0;
-  }
-  .upcoming-time-wrap {
-    grid-column: 1;
-    grid-row: 1;
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    min-width: 0;
   }
   .upcoming-duration {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    padding: 0.2rem 0.55rem;
-    border-radius: 9999px;
     background: rgba(255, 255, 255, 0.88);
     border: 1px solid rgba(15, 23, 42, 0.08);
     font-size: calc(clamp(0.68rem, 2.3cqi, 0.8rem) * var(--w-font-scale, 1) * var(--p-duration-scale, 1));
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
     color: var(--p-duration-fg, var(--ink-secondary, #334155));
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .upcoming-booking {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    display: flex;
-    align-items: baseline;
-    gap: 0.35rem;
-    padding-left: 1.1rem;
-    min-width: 0;
   }
   .upcoming-title {
     font-size: calc(clamp(0.78rem, 3cqi, 0.96rem) * var(--w-font-scale, 1) * var(--p-title-scale, 1));
-    font-weight: 650;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
     color: var(--p-title-fg, var(--ink-primary, #0f172a));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  .upcoming-title.is-private {
-    font-style: italic;
-    font-weight: 550;
-    opacity: 0.82;
   }
   .upcoming-sep {
     font-size: calc(0.78rem * var(--w-font-scale, 1));
     color: var(--ink-muted, #526277);
-    opacity: 0.65;
-    flex-shrink: 0;
   }
   .upcoming-organizer {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.28rem;
     font-size: calc(clamp(0.72rem, 2.5cqi, 0.86rem) * var(--w-font-scale, 1) * var(--p-organizer-scale, 1));
-    font-weight: 500;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
     color: var(--p-organizer-fg, var(--ink-muted, #526277));
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-  .upcoming-organizer span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  :global(.upcoming-org-icon) {
-    width: 0.95em !important;
-    height: 0.95em !important;
-    flex-shrink: 0;
-    opacity: 0.78;
   }
   @container (min-width: 440px) {
     .upcoming-item {
@@ -253,50 +170,28 @@
     box-shadow: 0 2px 10px -4px rgba(79, 70, 229, 0.16);
   }
   .upcoming-dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
     background: var(--border-strong, #cbd5e1);
-    flex-shrink: 0;
   }
   .upcoming-item.is-next .upcoming-dot {
     background: var(--accent, #4f46e5);
     box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
   }
   .upcoming-range {
-    display: block;
     font-size: calc(clamp(0.88rem, 3.6cqi, 1.12rem) * var(--w-font-scale, 1) * var(--p-time-scale, 1));
-    font-weight: 700;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
-    font-variant-numeric: tabular-nums;
     color: var(--p-time-fg, var(--w-fg, var(--ink-primary, #0f172a)));
-    line-height: 1.2;
   }
   .upcoming-relative {
-    display: block;
-    margin-top: 0.14rem;
     font-size: calc(clamp(0.7rem, 2.4cqi, 0.82rem) * var(--w-font-scale, 1) * var(--p-relative-scale, 1));
-    font-weight: 600;
     color: var(--p-relative-fg, var(--accent-ink, #3730a3));
   }
   .upcoming-empty-box {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.45rem;
-    padding: 1rem;
     border: 1px dashed var(--border-strong, #cbd5e1);
-    border-radius: 0.75rem;
     background: var(--bg-subtle, #f1f5f9);
     color: var(--ink-muted, #526277);
-    text-align: center;
   }
   .upcoming-empty {
-    margin: 0;
     font-size: calc(clamp(0.84rem, 2.8cqi, 0.96rem) * var(--w-font-scale, 1));
-    font-weight: 500;
   }
   @container (max-width: 220px) {
     .upcoming-item { grid-template-columns: minmax(0, 1fr); }

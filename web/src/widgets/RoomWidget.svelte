@@ -8,12 +8,12 @@
 </script>
 
 {#if hasPart('eyebrow')}
-  <div class="room-eyebrow">
-    <Icon name="rooms" />
+  <div class="room-eyebrow tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:font-[750]">
+    <Icon name="rooms" class="tw:w-[0.95em] tw:h-[0.95em]" />
     <span>{t('PHÒNG HỌP', 'MEETING ROOM')}</span>
   </div>
 {/if}
-<h1 class="room-name">{roomData?.room || (block.roomId ? t('Phòng không khả dụng', 'Room unavailable') : t('Chưa chọn phòng', 'No room selected'))}</h1>
+<h1 class="room-name tw:font-extrabold tw:leading-[1.25] tw:m-0 tw:line-clamp-2">{roomData?.room || (block.roomId ? t('Phòng không khả dụng', 'Room unavailable') : t('Chưa chọn phòng', 'No room selected'))}</h1>
 
 <style>
   :global(.block.widget-room) {
@@ -59,17 +59,11 @@
     gap: 0.75rem;
   }
   .room-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
     font-size: calc(0.68rem * var(--w-font-scale, 1) * var(--p-eyebrow-scale, 1));
-    font-weight: 750;
     letter-spacing: calc(0.13em + var(--w-ls, 0) * 0.01em);
     color: var(--p-eyebrow-fg, var(--ink-muted, #526277));
   }
   .room-eyebrow :global(.icon) {
-    width: 0.95em;
-    height: 0.95em;
     color: var(--p-eyebrow-fg, var(--accent, #4f46e5));
   }
   :global(.block.widget-room.available:not(.has-custom-accent)) .room-eyebrow :global(.icon) { color: var(--p-eyebrow-fg, var(--success, #059669)); }
@@ -78,16 +72,9 @@
   :global(.block.has-custom-accent) .room-eyebrow :global(.icon) { color: var(--p-eyebrow-fg, var(--w-accent)); }
   .room-name {
     font-size: calc(clamp(1.25rem, 4.4cqi, 3rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));
-    font-weight: 800;
     letter-spacing: calc(-0.03em + var(--w-ls, 0) * 0.01em);
-    line-height: 1.25;
-    margin: 0;
     color: var(--p-name-fg, var(--w-fg, var(--ink-primary, #0f172a)));
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
     line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
   :global(.canvas.fixed) .room-name {
     font-size: calc(clamp(1.05rem, min(4.4cqi, 4.4cqh), 3rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));

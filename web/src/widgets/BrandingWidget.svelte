@@ -7,19 +7,19 @@
   const hasPart = (part) => !block.hideParts?.includes(part);
 </script>
 
-<div class="branding-copy">
+<div class="branding-copy tw:grid tw:gap-[0.14rem] tw:min-w-0">
   {#if hasPart('eyebrow')}
-    <span class="widget-eyebrow">{t('ĐƠN VỊ', 'ORGANIZATION')}</span>
+    <span class="widget-eyebrow tw:font-[750] tw:uppercase">{t('ĐƠN VỊ', 'ORGANIZATION')}</span>
   {/if}
-  <strong class="branding-name" title={block.organization || 'Schedule Display'}>{block.organization || 'Schedule Display'}</strong>
+  <strong class="branding-name tw:font-[750] tw:leading-[1.25] tw:truncate" title={block.organization || 'Schedule Display'}>{block.organization || 'Schedule Display'}</strong>
 </div>
 {#if hasPart('logo')}
   {#if block.logo}
-    <div class="branding-logo-frame">
-      <img src={block.logo} alt="Logo" />
+    <div class="branding-logo-frame tw:grid tw:place-items-center tw:py-[0.32rem] tw:px-[0.55rem] tw:rounded-[0.65rem] tw:max-w-[28%] tw:shrink-0">
+      <img class="tw:max-w-full tw:object-contain tw:block" src={block.logo} alt="Logo" />
     </div>
   {:else}
-    <div class="branding-mark" aria-hidden="true">
+    <div class="branding-mark tw:grid tw:place-items-center tw:rounded-[0.65rem] tw:shrink-0" aria-hidden="true">
       <Icon name="brand" />
     </div>
   {/if}
@@ -32,54 +32,29 @@
     justify-content: space-between;
     gap: 0.85rem;
   }
-  .branding-copy {
-    display: grid;
-    gap: 0.14rem;
-    min-width: 0;
-  }
   .widget-eyebrow {
     font-size: calc(0.66rem * var(--w-font-scale, 1) * var(--p-eyebrow-scale, 1));
-    font-weight: 750;
     letter-spacing: calc(0.13em + var(--w-ls, 0) * 0.01em);
     color: var(--p-eyebrow-fg, var(--w-accent, var(--accent, #4f46e5)));
-    text-transform: uppercase;
   }
   .branding-name {
     font-size: calc(clamp(0.95rem, 3.2cqi, 1.45rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));
-    font-weight: 750;
     letter-spacing: calc(-0.02em + var(--w-ls, 0) * 0.01em);
-    line-height: 1.25;
     color: var(--p-name-fg, var(--w-fg, var(--ink-primary, #0f172a)));
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .branding-logo-frame {
-    display: grid;
-    place-items: center;
-    padding: 0.32rem 0.55rem;
-    border-radius: 0.65rem;
     background: var(--bg-subtle, #f1f5f9);
     border: 1px solid var(--border-subtle, #e2e8f0);
-    max-width: 28%;
-    flex-shrink: 0;
   }
   .branding-logo-frame img {
-    max-width: 100%;
     max-height: calc(2.6rem * var(--p-logo-scale, 1));
-    object-fit: contain;
-    display: block;
   }
   .branding-mark {
-    display: grid;
-    place-items: center;
     width: calc(2.4rem * var(--p-logo-scale, 1));
     height: calc(2.4rem * var(--p-logo-scale, 1));
-    border-radius: 0.65rem;
     background: var(--accent-soft, #eef2ff);
     color: var(--p-logo-fg, var(--accent, #4f46e5));
     border: 1px solid var(--accent-border, #c7d2fe);
-    flex-shrink: 0;
   }
   :global(.block.has-custom-accent) .branding-mark {
     background: color-mix(in srgb, var(--w-accent) 16%, transparent);

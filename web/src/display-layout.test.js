@@ -539,6 +539,21 @@ spacingControl.toggle('padding');
 spacingControl.update('padding', 'top', { value: '', valueAsNumber: NaN, validity: { badInput: false } });
 assert.equal(spacingControl.get().spacing.padding, undefined, 'blank linked value restores default');
 const IconComp = compileComponent('./Icon.svelte');
+const BannerComp = compileComponent('./Banner.svelte', { Icon: IconComp });
+for (const [kind, expectedRole] of [['error', 'alert'], ['success', 'status'], ['warning', 'status'], ['info', 'status']]) {
+  const bannerHTML = render(BannerComp, { props: { kind, text: '<fixture & text>', class: 'header-alert' } }).body;
+  assert.match(bannerHTML, new RegExp(`role="${expectedRole}"`), `${kind} banner keeps its live-region role`);
+  assert.match(bannerHTML, /&lt;fixture &amp; text>/, 'banner text remains escaped');
+  assert.match(bannerHTML, /header-alert/, 'caller styling hook remains available');
+  assert.match(bannerHTML, /<svg[^>]*aria-hidden="true"/, 'banner keeps its decorative icon');
+}
+assert.match(render(BannerComp, { props: { kind: 'error', role: 'status', text: 'fixture' } }).body, /role="status"/, 'explicit role takes precedence');
+for (const kind of ['unknown', 'constructor', 'toString', '__proto__']) {
+  const html = render(BannerComp, { props: { kind, text: 'Unknown kind fixture' } }).body;
+  assert.match(html, /Unknown kind fixture/);
+  assert.match(html, /role="status"/);
+  assert.doesNotMatch(html, /function|\[native code\]|\[object Object\]/, 'unknown kinds must not leak inherited object members into rendered markup');
+}
 const widgetComps = {
   Icon: IconComp,
   PresenceWidget: compileComponent('./widgets/PresenceWidget.svelte', { Icon: IconComp }),

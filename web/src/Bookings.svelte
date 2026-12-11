@@ -573,7 +573,7 @@
           <Icon name="check-circle" />
           <span>{t('Quét xung đột ổn định', 'Scan healthy')}</span>
           {#if alerts.length > 0}
-            <span class="scan-pill-ack">{alerts.length}</span>
+            <span class="scan-pill-ack tw:inline-grid tw:place-items-center tw:min-w-[1.25rem] tw:px-[0.35rem] tw:rounded-[var(--radius-pill)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-secondary)] tw:text-[0.72rem]">{alerts.length}</span>
           {/if}
         </button>
       {/if}
@@ -591,14 +591,14 @@
 
   {#snippet alertsSection()}
     {#if alerts.length > 0}
-      <p class="alert-note">{t('Xác nhận không giải quyết xung đột; hãy sửa hoặc hủy buổi liên quan.', 'Acknowledging does not resolve a conflict; edit or cancel an affected occurrence.')}</p>
-      <ul class="alerts-list">
+      <p class="alert-note tw:mt-[0.75rem] tw:mb-[0.5rem] tw:text-[0.86rem]">{t('Xác nhận không giải quyết xung đột; hãy sửa hoặc hủy buổi liên quan.', 'Acknowledging does not resolve a conflict; edit or cancel an affected occurrence.')}</p>
+      <ul class="alerts-list tw:grid tw:gap-[0.6rem]">
         {#each alerts as a (a.id)}
           {@const targetA = findAlertTarget(a.series_a, a.original_a)}
           {@const targetB = findAlertTarget(a.series_b, a.original_b)}
-          <li class="alert-card" class:is-ack={a.acknowledged}>
-            <div class="alert-info">
-              <div class="alert-head-pills">
+          <li class={`alert-card tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.75rem] tw:py-[0.85rem] tw:px-[1rem] tw:border tw:border-solid tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] ${a.acknowledged ? 'is-ack tw:border-[var(--border-subtle)] tw:opacity-[0.85]' : 'tw:border-[var(--warning-border)]'}`}>
+            <div class="alert-info tw:flex tw:flex-wrap tw:items-center tw:gap-[0.6rem]">
+              <div class="alert-head-pills tw:flex tw:flex-wrap tw:items-center tw:gap-[0.45rem]">
                 <span class="ui-pill" class:ui-pill--warning={!a.acknowledged} class:ui-pill--neutral={a.acknowledged}>
                   <Icon name="warning" />
                   <span>{a.acknowledged ? t('Đã xác nhận', 'Acknowledged') : t('Chưa xử lý', 'Unresolved')}</span>
@@ -607,12 +607,12 @@
                   <span class="room-badge">{a.room_name}</span>
                 {/if}
               </div>
-              <div class="alert-pair">
+              <div class="alert-pair tw:flex tw:flex-wrap tw:items-center tw:gap-[0.45rem]">
                 <div>
                   <strong>{a.private_a ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_a || `${t('Chuỗi', 'Series')} #${a.series_a}`)}</strong>
                   <span class="mono">({localTimeSeconds(a.starts_a || a.original_a, zone)} – {localTimeSeconds(a.ends_a || a.original_a, zone)})</span>
                 </div>
-                <span class="sep">vs</span>
+                <span class="sep tw:mx-[0.35rem] tw:text-[var(--ink-muted)]">vs</span>
                 <div>
                   <strong>{a.private_b ? t('Lịch bận (Riêng tư)', 'Busy (Private)') : (a.title_b || `${t('Chuỗi', 'Series')} #${a.series_b}`)}</strong>
                   <span class="mono">({localTimeSeconds(a.starts_b || a.original_b, zone)} – {localTimeSeconds(a.ends_b || a.original_b, zone)})</span>
@@ -620,7 +620,7 @@
               </div>
             </div>
             {#if canManage || (!a.acknowledged && canAckAlerts)}
-              <div class="card-actions">
+              <div class="card-actions tw:flex tw:flex-wrap tw:gap-[0.45rem]">
                 {#if canManage && targetA}
                   <button class="secondary" type="button" disabled={busy || !canModifyBooking(targetA.o, nowSec)} onclick={() => editOccurrence(targetA.s, targetA.o)}>{t('Sửa buổi 1', 'Edit first')}</button>
                   <button class="danger" type="button" disabled={busy || !canModifyBooking(targetA.o, nowSec)} onclick={() => cancelOccurrence(targetA.s, targetA.o)}>{t('Hủy buổi 1', 'Cancel first')}</button>
@@ -642,8 +642,8 @@
 
   {#if seriesEnabled && canReadAlerts}
     {#if healthNeedsAttention}
-      <div class="health-panel is-alert">
-        <div class="health-header">
+      <div class="health-panel is-alert tw:mt-[1rem] tw:py-[1rem] tw:px-[1.15rem] tw:border tw:border-solid tw:border-[var(--warning-border)] tw:rounded-[var(--radius-md)] tw:bg-[var(--warning-soft)]">
+        <div class="health-header tw:flex tw:items-center tw:justify-between tw:gap-[0.75rem]">
           <h3>{t('Cảnh báo xung đột', 'Conflict alerts')}</h3>
           {#if unresolvedAlerts.length > 0}
             <span class="ui-pill ui-pill--warning">{unresolvedAlerts.length} {t('cần xử lý', 'pending')}</span>
@@ -653,7 +653,7 @@
         {#if !scanHealthy}
           <Banner kind="error" text={t('Kiểm tra xung đột đang lỗi hoặc quá hạn; không thể tin cảnh báo đã đầy đủ.', 'Conflict scan failed or is overdue; alerts may be incomplete.')} />
         {:else}
-          <p class="ui-banner ui-banner--info">
+          <p class="ui-banner ui-banner--info tw:flex tw:items-start tw:gap-[0.65rem] tw:my-[0.75rem] tw:mx-0 tw:py-[0.85rem] tw:px-[1rem] tw:rounded-banner tw:border tw:border-solid tw:border-l-4 tw:text-[0.92rem] tw:leading-[1.45] tw:bg-banner-info-bg tw:border-banner-info-border tw:border-l-banner-info-accent tw:text-banner-info-ink">
             <Icon name="shield" />
             <span>
               <strong>{t('Lần quét gần nhất', 'Last scan')}:</strong> <span class="mono">{localTimeSeconds(scanStatus.last_success, zone)}</span> ·
@@ -665,11 +665,11 @@
 
         {#if (scanStatus?.rooms ?? []).length > 0}
           <details class="scan-rooms-details">
-            <summary>{t('Trạng thái quét theo phòng', 'Per-room scan status')} ({scanStatus.rooms.length})</summary>
-            <ul class="scan-rooms-grid" aria-label={t('Trạng thái quét theo phòng', 'Per-room scan status')}>
+            <summary class="tw:cursor-pointer tw:font-[650] tw:text-[0.9rem] tw:text-[var(--accent)] tw:py-[0.35rem] tw:px-0">{t('Trạng thái quét theo phòng', 'Per-room scan status')} ({scanStatus.rooms.length})</summary>
+            <ul class="scan-rooms-grid tw:grid tw:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] tw:gap-[0.65rem] tw:mt-[0.65rem]!" aria-label={t('Trạng thái quét theo phòng', 'Per-room scan status')}>
               {#each scanStatus?.rooms ?? [] as room (room.room_id)}
-                <li class="scan-room-chip">
-                  <div class="scan-room-top">
+                <li class="scan-room-chip tw:py-[0.7rem] tw:px-[0.85rem] tw:rounded-[var(--radius-sm)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-surface)]">
+                  <div class="scan-room-top tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem] tw:mb-[0.25rem]">
                     <strong>{room.room}</strong>
                     {#if room.failed || room.stale}
                       <span class="ui-pill ui-pill--danger" role="alert">{room.failed ? t('Quét lỗi', 'Scan failed') : t('Quét quá hạn', 'Overdue')}</span>
@@ -678,7 +678,7 @@
                     {/if}
                   </div>
                   {#if room.last_success}
-                    <small class="mono">{localTimeSeconds(room.last_success, zone)} [{localTimeSeconds(room.checked_from, zone)}, {localTimeSeconds(room.checked_through, zone)})</small>
+                    <small class="tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:block tw:text-[var(--ink-muted)] tw:text-[0.76rem] tw:leading-[1.35]">{localTimeSeconds(room.last_success, zone)} [{localTimeSeconds(room.checked_from, zone)}, {localTimeSeconds(room.checked_through, zone)})</small>
                   {/if}
                 </li>
               {/each}
@@ -689,13 +689,13 @@
         {@render alertsSection()}
       </div>
     {:else if showScanDetails && scanStatus}
-      <div class="health-compact">
-        <div class="health-compact-head">
+      <div class="health-compact tw:mt-[0.9rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]">
+        <div class="health-compact-head tw:flex tw:items-center tw:justify-between tw:gap-[0.75rem] tw:py-[0.65rem] tw:px-[0.95rem]">
           <strong>{t('Chi tiết quét', 'Scan details')}</strong>
           <button type="button" class="secondary scan-close-btn" onclick={() => showScanDetails = false}>{t('Đóng', 'Close')}</button>
         </div>
-        <div class="health-compact-body">
-          <p class="ui-banner ui-banner--info">
+        <div class="health-compact-body tw:pt-0 tw:px-[0.95rem] tw:pb-[0.95rem] tw:border-0 tw:border-t tw:border-solid tw:border-[var(--border-subtle)]">
+          <p class="ui-banner ui-banner--info tw:flex tw:items-start tw:gap-[0.65rem] tw:my-[0.75rem] tw:mx-0 tw:py-[0.85rem] tw:px-[1rem] tw:rounded-banner tw:border tw:border-solid tw:border-l-4 tw:text-[0.92rem] tw:leading-[1.45] tw:bg-banner-info-bg tw:border-banner-info-border tw:border-l-banner-info-accent tw:text-banner-info-ink">
             <Icon name="shield" />
             <span>
               <strong>{t('Lần quét gần nhất', 'Last scan')}:</strong> <span class="mono">{localTimeSeconds(scanStatus.last_success, zone)}</span> ·
@@ -704,15 +704,15 @@
             </span>
           </p>
           {#if (scanStatus?.rooms ?? []).length > 0}
-            <ul class="scan-rooms-grid" aria-label={t('Trạng thái quét theo phòng', 'Per-room scan status')}>
+            <ul class="scan-rooms-grid tw:grid tw:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] tw:gap-[0.65rem] tw:mt-[0.65rem]!" aria-label={t('Trạng thái quét theo phòng', 'Per-room scan status')}>
               {#each scanStatus?.rooms ?? [] as room (room.room_id)}
-                <li class="scan-room-chip">
-                  <div class="scan-room-top">
+                <li class="scan-room-chip tw:py-[0.7rem] tw:px-[0.85rem] tw:rounded-[var(--radius-sm)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-surface)]">
+                  <div class="scan-room-top tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem] tw:mb-[0.25rem]">
                     <strong>{room.room}</strong>
                     <span class="ui-pill ui-pill--success">{t('Quét xong', 'Scanned')}</span>
                   </div>
                   {#if room.last_success}
-                    <small class="mono">{localTimeSeconds(room.last_success, zone)} [{localTimeSeconds(room.checked_from, zone)}, {localTimeSeconds(room.checked_through, zone)})</small>
+                    <small class="tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:block tw:text-[var(--ink-muted)] tw:text-[0.76rem] tw:leading-[1.35]">{localTimeSeconds(room.last_success, zone)} [{localTimeSeconds(room.checked_from, zone)}, {localTimeSeconds(room.checked_through, zone)})</small>
                   {/if}
                 </li>
               {/each}
@@ -725,33 +725,33 @@
   {/if}
 
   {#if !loading && roomAvailability.length > 0}
-    <div class="room-strip-wrap" role="region" aria-label={t('Tình trạng phòng hiện tại', 'Live room availability')}>
-      <ul class="room-strip">
+    <div class="room-strip-wrap tw:mt-[1rem]" role="region" aria-label={t('Tình trạng phòng hiện tại', 'Live room availability')}>
+      <ul class="room-strip tw:grid tw:grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] tw:gap-[0.7rem]">
         {#each roomAvailability as avail (avail.room.id)}
-          <li class="room-strip-card" class:is-free={avail.status === 'free'} class:is-busy={avail.status === 'busy'}>
-            <div class="room-strip-top">
-              <strong class="room-strip-name">{avail.room.name}</strong>
+          <li class={`room-strip-card tw:flex tw:flex-col tw:gap-[0.5rem] tw:py-[0.8rem] tw:px-[0.9rem] tw:border tw:border-solid tw:rounded-[var(--radius-md)] tw:transition-[border-color,box-shadow] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] ${avail.status === 'free' ? 'is-free tw:border-[var(--success-border)] tw:bg-[color-mix(in_srgb,var(--success-soft)_55%,var(--bg-surface))]' : avail.status === 'busy' ? 'is-busy tw:border-[var(--danger-border)] tw:bg-[color-mix(in_srgb,var(--danger-soft)_45%,var(--bg-surface))]' : 'tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)]'}`}>
+            <div class="room-strip-top tw:flex tw:items-start tw:justify-between tw:gap-[0.5rem]">
+              <strong class="room-strip-name tw:min-w-0 tw:text-[0.98rem] tw:text-[var(--ink-primary)]">{avail.room.name}</strong>
               {#if avail.status === 'free'}
-                <span class="ui-pill ui-pill--success">
+                <span class="ui-pill ui-pill--success tw:shrink-0">
                   <Icon name="check-circle" />
                   <span>{t('Trống', 'Available')}</span>
                 </span>
               {:else}
-                <span class="ui-pill ui-pill--danger">
+                <span class="ui-pill ui-pill--danger tw:shrink-0">
                   <span class="live-dot live-dot--busy" aria-hidden="true"></span>
                   <span>{t('Đang họp', 'In meeting')}</span>
                 </span>
               {/if}
             </div>
 
-            <div class="room-strip-info">
+            <div class="room-strip-info tw:grid tw:gap-[0.12rem] tw:min-h-[2.2rem] tw:content-start">
               {#if avail.status === 'busy' && avail.current}
-                <span class="room-strip-meeting">{avail.current.title}</span>
-                <span class="room-strip-time mono">
+                <span class="room-strip-meeting tw:text-[0.84rem] tw:font-[600] tw:text-[var(--ink-primary)] tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap">{avail.current.title}</span>
+                <span class="room-strip-time tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.78rem] tw:text-[var(--ink-muted)]">
                   {t('Đến', 'Until')} {zone ? localTime(avail.current.ends, zone).slice(11, 16) : ''} · {t('Còn', 'Remaining')} {remainingLabel(avail.current)}
                 </span>
               {:else}
-                <span class="room-strip-time">{freeStatusLabel(avail)}</span>
+                <span class="room-strip-time tw:text-[0.78rem] tw:text-[var(--ink-muted)]">{freeStatusLabel(avail)}</span>
               {/if}
             </div>
 
@@ -777,10 +777,10 @@
   {/if}
 
   {#snippet activityMeta(activity)}
-    <div class="card-meta-activity" class:is-cancel={activity.isCancel}>
+    <div class={`card-meta-activity tw:flex tw:flex-wrap tw:items-baseline tw:gap-y-[0.15rem] tw:gap-x-[0.35rem] tw:text-[0.8rem] ${activity.isCancel ? 'is-cancel tw:text-[var(--danger-ink)]' : 'tw:text-[var(--ink-muted)]'}`}>
       <span>{activity.label}:</span>
       {#if activity.actor}
-        <strong>{activity.actor}</strong>
+        <strong class={`tw:font-[600] ${activity.isCancel ? 'tw:text-[inherit]' : 'tw:text-[var(--ink-secondary)]'}`}>{activity.actor}</strong>
       {/if}
       {#if activity.actor && activity.timeText}
         <span aria-hidden="true">·</span>
@@ -798,24 +798,24 @@
       ? (composerState?.kind === 'booking' && composerState.booking?.id === item.id)
       : (composerState?.kind === 'occurrence' && composerState.series?.id === item.seriesId && composerState.occurrence?.original_starts === item.originalStarts)}
     <li
-      class="ui-card booking-card"
+      class="ui-card booking-card tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.85rem]"
       class:is-live={item.status === 'live'}
       class:is-past={item.status === 'past'}
       class:is-canceled={item.canceled || item.skipped}
       class:is-editing={isItemEditing}
     >
-      <div class="card-time-col">
-        <div class="card-time-range mono">{timeInfo.range}</div>
-        <div class="card-time-meta">
+      <div class="card-time-col tw:flex-[0_0_9.5rem] tw:max-[720px]:flex-[1_1_100%] tw:grid tw:gap-[0.2rem] tw:content-start tw:pr-[0.75rem] tw:max-[720px]:pr-0 tw:max-[720px]:pb-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-subtle)] tw:max-[720px]:border-r-0 tw:max-[720px]:border-b">
+        <div class="card-time-range tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.92rem] tw:font-bold tw:text-[var(--ink-primary)]">{timeInfo.range}</div>
+        <div class="card-time-meta tw:text-[0.78rem] tw:text-[var(--ink-muted)]">
           <span>{durationLabel(item)}</span>
           {#if item.status === 'live'}
-            <span class="live-remaining">· {t('Còn', 'Remaining')} {remainingLabel(item)}</span>
+            <span class="live-remaining tw:text-[var(--success-ink)] tw:font-[650]">· {t('Còn', 'Remaining')} {remainingLabel(item)}</span>
           {/if}
         </div>
       </div>
 
-      <div class="card-body">
-        <div class="card-badges">
+      <div class="card-body tw:min-w-0 tw:flex-[1_1_16rem] tw:grid tw:gap-[0.3rem]">
+        <div class="card-badges tw:flex tw:flex-wrap tw:items-center tw:gap-[0.4rem]">
           {#if item.status === 'live'}
             <span class="ui-pill ui-pill--live">
               <span class="live-dot" aria-hidden="true"></span>
@@ -856,12 +856,12 @@
           {/if}
         </div>
 
-        <strong class="card-title">{item.title}</strong>
+        <strong class="card-title tw:text-[1.04rem] tw:text-[var(--ink-primary)]">{item.title}</strong>
 
-        <div class="card-meta">
-          <span>{t('Người tổ chức', 'Organizer')}: <strong>{item.organizer}</strong></span>
+        <div class="card-meta tw:flex tw:flex-wrap tw:gap-y-[0.15rem] tw:gap-x-[0.75rem] tw:text-[0.85rem] tw:text-[var(--ink-muted)]">
+          <span>{t('Người tổ chức', 'Organizer')}: <strong class="tw:text-[var(--ink-secondary)] tw:font-[600]">{item.organizer}</strong></span>
           {#if formatCreatedBy(item)}
-            <span>{t('Người đặt', 'Booked by')}: <strong>{formatCreatedBy(item)}</strong></span>
+            <span>{t('Người đặt', 'Booked by')}: <strong class="tw:text-[var(--ink-secondary)] tw:font-[600]">{formatCreatedBy(item)}</strong></span>
           {/if}
         </div>
         {#if lastActivity}
@@ -869,7 +869,7 @@
         {/if}
       </div>
 
-      <div class="card-actions">
+      <div class="card-actions tw:flex tw:flex-wrap tw:gap-[0.45rem]">
         {#if canManage && !item.canceled && !item.skipped}
           {#if item.kind === 'single'}
             <button class="secondary" type="button" disabled={busy || !canModifyBooking(item, nowSec)} aria-label={`${t('Sửa lịch', 'Edit booking')} ${item.title}`} onclick={() => edit(item.booking)}>{t('Sửa', 'Edit')}</button>
@@ -886,7 +886,7 @@
     </li>
   {/snippet}
 
-  <div class="subtabs-bar" role="tablist" aria-label={t('Chế độ xem lịch phòng', 'Room schedule views')}>
+  <div class="subtabs-bar tw:flex tw:flex-wrap tw:gap-[0.5rem] tw:mt-[1.1rem] tw:pb-[0.7rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)]" role="tablist" aria-label={t('Chế độ xem lịch phòng', 'Room schedule views')}>
     <button
       bind:this={tabButtons.schedule}
       id="tab-schedule"
@@ -944,13 +944,13 @@
 
   {#snippet auditChangesList(changes)}
     {#if changes?.length > 0}
-      <ul class="audit-changes">
+      <ul class="audit-changes tw:grid tw:gap-[0.2rem] tw:list-none tw:py-[0.4rem]! tw:px-[0.6rem]! tw:mt-[0.25rem]! tw:mb-0! tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-subtle)] tw:text-[0.82rem]">
         {#each changes as change, i (`${change.field}:${i}`)}
-          <li class="audit-change-item">
-            <span class="audit-change-field">{auditFieldLabel(change.field)}:</span>
-            <span class="audit-change-old">{formatAuditValue(change.field, change.old)}</span>
-            <span class="audit-change-arrow" aria-hidden="true">→</span>
-            <span class="audit-change-new">{formatAuditValue(change.field, change.new)}</span>
+          <li class="audit-change-item tw:flex tw:flex-wrap tw:items-baseline tw:gap-[0.35rem]">
+            <span class="audit-change-field tw:font-[600] tw:text-[var(--ink-secondary)]">{auditFieldLabel(change.field)}:</span>
+            <span class="audit-change-old tw:text-[var(--ink-muted)] tw:line-through">{formatAuditValue(change.field, change.old)}</span>
+            <span class="audit-change-arrow tw:text-[var(--ink-muted)]" aria-hidden="true">→</span>
+            <span class="audit-change-new tw:text-[var(--ink-primary)] tw:font-[600]">{formatAuditValue(change.field, change.new)}</span>
           </li>
         {/each}
       </ul>
@@ -968,11 +968,11 @@
     {/if}
   {/snippet}
 
-  <div class="ui-view-body bookings-main">
-    <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden={activeTab !== 'schedule'}>
-      <div class="schedule-toolbar">
-        <div class="toolbar-left">
-          <div class="scope-pills" role="group" aria-label={t('Kiểu hiển thị', 'Display mode')}>
+  <div class="ui-view-body bookings-main tw:grid tw:gap-[1.25rem] tw:min-w-0">
+    <div id="panel-schedule" class="tw:min-w-0" role="tabpanel" aria-labelledby="tab-schedule" hidden={activeTab !== 'schedule'}>
+      <div class="schedule-toolbar tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.75rem] tw:mb-[0.85rem]">
+        <div class="toolbar-left tw:flex tw:flex-wrap tw:items-center tw:gap-[0.65rem]">
+          <div class="scope-pills tw:flex tw:flex-wrap tw:gap-[0.35rem] tw:p-[0.25rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]" role="group" aria-label={t('Kiểu hiển thị', 'Display mode')}>
             {#if canReadRooms}
               <button
                 type="button"
@@ -996,7 +996,7 @@
           </div>
 
           {#if scheduleMode === 'timeline'}
-            <div class="date-nav" role="group" aria-label={t('Điều hướng ngày', 'Date navigation')}>
+            <div class="date-nav tw:flex tw:flex-wrap tw:items-center tw:gap-[0.35rem]" role="group" aria-label={t('Điều hướng ngày', 'Date navigation')}>
               <button type="button" class="secondary date-nav-icon" aria-label={t('Ngày trước', 'Previous day')} onclick={() => shiftDate(-1)}>
                 <Icon name="chevron-left" />
               </button>
@@ -1009,11 +1009,11 @@
                 <Icon name="chevron-right" />
               </button>
               {#if timelineHeading.label}
-                <span class="date-nav-label">{timelineHeading.label}{#if timelineHeading.date} · {timelineHeading.date}{/if}</span>
+                <span class="date-nav-label tw:text-[0.84rem] tw:font-[600] tw:text-[var(--ink-secondary)] tw:pl-[0.25rem]">{timelineHeading.label}{#if timelineHeading.date} · {timelineHeading.date}{/if}</span>
               {/if}
             </div>
           {:else}
-            <div class="scope-pills" role="group" aria-label={t('Lọc theo trạng thái thời gian', 'Filter by time status')}>
+            <div class="scope-pills tw:flex tw:flex-wrap tw:gap-[0.35rem] tw:p-[0.25rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]" role="group" aria-label={t('Lọc theo trạng thái thời gian', 'Filter by time status')}>
               <button
                 type="button"
                 class="scope-pill"
@@ -1022,7 +1022,7 @@
                 onclick={() => timeScope = 'current'}
               >
                 <span>{t('Đang & sắp tới', 'Live & upcoming')}</span>
-                <span class="scope-count">{partitioned.live.length + partitioned.upcoming.length}</span>
+                <span class="scope-count tw:inline-flex tw:items-center tw:justify-center tw:min-w-[1.4rem] tw:py-[0.05rem] tw:px-[0.4rem] tw:rounded-[var(--radius-pill)] tw:text-[0.75rem] tw:font-bold tw:tabular-nums">{partitioned.live.length + partitioned.upcoming.length}</span>
               </button>
               <button
                 type="button"
@@ -1032,7 +1032,7 @@
                 onclick={() => timeScope = 'past'}
               >
                 <span>{t('Đã trôi qua', 'Past')}</span>
-                <span class="scope-count">{partitioned.past.length}</span>
+                <span class="scope-count tw:inline-flex tw:items-center tw:justify-center tw:min-w-[1.4rem] tw:py-[0.05rem] tw:px-[0.4rem] tw:rounded-[var(--radius-pill)] tw:text-[0.75rem] tw:font-bold tw:tabular-nums">{partitioned.past.length}</span>
               </button>
               <button
                 type="button"
@@ -1042,25 +1042,26 @@
                 onclick={() => timeScope = 'inactive'}
               >
                 <span>{t('Đã hủy / Bỏ qua', 'Canceled / Skipped')}</span>
-                <span class="scope-count">{partitioned.inactive.length}</span>
+                <span class="scope-count tw:inline-flex tw:items-center tw:justify-center tw:min-w-[1.4rem] tw:py-[0.05rem] tw:px-[0.4rem] tw:rounded-[var(--radius-pill)] tw:text-[0.75rem] tw:font-bold tw:tabular-nums">{partitioned.inactive.length}</span>
               </button>
             </div>
           {/if}
         </div>
 
-        <div class="schedule-filters">
+        <div class="schedule-filters tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:max-[720px]:justify-start tw:gap-[0.5rem] tw:flex-[1_1_18rem] tw:min-w-0 tw:max-w-full">
           <label class="sr-only" for="schedule-room-filter">{t('Lọc theo phòng', 'Filter by room')}</label>
-          <select id="schedule-room-filter" bind:value={filterRoomId} aria-label={t('Lọc theo phòng', 'Filter by room')}>
+          <select id="schedule-room-filter" class="tw:min-w-0 tw:max-w-full" bind:value={filterRoomId} aria-label={t('Lọc theo phòng', 'Filter by room')}>
             <option value="">{t('Tất cả phòng', 'All rooms')}</option>
             {#each rooms as room (room.id)}
               <option value={String(room.id)}>{room.name}{room.active ? '' : ` (${t('Ngừng dùng', 'Inactive')})`}</option>
             {/each}
           </select>
 
-          <div class="search-wrap">
+          <div class="search-wrap tw:min-w-0 tw:flex-[1_1_11rem] tw:max-w-[16rem] tw:max-[720px]:max-w-none tw:max-[720px]:flex-[1_1_10rem]">
             <label class="sr-only" for="schedule-search">{t('Tìm kiếm lịch họp', 'Search schedule')}</label>
             <input
               id="schedule-search"
+              class="tw:min-w-0 tw:max-w-full"
               type="search"
               bind:value={searchQuery}
               placeholder={t('Tìm tiêu đề, người tổ chức…', 'Search title, organizer…')}
@@ -1082,7 +1083,7 @@
         {#if loadFailed && timeline.rows.length === 0}
           <div class="ui-empty">
             <strong>{t('Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.')}</strong>
-            <div class="empty-actions">
+            <div class="empty-actions tw:mt-[0.85rem]">
               <button type="button" class="secondary" onclick={load}>{t('Thử lại', 'Retry')}</button>
             </div>
           </div>
@@ -1093,15 +1094,15 @@
           </div>
         {:else}
           {#if canManage}
-            <p class="tl-hint">{t('Bấm vào ô trống để đặt nhanh · Bấm vào lịch để xem hoặc sửa', 'Click an open slot to book · Click a booking to view or edit')}</p>
+            <p class="tl-hint tw:mt-0 tw:mb-[0.5rem] tw:text-[0.8rem]">{t('Bấm vào ô trống để đặt nhanh · Bấm vào lịch để xem hoặc sửa', 'Click an open slot to book · Click a booking to view or edit')}</p>
           {/if}
-          <div class="tl-scroll" role="region" aria-label={t('Lịch theo phòng và giờ', 'Room and hour schedule')}>
-            <div class="tl-grid" style={`--tl-hours: ${timeline.hours.length}`}>
-              <div class="tl-header">
-                <div class="tl-room-col tl-corner">{t('Phòng', 'Room')}</div>
-                <div class="tl-track tl-hours-track">
+          <div class="tl-scroll tw:overflow-x-auto tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-surface)]" role="region" aria-label={t('Lịch theo phòng và giờ', 'Room and hour schedule')}>
+            <div class="tl-grid tw:min-w-[calc(9.5rem+var(--tl-hours,13)*4.25rem)]" style={`--tl-hours: ${timeline.hours.length}`}>
+              <div class="tl-header tw:flex tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-strong)] tw:bg-[var(--bg-subtle)]">
+                <div class="tl-room-col tl-corner tw:sticky tw:left-0 tw:z-[4] tw:flex-[0_0_9.5rem] tw:w-[9.5rem] tw:py-[0.55rem] tw:px-[0.75rem] tw:max-[720px]:flex-[0_0_7rem] tw:max-[720px]:w-[7rem] tw:max-[720px]:py-[0.45rem] tw:max-[720px]:px-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-strong)] tw:bg-[var(--bg-subtle)] tw:text-[0.78rem] tw:font-bold tw:uppercase tw:tracking-[0.06em] tw:text-[var(--ink-muted)]">{t('Phòng', 'Room')}</div>
+                <div class="tl-track tl-hours-track tw:relative tw:flex-[1_1_auto] tw:min-w-0 tw:flex">
                   {#each timeline.hours as h (h.hour)}
-                    <div class="tl-hour-label mono">{h.label}</div>
+                    <div class="tl-hour-label tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:flex-[1_1_0%] tw:py-[0.45rem] tw:px-[0.35rem] tw:border-0 tw:border-l tw:border-solid tw:border-[var(--border-subtle)] tw:first:border-l-0 tw:text-[0.76rem] tw:font-[650] tw:text-[var(--ink-muted)]">{h.label}</div>
                   {/each}
                 </div>
               </div>
@@ -1109,15 +1110,15 @@
               <div class="tl-body">
                 {#each timeline.rows as row (row.room.id)}
                   {@const rowHeightRem = Math.max(3.6, row.laneCount * 2.55)}
-                  <div class="tl-row" style={`min-height: ${rowHeightRem}rem`}>
-                    <div class="tl-room-col tl-room-cell">
-                      <strong>{row.room.name}</strong>
+                  <div class="tl-row tw:flex tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:last:border-b-0" style={`min-height: ${rowHeightRem}rem`}>
+                    <div class="tl-room-col tl-room-cell tw:sticky tw:left-0 tw:z-[4] tw:flex-[0_0_9.5rem] tw:w-[9.5rem] tw:py-[0.55rem] tw:px-[0.75rem] tw:max-[720px]:flex-[0_0_7rem] tw:max-[720px]:w-[7rem] tw:max-[720px]:py-[0.45rem] tw:max-[720px]:px-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-strong)] tw:grid tw:content-center tw:gap-[0.1rem] tw:bg-[var(--bg-surface)]">
+                      <strong class="tw:min-w-0 tw:text-[0.88rem] tw:text-[var(--ink-primary)]">{row.room.name}</strong>
                       {#if !row.room.active}
-                        <small>{t('Ngừng dùng', 'Inactive')}</small>
+                        <small class="tw:text-[0.72rem] tw:text-[var(--ink-muted)]">{t('Ngừng dùng', 'Inactive')}</small>
                       {/if}
                     </div>
-                    <div class="tl-track tl-row-track">
-                      <div class="tl-slots" style={`grid-template-columns: repeat(${timeline.slots.length}, minmax(0, 1fr))`}>
+                    <div class="tl-track tl-row-track tw:relative tw:flex-[1_1_auto] tw:min-w-0 tw:flex">
+                      <div class="tl-slots tw:grid tw:w-full tw:h-full" style={`grid-template-columns: repeat(${timeline.slots.length}, minmax(0, 1fr))`}>
                         {#each timeline.slots as slot, idx (slot.startMin)}
                           <button
                             type="button"
@@ -1132,8 +1133,8 @@
                       </div>
 
                       {#if timelineNowPct !== null}
-                        <div class="tl-now-line" style={`left: ${timelineNowPct}%`} aria-hidden="true">
-                          <span class="tl-now-dot"></span>
+                        <div class="tl-now-line tw:absolute tw:top-0 tw:bottom-0 tw:w-[2px] tw:bg-[var(--danger)] tw:z-[3] tw:pointer-events-none" style={`left: ${timelineNowPct}%`} aria-hidden="true">
+                          <span class="tl-now-dot tw:absolute tw:top-[-3px] tw:left-[-3px] tw:w-[8px] tw:h-[8px] tw:rounded-full tw:bg-[var(--danger)]"></span>
                         </div>
                       {/if}
 
@@ -1162,12 +1163,12 @@
                           title={`${entry.item.title} (${startText}–${endText}) · ${entry.item.organizer}`}
                           onclick={() => openTimelineItem(entry)}
                         >
-                          <span class="tl-event-top">
-                            <span class="tl-event-title">{entry.item.title}</span>
+                          <span class="tl-event-top tw:flex tw:items-center tw:gap-[0.25rem] tw:max-w-full">
+                            <span class="tl-event-title tw:text-[0.78rem] tw:font-bold tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap">{entry.item.title}</span>
                             {#if entry.item.private}<Icon name="lock" />{/if}
                             {#if entry.item.conflicting}<Icon name="warning" />{/if}
                           </span>
-                          <span class="tl-event-meta mono">{startText}–{endText}</span>
+                          <span class="tl-event-meta tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.7rem] tw:opacity-[0.85] tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap tw:max-w-full">{startText}–{endText}</span>
                         </button>
                       {/each}
                     </div>
@@ -1181,7 +1182,7 @@
         {#if loadFailed && allScheduleItems.length === 0}
           <div class="ui-empty">
             <strong>{t('Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.')}</strong>
-            <div class="empty-actions">
+            <div class="empty-actions tw:mt-[0.85rem]">
               <button type="button" class="secondary" onclick={load}>{t('Thử lại', 'Retry')}</button>
             </div>
           </div>
@@ -1190,7 +1191,7 @@
             {#if hasFilters}
               <strong>{t('Không có lịch phù hợp.', 'No matching bookings.')}</strong>
               <p>{t('Không có lịch đang diễn ra hoặc sắp tới khớp bộ lọc hiện tại.', 'No live or upcoming bookings match the current filter.')}</p>
-              <div class="empty-actions">
+              <div class="empty-actions tw:mt-[0.85rem]">
                 <button type="button" class="secondary" onclick={clearFilters}>{t('Xóa bộ lọc', 'Clear filters')}</button>
               </div>
             {:else if allScheduleItems.length === 0}
@@ -1202,10 +1203,10 @@
             {/if}
           </div>
         {:else}
-          <div class="schedule-sections">
+          <div class="schedule-sections tw:grid tw:gap-[1.5rem]">
             {#if liveBlockItems.length > 0}
-              <div class="timeline-block timeline-block--live" class:is-only-canceled={partitioned.live.length === 0} role="region" aria-labelledby="live-heading">
-                <div class="block-header">
+              <div class={`timeline-block timeline-block--live tw:py-[1rem] tw:px-[1.1rem] tw:border tw:border-solid tw:rounded-[var(--radius-md)] ${partitioned.live.length === 0 ? 'is-only-canceled tw:border-[var(--border-strong)] tw:bg-[var(--bg-surface)]' : 'tw:border-[var(--success-border)] tw:bg-[var(--success-soft)]'}`} role="region" aria-labelledby="live-heading">
+                <div class="block-header tw:flex tw:items-center tw:gap-[0.55rem] tw:mb-[0.75rem]">
                   {#if partitioned.live.length > 0}
                     <span class="live-dot" aria-hidden="true"></span>
                   {/if}
@@ -1227,18 +1228,18 @@
 
             {#if partitioned.upcoming.length > 0}
               <div class="timeline-block" role="region" aria-labelledby="upcoming-heading">
-                <div class="block-header">
+                <div class="block-header tw:flex tw:items-center tw:gap-[0.55rem] tw:mb-[0.75rem]">
                   <h3 id="upcoming-heading">{t('Sắp diễn ra', 'Upcoming')}</h3>
                   <span class="ui-pill ui-pill--neutral">{partitioned.upcoming.length}</span>
                 </div>
-                <div class="date-groups">
+                <div class="date-groups tw:grid tw:gap-[1.2rem]">
                   {#each upcomingGroups as group (group.date)}
                     {@const heading = formatDateHeading(group.date, anchors, language)}
-                    <div class="date-group">
-                      <div class="date-group-header">
+                    <div class="date-group tw:grid tw:gap-[0.55rem]">
+                      <div class="date-group-header tw:flex tw:flex-wrap tw:items-center tw:gap-[0.5rem] tw:pb-[0.35rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:text-[var(--ink-primary)] tw:text-[0.94rem]">
                         <strong>{heading.label}</strong>
                         {#if heading.date}
-                          <span class="date-group-sub">{heading.date}</span>
+                          <span class="date-group-sub tw:text-[var(--ink-muted)] tw:text-[0.84rem] tw:font-[500]">{heading.date}</span>
                         {/if}
                         <span class="ui-pill ui-pill--neutral">{group.items.length}</span>
                       </div>
@@ -1259,20 +1260,20 @@
           <div class="ui-empty">
             <strong>{hasFilters ? t('Không có lịch quá khứ phù hợp.', 'No matching past bookings.') : t('Chưa có lịch nào đã trôi qua.', 'No past bookings yet.')}</strong>
             {#if hasFilters}
-              <div class="empty-actions">
+              <div class="empty-actions tw:mt-[0.85rem]">
                 <button type="button" class="secondary" onclick={clearFilters}>{t('Xóa bộ lọc', 'Clear filters')}</button>
               </div>
             {/if}
           </div>
         {:else}
-          <div class="date-groups">
+          <div class="date-groups tw:grid tw:gap-[1.2rem]">
             {#each pastGroups as group (group.date)}
               {@const heading = formatDateHeading(group.date, anchors, language)}
-              <div class="date-group">
-                <div class="date-group-header">
+              <div class="date-group tw:grid tw:gap-[0.55rem]">
+                <div class="date-group-header tw:flex tw:flex-wrap tw:items-center tw:gap-[0.5rem] tw:pb-[0.35rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:text-[var(--ink-primary)] tw:text-[0.94rem]">
                   <strong>{heading.label}</strong>
                   {#if heading.date}
-                    <span class="date-group-sub">{heading.date}</span>
+                    <span class="date-group-sub tw:text-[var(--ink-muted)] tw:text-[0.84rem] tw:font-[500]">{heading.date}</span>
                   {/if}
                   <span class="ui-pill ui-pill--neutral">{group.items.length}</span>
                 </div>
@@ -1290,20 +1291,20 @@
           <div class="ui-empty">
             <strong>{hasFilters ? t('Không có lịch đã hủy hoặc bỏ qua phù hợp.', 'No matching canceled or skipped bookings.') : t('Không có lịch đã hủy hoặc bỏ qua.', 'No canceled or skipped bookings.')}</strong>
             {#if hasFilters}
-              <div class="empty-actions">
+              <div class="empty-actions tw:mt-[0.85rem]">
                 <button type="button" class="secondary" onclick={clearFilters}>{t('Xóa bộ lọc', 'Clear filters')}</button>
               </div>
             {/if}
           </div>
         {:else}
-          <div class="date-groups">
+          <div class="date-groups tw:grid tw:gap-[1.2rem]">
             {#each inactiveGroups as group (group.date)}
               {@const heading = formatDateHeading(group.date, anchors, language)}
-              <div class="date-group">
-                <div class="date-group-header">
+              <div class="date-group tw:grid tw:gap-[0.55rem]">
+                <div class="date-group-header tw:flex tw:flex-wrap tw:items-center tw:gap-[0.5rem] tw:pb-[0.35rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:text-[var(--ink-primary)] tw:text-[0.94rem]">
                   <strong>{heading.label}</strong>
                   {#if heading.date}
-                    <span class="date-group-sub">{heading.date}</span>
+                    <span class="date-group-sub tw:text-[var(--ink-muted)] tw:text-[0.84rem] tw:font-[500]">{heading.date}</span>
                   {/if}
                   <span class="ui-pill ui-pill--neutral">{group.items.length}</span>
                 </div>
@@ -1320,12 +1321,12 @@
     </div>
 
     {#if seriesEnabled}
-      <div id="panel-series" role="tabpanel" aria-labelledby="tab-series" hidden={activeTab !== 'series'}>
-        <div class="block-header">
+      <div id="panel-series" class="tw:min-w-0" role="tabpanel" aria-labelledby="tab-series" hidden={activeTab !== 'series'}>
+        <div class="block-header tw:flex tw:items-center tw:gap-[0.55rem] tw:mb-[0.75rem]">
           <h3>{t('Quản lý chuỗi lịch lặp', 'Manage recurring series')}</h3>
           <span class="ui-pill ui-pill--neutral">{series.length}</span>
         </div>
-        <p class="policy-note">
+        <p class="policy-note tw:mt-0 tw:mb-[0.85rem] tw:py-[0.75rem] tw:px-[0.95rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-subtle)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:text-[0.84rem] tw:leading-[1.45]">
           {t('Lịch đơn được kiểm tra toàn bộ; xung đột giữa các chuỗi chỉ được kiểm tra trong 12 tháng. Xung đột ngoài cửa sổ có thể được lưu và chưa được cảnh báo cho đến khi vào cửa sổ quét. Cảnh báo không được bảo đảm nếu worker lỗi hoặc quá hạn; hãy kiểm tra thủ công lịch xa. Có thể sửa hoặc hủy từng buổi, từ buổi này trở đi hoặc toàn chuỗi; thay đổi làm mất giờ gốc của ngoại lệ sẽ bị từ chối.', 'Single bookings are checked throughout; conflicts between series are checked only within 12 months. Conflicts outside this window can be saved and are not alerted until they enter the scan window. Alerts are not guaranteed if the worker fails or is overdue; manually check distant schedules. Individual occurrences, this-and-following, or entire series can be edited or canceled; changes that would drop an exception’s original start are rejected.')}
         </p>
         {#if loading}
@@ -1336,7 +1337,7 @@
         {:else if loadFailed && sortedSeries.length === 0}
           <div class="ui-empty">
             <strong>{t('Không thể tải lịch hoặc trạng thái kiểm tra.', 'Could not load bookings or scan status.')}</strong>
-            <div class="empty-actions">
+            <div class="empty-actions tw:mt-[0.85rem]">
               <button type="button" class="secondary" onclick={load}>{t('Thử lại', 'Retry')}</button>
             </div>
           </div>
@@ -1357,9 +1358,9 @@
                 class:is-canceled={s.canceled}
                 class:is-editing={(composerState?.kind === 'series' && composerState.series?.id === s.id) || focusedSeriesId === s.id}
               >
-                <div class="series-card-head">
+                <div class="series-card-head tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-[0.75rem] tw:mb-[0.65rem]">
                   <div>
-                    <div class="card-badges">
+                    <div class="card-badges tw:flex tw:flex-wrap tw:items-center tw:gap-[0.4rem]">
                       <span class="room-badge">{rooms.find(r => r.id === s.room_id)?.name ?? s.room_id}</span>
                       {#if s.private}<span class="ui-pill ui-pill--neutral">{t('(Riêng tư)', '(Private)')}</span>{/if}
                       {#if s.canceled}<span class="ui-pill ui-pill--danger">{t('(Đã hủy)', '(Canceled)')}</span>{/if}
@@ -1367,21 +1368,21 @@
                         {t('Lặp mỗi', 'Repeat every')} {s.rule.rule.Interval} {s.rule.rule.Frequency === 1 ? t('ngày', 'days') : s.rule.rule.Frequency === 2 ? t('tuần', 'weeks') : t('tháng', 'months')}
                       </span>
                     </div>
-                    <strong class="card-title">{s.title}</strong>
-                    <p class="series-organizer">
+                    <strong class="card-title tw:text-[1.04rem] tw:text-[var(--ink-primary)]">{s.title}</strong>
+                    <p class="series-organizer tw:flex tw:flex-wrap tw:gap-y-[0.15rem] tw:gap-x-[0.75rem] tw:mt-[0.25rem] tw:mb-[0.35rem] tw:text-[0.88rem]">
                       <span>{t('Người tổ chức', 'Organizer')}: <strong>{s.organizer}</strong></span>
                       {#if formatCreatedBy(s)}
                         <span>{t('Người đặt', 'Booked by')}: <strong>{formatCreatedBy(s)}</strong></span>
                       {/if}
                       {#if nextOcc}
-                        <span class="series-next-occ">{t('Buổi tiếp theo:', 'Next occurrence:')} <span class="mono">{localTime(nextOcc.starts, zone)}</span></span>
+                        <span class="series-next-occ tw:text-[var(--accent)] tw:font-[600]">{t('Buổi tiếp theo:', 'Next occurrence:')} <span class="mono">{localTime(nextOcc.starts, zone)}</span></span>
                       {/if}
                     </p>
                     {#if lastSeriesActivity}
                       {@render activityMeta(lastSeriesActivity)}
                     {/if}
                   </div>
-                  <div class="card-actions">
+                  <div class="card-actions tw:flex tw:flex-wrap tw:gap-[0.45rem]">
                     {#if canManage && !s.canceled}
                       <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(s, 'all')}>{t('Sửa chuỗi', 'Edit series')}</button>
                       <button class="danger" type="button" disabled={busy} onclick={() => cancelSeries(s, 'all')}>{t('Hủy chuỗi', 'Cancel series')}</button>
@@ -1390,12 +1391,12 @@
                   </div>
                 </div>
 
-                <div class="series-meta-grid">
-                  <div><span>{t('Múi giờ chuỗi', 'Series time zone')}</span><strong class="mono">{s.rule.location}</strong></div>
-                  <div><span>{t('Bắt đầu', 'Start')}</span><strong class="mono">{localTimeSeconds(Date.parse(s.rule.rule.Start) / 1000, s.rule.location)}</strong></div>
-                  <div>
-                    <span>{t('Quy tắc', 'Pattern')}</span>
-                    <strong>
+                <div class="series-meta-grid tw:grid tw:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] tw:gap-[0.6rem] tw:p-[0.75rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-subtle)] tw:mb-[0.65rem]">
+                  <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Múi giờ chuỗi', 'Series time zone')}</span><strong class="tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.84rem] tw:text-[var(--ink-primary)]">{s.rule.location}</strong></div>
+                  <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Bắt đầu', 'Start')}</span><strong class="tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.84rem] tw:text-[var(--ink-primary)]">{localTimeSeconds(Date.parse(s.rule.rule.Start) / 1000, s.rule.location)}</strong></div>
+                  <div class="tw:grid tw:gap-[0.15rem]">
+                    <span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Quy tắc', 'Pattern')}</span>
+                    <strong class="tw:text-[0.84rem] tw:text-[var(--ink-primary)]">
                       {#if s.rule.rule.Frequency === 2}{t('thứ', 'weekdays')}: {(s.rule.rule.Weekdays ?? []).join(', ')}{/if}
                       {#if s.rule.rule.Frequency === 3}{s.rule.rule.MonthDay ? `${t('ngày', 'day')} ${s.rule.rule.MonthDay}` : `${t('thứ tự', 'position')} ${s.rule.rule.Nth}, ${t('thứ', 'weekday')} ${s.rule.rule.NthWeekday}`}{/if}
                       {#if s.rule.rule.Frequency === 1}{t('Hàng ngày', 'Daily')}{/if}
@@ -1403,22 +1404,22 @@
                       {#if s.rule.rule.Count}{s.rule.rule.Count} {t('buổi', 'occurrences')}{:else if s.rule.rule.Until.startsWith('0001-01-01')}{t('không có ngày kết thúc', 'no end date')}{:else}{t('đến hết ngày', 'through date')} {s.rule.rule.Until.slice(0, 10)}{/if}
                     </strong>
                   </div>
-                  <div><span>{t('Mốc bảo vệ khi tạo chuỗi (không biểu thị cửa sổ quét hiện tại)', 'Creation-time conflict protection horizon (not the current scan window)')}</span><strong class="mono">{localTimeSeconds(s.checked_through, s.rule.location)} ({s.rule.location})</strong></div>
+                  <div class="tw:grid tw:gap-[0.15rem]"><span class="tw:text-[0.75rem] tw:text-[var(--ink-muted)]">{t('Mốc bảo vệ khi tạo chuỗi (không biểu thị cửa sổ quét hiện tại)', 'Creation-time conflict protection horizon (not the current scan window)')}</span><strong class="tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.84rem] tw:text-[var(--ink-primary)]">{localTimeSeconds(s.checked_through, s.rule.location)} ({s.rule.location})</strong></div>
                 </div>
 
                 <details class="occurrences-details" open={focusedSeriesId === s.id}>
-                  <summary>{t('Xem các buổi', 'View occurrences')} ({s.occurrences.length})</summary>
-                  <ul class="occurrences-list">
+                  <summary class="tw:cursor-pointer tw:font-[650] tw:text-[0.9rem] tw:text-[var(--accent)] tw:py-[0.35rem] tw:px-0">{t('Xem các buổi', 'View occurrences')} ({s.occurrences.length})</summary>
+                  <ul class="occurrences-list tw:grid tw:gap-[0.5rem] tw:mt-[0.5rem]!">
                     {#each s.occurrences as occurrence (occurrence.original_starts)}
                       {@const occStatus = classifyBookingStatus({ ...occurrence, canceled: s.canceled || occurrence.canceled }, nowSec)}
                       {@const occActivity = formatLastActivity(occurrence)}
                       {@const isOverridden = !occurrence.canceled && (occurrence.room_id !== s.room_id || occurrence.starts !== occurrence.original_starts)}
                       {@const isConflicting = !occurrence.canceled && activeAlertKeys.has(`${s.id}:${occurrence.original_starts}`)}
-                      <li class="occurrence-row" class:is-canceled={occurrence.canceled} class:is-past={occStatus === 'past'}>
-                        <div class="occ-info">
+                      <li class={`occurrence-row tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.65rem] tw:py-[0.65rem] tw:px-[0.8rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-subtle)] ${occurrence.canceled ? 'is-canceled tw:opacity-[0.7]' : occStatus === 'past' ? 'is-past tw:opacity-[0.82]' : ''}`}>
+                        <div class="occ-info tw:grid tw:gap-[0.2rem] tw:text-[0.86rem]">
                           <span class="mono">{localTimeSeconds(occurrence.starts, zone)} — {localTimeSeconds(occurrence.ends, zone)}</span>
                           <span>{occurrence.title} · {rooms.find(r => r.id === occurrence.room_id)?.name ?? occurrence.room_id}</span>
-                          <div class="card-badges">
+                          <div class="card-badges tw:flex tw:flex-wrap tw:items-center tw:gap-[0.4rem]">
                             {#if occStatus === 'live'}
                               <span class="ui-pill ui-pill--live">{t('Đang diễn ra', 'Happening now')}</span>
                             {:else if occStatus === 'past'}
@@ -1447,7 +1448,7 @@
                           {/if}
                         </div>
                         {#if canManage && !s.canceled && !occurrence.canceled}
-                          <div class="card-actions">
+                          <div class="card-actions tw:flex tw:flex-wrap tw:gap-[0.45rem]">
                             <button class="secondary" type="button" disabled={busy || !canModifyBooking(occurrence, nowSec)} onclick={() => editOccurrence(s, occurrence)}>{t('Sửa buổi', 'Edit occurrence')}</button>
                             <button class="danger" type="button" disabled={busy || !canModifyBooking(occurrence, nowSec)} onclick={() => cancelOccurrence(s, occurrence)}>{t('Hủy buổi', 'Cancel occurrence')}</button>
                             <button class="secondary" type="button" disabled={busy} onclick={() => editSeries(s, 'from', occurrence)}>{t('Sửa từ buổi này', 'Edit from here')}</button>
@@ -1465,9 +1466,9 @@
       </div>
     {/if}
 
-    <div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" hidden={activeTab !== 'audit'}>
-      <div class="audit-toolbar">
-        <span class="audit-subtitle">{t('100 thao tác tạo, sửa, hủy lịch gần nhất', 'Latest 100 booking and series actions')}</span>
+    <div id="panel-audit" class="tw:min-w-0" role="tabpanel" aria-labelledby="tab-audit" hidden={activeTab !== 'audit'}>
+      <div class="audit-toolbar tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.75rem] tw:mb-[0.9rem]">
+        <span class="audit-subtitle tw:text-[0.88rem] tw:text-[var(--ink-muted)] tw:m-0">{t('100 thao tác tạo, sửa, hủy lịch gần nhất', 'Latest 100 booking and series actions')}</span>
         <button type="button" class="secondary" disabled={auditLoading} onclick={loadAuditFeed}>
           <Icon name="refresh" />
           <span>{t('Làm mới', 'Refresh')}</span>
@@ -1486,19 +1487,19 @@
           <strong>{t('Chưa có lịch sử thao tác.', 'No booking history yet.')}</strong>
         </div>
       {:else}
-        <ul class="audit-list">
+        <ul class="audit-list tw:grid tw:gap-[0.55rem] tw:list-none tw:p-0 tw:m-0">
           {#each auditEntries as entry (`${entry.kind}:${entry.id}`)}
-            <li class="audit-row">
-              <div class="audit-row-head">
+            <li class="audit-row tw:grid tw:gap-[0.35rem] tw:py-[0.75rem] tw:px-[0.9rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)]">
+              <div class="audit-row-head tw:flex tw:flex-wrap tw:items-center tw:gap-[0.45rem]">
                 <span class={`ui-pill ${auditActionTone(entry.action)}`}>{auditActionLabel(entry.action)}</span>
                 {#if entry.room_name}<span class="room-badge">{entry.room_name}</span>{/if}
                 {#if entry.private}<span class="ui-pill ui-pill--neutral">{t('(Riêng tư)', '(Private)')}</span>{/if}
-                <span class="audit-time mono">{zone ? localTime(entry.created_at, zone) : entry.created_at}</span>
+                <span class="audit-time tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:ml-auto tw:text-[0.82rem] tw:text-[var(--ink-muted)]">{zone ? localTime(entry.created_at, zone) : entry.created_at}</span>
               </div>
-              <div class="audit-row-body">
+              <div class="audit-row-body tw:grid tw:gap-[0.2rem] tw:text-[0.9rem]">
                 <strong>{entry.title || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
-                <span class="audit-actor">
-                  {t('Người thao tác', 'Actor')}: <strong>{formatActor(entry) || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
+                <span class="audit-actor tw:text-[0.85rem] tw:text-[var(--ink-muted)]">
+                  {t('Người thao tác', 'Actor')}: <strong class="tw:text-[var(--ink-secondary)]">{formatActor(entry) || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
                   {#if entry.kind === 'occurrence' && entry.original_starts > 0}
                     · <span class="mono">{zone ? localTime(entry.original_starts, zone) : entry.original_starts}</span>
                   {/if}
@@ -1529,18 +1530,18 @@
           <span>{t('Đang tải nhật ký…', 'Loading history…')}</span>
         </p>
       {:else if historyModal.entries.length === 0}
-        <p class="audit-empty">{t('Chưa có lịch sử thao tác.', 'No booking history yet.')}</p>
+        <p class="audit-empty tw:text-[0.88rem] tw:m-0">{t('Chưa có lịch sử thao tác.', 'No booking history yet.')}</p>
       {:else}
-        <ul class="audit-list">
+        <ul class="audit-list tw:grid tw:gap-[0.55rem] tw:list-none tw:p-0 tw:m-0">
           {#each historyModal.entries as entry (`${entry.kind}:${entry.id}`)}
-            <li class="audit-row">
-              <div class="audit-row-head">
+            <li class="audit-row tw:grid tw:gap-[0.35rem] tw:py-[0.75rem] tw:px-[0.9rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)]">
+              <div class="audit-row-head tw:flex tw:flex-wrap tw:items-center tw:gap-[0.45rem]">
                 <span class={`ui-pill ${auditActionTone(entry.action)}`}>{auditActionLabel(entry.action)}</span>
-                <span class="audit-time mono">{zone ? localTime(entry.created_at, zone) : entry.created_at}</span>
+                <span class="audit-time tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:ml-auto tw:text-[0.82rem] tw:text-[var(--ink-muted)]">{zone ? localTime(entry.created_at, zone) : entry.created_at}</span>
               </div>
-              <div class="audit-row-body">
-                <span class="audit-actor">
-                  {t('Người thao tác', 'Actor')}: <strong>{formatActor(entry) || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
+              <div class="audit-row-body tw:grid tw:gap-[0.2rem] tw:text-[0.9rem]">
+                <span class="audit-actor tw:text-[0.85rem] tw:text-[var(--ink-muted)]">
+                  {t('Người thao tác', 'Actor')}: <strong class="tw:text-[var(--ink-secondary)]">{formatActor(entry) || (entry.private ? t('(Riêng tư)', '(Private)') : '—')}</strong>
                   {#if entry.kind === 'occurrence' && entry.original_starts > 0}
                     · <span class="mono">{zone ? localTime(entry.original_starts, zone) : entry.original_starts}</span>
                   {/if}
@@ -1574,6 +1575,15 @@
 <ConfirmDialog bind:this={confirmDialog} {language} />
 
 <style>
+  /* Unlayered .ui-pill and .workspace-content overrides win over @layer utilities until T16 */
+  .room-strip-name {
+    overflow-wrap: anywhere;
+  }
+
+  .tl-room-cell strong {
+    overflow-wrap: anywhere;
+  }
+
   .tz-pill {
     font-size: 0.82rem;
     padding: 0.3rem 0.7rem;
@@ -1594,49 +1604,9 @@
     border-color: var(--success) !important;
   }
 
-  .scan-pill-ack {
-    display: inline-grid;
-    place-items: center;
-    min-width: 1.25rem;
-    padding: 0 0.35rem;
-    border-radius: var(--radius-pill);
-    background: var(--bg-surface);
-    color: var(--ink-secondary);
-    font-size: 0.72rem;
-  }
-
-  .health-panel {
-    margin-top: 1rem;
-    padding: 1rem 1.15rem;
-    border: 1px solid var(--warning-border);
-    border-radius: var(--radius-md);
-    background: var(--warning-soft);
-  }
-
-  .health-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .health-header h3 {
+  .health-header h3,
+  .block-header h3 {
     margin: 0;
-  }
-
-  .health-compact {
-    margin-top: 0.9rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
-  }
-
-  .health-compact-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.65rem 0.95rem;
   }
 
   .scan-close-btn {
@@ -1645,97 +1615,12 @@
     font-size: 0.8rem !important;
   }
 
-  .health-compact-body {
-    padding: 0 0.95rem 0.95rem;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  /* Live Room Strip */
-  .room-strip-wrap {
-    margin-top: 1rem;
-  }
-
-  .room-strip {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
-    gap: 0.7rem;
-  }
-
-  .room-strip-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.8rem 0.9rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
-    transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
-  }
-
-  .room-strip-card.is-free {
-    border-color: var(--success-border);
-    background: color-mix(in srgb, var(--success-soft) 55%, var(--bg-surface));
-  }
-
-  .room-strip-card.is-busy {
-    border-color: var(--danger-border);
-    background: color-mix(in srgb, var(--danger-soft) 45%, var(--bg-surface));
-  }
-
-  .room-strip-top {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .room-strip-top .ui-pill {
-    flex-shrink: 0;
-  }
-
-  .room-strip-name {
-    min-width: 0;
-    font-size: 0.98rem;
-    color: var(--ink-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .room-strip-info {
-    display: grid;
-    gap: 0.12rem;
-    min-height: 2.2rem;
-    align-content: start;
-  }
-
-  .room-strip-meeting {
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: var(--ink-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .room-strip-time {
-    font-size: 0.78rem;
-    color: var(--ink-muted);
-  }
-
   .room-quick-btn {
     margin-top: auto;
     width: 100%;
     min-height: 2.25rem !important;
     padding: 0.35rem 0.7rem !important;
     font-size: 0.82rem !important;
-  }
-
-  .subtabs-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 1.1rem;
-    padding-bottom: 0.7rem;
-    border-bottom: 1px solid var(--border-subtle);
   }
 
   .subtab-btn {
@@ -1772,29 +1657,6 @@
     background: var(--accent-soft) !important;
   }
 
-  .schedule-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.85rem;
-  }
-
-  .toolbar-left {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.65rem;
-  }
-
-  .date-nav {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
-
   .date-nav-icon {
     min-width: 2.25rem !important;
     min-height: 2.25rem !important;
@@ -1812,23 +1674,6 @@
     min-height: 2.25rem !important;
     padding: 0.25rem 0.55rem !important;
     font-size: 0.84rem !important;
-  }
-
-  .date-nav-label {
-    font-size: 0.84rem;
-    font-weight: 600;
-    color: var(--ink-secondary);
-    padding-left: 0.25rem;
-  }
-
-  .scope-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    padding: 0.25rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
   }
 
   .scope-pill {
@@ -1859,17 +1704,8 @@
   }
 
   .scope-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.4rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: var(--radius-pill);
     background: var(--bg-muted);
     color: var(--ink-secondary);
-    font-size: 0.75rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
   }
 
   .scope-pill.is-active .scope-count {
@@ -1877,25 +1713,11 @@
     color: var(--accent-ink);
   }
 
-  .schedule-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    flex: 1 1 18rem;
-    justify-content: flex-end;
-  }
-
   .schedule-filters select {
     width: auto !important;
     min-width: 10rem;
     max-width: 15rem;
     min-height: 2.25rem !important;
-  }
-
-  .search-wrap {
-    flex: 1 1 11rem;
-    max-width: 16rem;
   }
 
   .search-wrap input {
@@ -1907,108 +1729,8 @@
     padding-inline: 0.75rem !important;
   }
 
-  /* Room x Hour Timeline */
   .tl-hint {
-    margin: 0 0 0.5rem;
-    font-size: 0.8rem;
     color: var(--ink-muted);
-  }
-
-  .tl-scroll {
-    overflow-x: auto;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-surface);
-  }
-
-  .tl-grid {
-    min-width: calc(9.5rem + var(--tl-hours, 13) * 4.25rem);
-  }
-
-  .tl-header {
-    display: flex;
-    border-bottom: 1px solid var(--border-strong);
-    background: var(--bg-subtle);
-  }
-
-  .tl-room-col {
-    position: sticky;
-    left: 0;
-    z-index: 4;
-    flex: 0 0 9.5rem;
-    width: 9.5rem;
-    padding: 0.55rem 0.75rem;
-    border-right: 1px solid var(--border-strong);
-    background: var(--bg-subtle);
-  }
-
-  .tl-corner {
-    font-size: 0.78rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--ink-muted);
-  }
-
-  .tl-track {
-    position: relative;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .tl-hours-track {
-    display: flex;
-  }
-
-  .tl-hour-label {
-    flex: 1 1 0;
-    padding: 0.45rem 0.35rem;
-    border-left: 1px solid var(--border-subtle);
-    font-size: 0.76rem;
-    font-weight: 650;
-    color: var(--ink-muted);
-  }
-
-  .tl-hour-label:first-child {
-    border-left: 0;
-  }
-
-  .tl-row {
-    display: flex;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .tl-row:last-child {
-    border-bottom: 0;
-  }
-
-  .tl-room-cell {
-    display: grid;
-    align-content: center;
-    gap: 0.1rem;
-    background: var(--bg-surface);
-  }
-
-  .tl-room-cell strong {
-    min-width: 0;
-    font-size: 0.88rem;
-    color: var(--ink-primary);
-    overflow-wrap: anywhere;
-  }
-
-  .tl-room-cell small {
-    font-size: 0.72rem;
-    color: var(--ink-muted);
-  }
-
-  .tl-row-track {
-    display: flex;
-  }
-
-  .tl-slots {
-    display: grid;
-    width: 100%;
-    height: 100%;
   }
 
   .tl-slot-btn {
@@ -2039,26 +1761,6 @@
   .tl-slot-btn:focus-visible {
     outline-offset: -3px;
     z-index: 3;
-  }
-
-  .tl-now-line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--danger);
-    z-index: 3;
-    pointer-events: none;
-  }
-
-  .tl-now-dot {
-    position: absolute;
-    top: -3px;
-    left: -3px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--danger);
   }
 
   .tl-event {
@@ -2115,80 +1817,8 @@
     opacity: 0.28;
   }
 
-  .tl-event-top {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    max-width: 100%;
-  }
-
-  .tl-event-title {
-    font-size: 0.78rem;
-    font-weight: 700;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tl-event-meta {
-    font-size: 0.7rem !important;
-    opacity: 0.85;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 100%;
-  }
-
-  .empty-actions {
-    margin-top: 0.85rem;
-  }
-
-  .schedule-sections {
-    display: grid;
-    gap: 1.5rem;
-  }
-
-  .timeline-block--live {
-    padding: 1rem 1.1rem;
-    border: 1px solid var(--success-border);
-    border-radius: var(--radius-md);
-    background: var(--success-soft);
-  }
-
-  .timeline-block--live.is-only-canceled {
-    border-color: var(--border-strong);
-    background: var(--bg-surface);
-  }
-
   .timeline-block--live .booking-card.is-canceled {
     border-style: dashed;
-  }
-
-  .date-groups {
-    display: grid;
-    gap: 1.2rem;
-  }
-
-  .date-group {
-    display: grid;
-    gap: 0.55rem;
-  }
-
-  .date-group-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    padding-bottom: 0.35rem;
-    border-bottom: 1px solid var(--border-subtle);
-    color: var(--ink-primary);
-    font-size: 0.94rem;
-  }
-
-  .date-group-sub {
-    color: var(--ink-muted);
-    font-size: 0.84rem;
-    font-weight: 500;
   }
 
   .live-dot {
@@ -2242,65 +1872,9 @@
     color: var(--accent-ink) !important;
   }
 
-  .card-time-col {
-    flex: 0 0 9.5rem;
-    display: grid;
-    gap: 0.2rem;
-    align-content: start;
-    padding-right: 0.75rem;
-    border-right: 1px solid var(--border-subtle);
-  }
-
-  .card-time-range {
-    font-size: 0.92rem;
-    font-weight: 700;
-    color: var(--ink-primary);
-  }
-
-  .card-time-meta {
-    font-size: 0.78rem;
-    color: var(--ink-muted);
-  }
-
-  .live-remaining {
-    color: var(--success-ink);
-    font-weight: 650;
-  }
-
-  .card-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.15rem 0.75rem;
-    font-size: 0.85rem;
-    color: var(--ink-muted);
-  }
-
-  .card-meta strong,
   .series-organizer strong {
     color: var(--ink-secondary);
     font-weight: 600;
-  }
-
-  .card-meta-activity {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.15rem 0.35rem;
-    font-size: 0.8rem;
-    color: var(--ink-muted);
-  }
-
-  .card-meta-activity strong {
-    color: var(--ink-secondary);
-    font-weight: 600;
-  }
-
-  .card-meta-activity.is-cancel {
-    color: var(--danger-ink);
-  }
-
-  .card-meta-activity.is-cancel strong {
-    color: inherit;
   }
 
   .booking-card.is-live {
@@ -2313,130 +1887,8 @@
     opacity: 0.84;
   }
 
-  .occurrence-row.is-past {
-    opacity: 0.82;
-  }
-
-  .series-card-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.65rem;
-  }
-
-  .series-next-occ {
-    color: var(--accent);
-    font-weight: 600;
-  }
-
-  .scan-rooms-details summary,
-  .occurrences-details summary {
-    cursor: pointer;
-    font-weight: 650;
-    font-size: 0.9rem;
-    color: var(--accent);
-    padding: 0.35rem 0;
-  }
-
-  .scan-rooms-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: 0.65rem;
-    margin-top: 0.65rem !important;
-  }
-
-  .scan-room-chip {
-    padding: 0.7rem 0.85rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-surface);
-  }
-
-  .scan-room-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-bottom: 0.25rem;
-  }
-
-  .scan-room-chip small {
-    display: block;
-    color: var(--ink-muted);
-    font-size: 0.76rem;
-    line-height: 1.35;
-  }
-
-  .alert-note {
-    margin: 0.75rem 0 0.5rem;
-    font-size: 0.86rem;
-    color: var(--ink-muted);
-  }
-
-  .alerts-list {
-    display: grid;
-    gap: 0.6rem;
-  }
-
-  .alert-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--warning-border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-  }
-
-  .alert-card.is-ack {
-    border-color: var(--border-subtle);
-    opacity: 0.85;
-  }
-
-  .alert-info {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
-  .sep {
-    margin-inline: 0.35rem;
-    color: var(--ink-muted);
-  }
-
   .bookings-main {
-    display: grid;
-    gap: 1.25rem;
-    min-width: 0;
     margin-top: 0.9rem;
-  }
-
-  .bookings-main > div {
-    min-width: 0;
-  }
-
-  .block-header {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .block-header h3 {
-    margin: 0;
-  }
-
-  .booking-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.85rem;
   }
 
   .booking-card.is-canceled {
@@ -2444,230 +1896,18 @@
     background: var(--bg-subtle);
   }
 
-  .card-body {
-    min-width: 0;
-    flex: 1 1 16rem;
-    display: grid;
-    gap: 0.3rem;
-  }
-
-  .card-badges {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .card-title {
-    font-size: 1.04rem;
-    color: var(--ink-primary);
-  }
-
-  .card-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-  }
-
   @media (max-width: 720px) {
-    .tl-room-col {
-      flex: 0 0 7rem;
-      width: 7rem;
-      padding: 0.45rem 0.5rem;
-    }
-    .card-time-col {
-      flex: 1 1 100%;
-      border-right: 0;
-      border-bottom: 1px solid var(--border-subtle);
-      padding-right: 0;
-      padding-bottom: 0.5rem;
-    }
-    .schedule-filters {
-      justify-content: flex-start;
-    }
-    .schedule-filters select,
-    .search-wrap {
+    .schedule-filters select {
+      min-width: 0;
       max-width: none;
       flex: 1 1 10rem;
     }
   }
 
-  .policy-note {
-    margin: 0 0 0.85rem;
-    padding: 0.75rem 0.95rem;
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-    border: 1px solid var(--border-subtle);
-    font-size: 0.84rem;
-    line-height: 1.45;
-    color: var(--ink-muted);
-  }
-
-  .series-organizer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.15rem 0.75rem;
-    margin: 0.25rem 0 0.35rem;
-    font-size: 0.88rem;
-    color: var(--ink-muted);
-  }
-
-  .series-meta-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: 0.6rem;
-    padding: 0.75rem;
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-    margin-bottom: 0.65rem;
-  }
-
-  .series-meta-grid > div {
-    display: grid;
-    gap: 0.15rem;
-  }
-
-  .series-meta-grid span {
-    font-size: 0.75rem;
-    color: var(--ink-muted);
-  }
-
-  .series-meta-grid strong {
-    font-size: 0.84rem;
-    color: var(--ink-primary);
-  }
-
-  .occurrences-list {
-    display: grid;
-    gap: 0.5rem;
-    margin-top: 0.5rem !important;
-  }
-
-  .occurrence-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.65rem;
-    padding: 0.65rem 0.8rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-  }
-
-  .occurrence-row.is-canceled {
-    opacity: 0.7;
-  }
-
-  .occ-info {
-    display: grid;
-    gap: 0.2rem;
-    font-size: 0.86rem;
-  }
-
-  .alert-head-pills,
-  .alert-pair {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-  }
-
-  .audit-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.9rem;
-  }
-
-  .audit-subtitle,
+  .policy-note,
+  .alert-note,
+  .series-organizer,
   .audit-empty {
-    font-size: 0.88rem;
     color: var(--ink-muted);
-    margin: 0;
-  }
-
-  .audit-list {
-    display: grid;
-    gap: 0.55rem;
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-
-  .audit-row {
-    display: grid;
-    gap: 0.35rem;
-    padding: 0.75rem 0.9rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-  }
-
-  .audit-row-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-  }
-
-  .audit-time {
-    margin-left: auto;
-    font-size: 0.82rem;
-    color: var(--ink-muted);
-  }
-
-  .audit-row-body {
-    display: grid;
-    gap: 0.2rem;
-    font-size: 0.9rem;
-  }
-
-  .audit-actor {
-    font-size: 0.85rem;
-    color: var(--ink-muted);
-  }
-
-  .audit-actor strong {
-    color: var(--ink-secondary);
-  }
-
-  .audit-changes {
-    display: grid;
-    gap: 0.2rem;
-    list-style: none;
-    padding: 0.4rem 0.6rem;
-    margin: 0.25rem 0 0;
-    border-radius: var(--radius-sm);
-    background: var(--bg-subtle);
-    font-size: 0.82rem;
-  }
-
-  .audit-change-item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.35rem;
-  }
-
-  .audit-change-field {
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
-  .audit-change-old {
-    color: var(--ink-muted);
-    text-decoration: line-through;
-  }
-
-  .audit-change-arrow {
-    color: var(--ink-muted);
-  }
-
-  .audit-change-new {
-    color: var(--ink-primary);
-    font-weight: 600;
   }
 </style>

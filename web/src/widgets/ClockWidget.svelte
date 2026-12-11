@@ -3,14 +3,14 @@
   const hasPart = (part) => !block.hideParts?.includes(part);
 </script>
 
-<div class="clock-head">
-  <strong class="clock">{clock.toLocaleTimeString(locale, { timeZone: zone, hour: '2-digit', minute: '2-digit' })}</strong>
+<div class="clock-head tw:flex tw:items-baseline tw:justify-between tw:gap-[0.5rem] tw:min-w-0">
+  <strong class="clock tw:font-extrabold tw:leading-[0.98] tw:tabular-nums">{clock.toLocaleTimeString(locale, { timeZone: zone, hour: '2-digit', minute: '2-digit' })}</strong>
   {#if hasPart('zone')}
-    <span class="clock-zone mono">{zone}</span>
+    <span class="clock-zone mono tw:font-semibold tw:py-[0.14rem] tw:px-[0.45rem] tw:rounded-full tw:truncate tw:max-w-[48%]">{zone}</span>
   {/if}
 </div>
 {#if hasPart('date')}
-  <small class="clock-date">{clock.toLocaleDateString(locale, { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small>
+  <small class="clock-date tw:font-medium tw:capitalize tw:truncate">{clock.toLocaleDateString(locale, { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small>
 {/if}
 
 <style>
@@ -18,43 +18,21 @@
     justify-content: center;
     gap: 0.3rem;
   }
-  .clock-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.5rem;
-    min-width: 0;
-  }
   .clock {
     font-size: calc(clamp(1.35rem, 16cqi, 3.1rem) * var(--w-font-scale, 1) * var(--p-time-scale, 1));
-    font-weight: 800;
-    line-height: 0.98;
     letter-spacing: calc(-0.04em + var(--w-ls, 0) * 0.01em);
-    font-variant-numeric: tabular-nums;
     color: var(--p-time-fg, var(--w-fg, var(--ink-primary, #0f172a)));
   }
   .clock-zone {
     font-size: calc(0.68rem * var(--w-font-scale, 1) * var(--p-zone-scale, 1));
-    font-weight: 600;
-    padding: 0.14rem 0.45rem;
-    border-radius: 9999px;
     background: var(--bg-subtle, #f1f5f9);
     color: var(--p-zone-fg, var(--ink-muted, #526277));
     border: 1px solid var(--border-subtle, #e2e8f0);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 48%;
   }
   .clock-date {
     font-size: calc(clamp(0.7rem, 4.8cqi, 0.92rem) * var(--w-font-scale, 1) * var(--p-date-scale, 1));
-    font-weight: 500;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
     color: var(--p-date-fg, var(--ink-muted, #526277));
-    text-transform: capitalize;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   :global(.canvas.fixed) .clock {
     font-size: calc(clamp(1.1rem, min(14cqi, 4.5cqh), 3.1rem) * var(--w-font-scale, 1) * var(--p-time-scale, 1));

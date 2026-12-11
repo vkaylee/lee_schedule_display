@@ -6,15 +6,15 @@
   const hasPart = (part) => !block.hideParts?.includes(part);
 </script>
 
-<div class="footer-bar">
-  <small class="footer-row">
-    <span class="footer-dot" class:is-offline={!data} aria-hidden="true"></span>
+<div class="footer-bar tw:flex tw:items-center tw:justify-between tw:gap-[0.75rem] tw:min-w-0">
+  <small class="footer-row tw:inline-flex tw:items-center tw:gap-[0.55rem] tw:font-semibold tw:min-w-0">
+    <span class="footer-dot tw:w-[0.55rem] tw:h-[0.55rem] tw:rounded-full tw:shrink-0" class:is-offline={!data} aria-hidden="true"></span>
     <span>{!data ? t('Không thể xác minh kết nối', 'Connection cannot be verified') : t('Hệ thống đang hoạt động', 'System online')}</span>
   </small>
   {#if hasPart('badge') || hasPart('zone')}
-    <span class="footer-meta">
-      {#if hasPart('badge')}<span class="footer-badge">{!data ? t('Ngoại tuyến', 'Offline') : t('Trực tuyến', 'Live')}</span>{/if}
-      {#if hasPart('zone')}<span class="footer-zone mono">{zone}</span>{/if}
+    <span class="footer-meta tw:inline-flex tw:items-center tw:gap-[0.45rem] tw:shrink-0">
+      {#if hasPart('badge')}<span class="footer-badge tw:py-[0.18rem] tw:px-[0.55rem] tw:rounded-full tw:font-[650] tw:tracking-[0.02em]">{!data ? t('Ngoại tuyến', 'Offline') : t('Trực tuyến', 'Live')}</span>{/if}
+      {#if hasPart('zone')}<span class="footer-zone mono tw:opacity-[0.78]">{zone}</span>{/if}
     </span>
   {/if}
 </div>
@@ -28,54 +28,27 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.08),
       0 8px 22px -6px rgba(15, 23, 42, 0.35);
   }
-  .footer-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    min-width: 0;
-  }
   .footer-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.55rem;
     font-size: calc(clamp(0.75rem, 2.5cqi, 0.92rem) * var(--w-font-scale, 1) * var(--p-status-scale, 1));
-    font-weight: 600;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
     color: var(--p-status-fg, var(--w-fg, inherit));
-    min-width: 0;
   }
   .footer-dot {
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
     background: var(--display-dot-ok, #34d399);
     box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
-    flex-shrink: 0;
   }
   .footer-dot.is-offline {
     background: var(--display-dot-warn, #fbbf24);
     box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.24);
   }
-  .footer-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    flex-shrink: 0;
-  }
   .footer-badge {
-    padding: 0.18rem 0.55rem;
-    border-radius: 9999px;
     background: rgba(255, 255, 255, 0.11);
     color: var(--p-badge-fg, inherit);
     font-size: calc(0.72rem * var(--w-font-scale, 1) * var(--p-badge-scale, 1));
-    font-weight: 650;
-    letter-spacing: 0.02em;
   }
   .footer-zone {
     color: var(--p-zone-fg, inherit);
     font-size: calc(0.74rem * var(--w-font-scale, 1) * var(--p-zone-scale, 1));
-    opacity: 0.78;
   }
   :global(.block.has-custom-fg) .footer-zone {
     color: var(--p-zone-fg, color-mix(in srgb, var(--w-fg) 76%, transparent));

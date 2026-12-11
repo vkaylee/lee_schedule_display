@@ -116,10 +116,10 @@
     {:else}
       <ul class="ui-card-list">
         {#each rooms as room (room.id)}
-          <li class="ui-card room-card" class:is-editing={modalOpen && editing === room.id}>
-            <div class="room-main">
-              <div class="room-title-row">
-                <strong>{room.name}</strong>
+          <li class="ui-card room-card tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.9rem]" class:is-editing={modalOpen && editing === room.id}>
+            <div class="room-main tw:min-w-0 tw:flex-[1_1_14rem]">
+              <div class="room-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem] tw:mb-[0.45rem]">
+                <strong class="tw:text-[1.02rem] tw:text-[var(--ink-primary)]">{room.name}</strong>
                 <span class={room.active ? 'ui-pill ui-pill--success' : 'ui-pill ui-pill--neutral'}>
                   {room.active ? t('Đang hoạt động', 'Active') : t('Đã vô hiệu hóa', 'Disabled')}
                 </span>
@@ -158,28 +158,28 @@
         <input id="room-name" bind:value={name} maxlength="128" required placeholder={t('Ví dụ: Phòng họp Tầng 3', 'e.g. Boardroom 3A')} />
 
         {#if editing}
-          <label class="toggle-row">
-            <input type="checkbox" bind:checked={active} />
-            <span>
-              <strong>{t('Đang hoạt động', 'Active')}</strong>
-              <small>{t('Bỏ chọn để ngừng đặt lịch mới nhưng vẫn giữ lịch cũ.', 'Uncheck to stop new bookings while preserving history.')}</small>
+          <label class="toggle-row tw:flex tw:items-start tw:gap-[0.65rem] tw:py-[0.65rem] tw:px-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
+            <input class="tw:mt-[0.2rem]" type="checkbox" bind:checked={active} />
+            <span class="tw:grid tw:gap-[0.1rem]">
+              <strong class="tw:text-[0.9rem] tw:font-[600] tw:text-[var(--ink-primary)]">{t('Đang hoạt động', 'Active')}</strong>
+              <small class="tw:text-[0.8rem] tw:font-[400] tw:text-[var(--ink-muted)] tw:leading-[1.35]">{t('Bỏ chọn để ngừng đặt lịch mới nhưng vẫn giữ lịch cũ.', 'Uncheck to stop new bookings while preserving history.')}</small>
             </span>
           </label>
         {/if}
 
-        <label class="toggle-row">
-          <input type="checkbox" bind:checked={showTitle} />
-          <span>
-            <strong>{t('Hiển thị tiêu đề cuộc họp trên màn hình', 'Show meeting title on displays')}</strong>
-            <small>{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn tiêu đề.', 'Bookings marked private still hide the title.')}</small>
+        <label class="toggle-row tw:flex tw:items-start tw:gap-[0.65rem] tw:py-[0.65rem] tw:px-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
+          <input class="tw:mt-[0.2rem]" type="checkbox" bind:checked={showTitle} />
+          <span class="tw:grid tw:gap-[0.1rem]">
+            <strong class="tw:text-[0.9rem] tw:font-[600] tw:text-[var(--ink-primary)]">{t('Hiển thị tiêu đề cuộc họp trên màn hình', 'Show meeting title on displays')}</strong>
+            <small class="tw:text-[0.8rem] tw:font-[400] tw:text-[var(--ink-muted)] tw:leading-[1.35]">{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn tiêu đề.', 'Bookings marked private still hide the title.')}</small>
           </span>
         </label>
 
-        <label class="toggle-row">
-          <input type="checkbox" bind:checked={showOrganizer} />
-          <span>
-            <strong>{t('Hiển thị người tổ chức trên màn hình', 'Show organizer on displays')}</strong>
-            <small>{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn người tổ chức.', 'Bookings marked private still hide the organizer.')}</small>
+        <label class="toggle-row tw:flex tw:items-start tw:gap-[0.65rem] tw:py-[0.65rem] tw:px-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
+          <input class="tw:mt-[0.2rem]" type="checkbox" bind:checked={showOrganizer} />
+          <span class="tw:grid tw:gap-[0.1rem]">
+            <strong class="tw:text-[0.9rem] tw:font-[600] tw:text-[var(--ink-primary)]">{t('Hiển thị người tổ chức trên màn hình', 'Show organizer on displays')}</strong>
+            <small class="tw:text-[0.8rem] tw:font-[400] tw:text-[var(--ink-muted)] tw:leading-[1.35]">{t('Lịch được đánh dấu riêng tư vẫn luôn ẩn người tổ chức.', 'Bookings marked private still hide the organizer.')}</small>
           </span>
         </label>
 
@@ -191,64 +191,3 @@
     </Modal>
   {/if}
 </section>
-
-<style>
-  .room-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.9rem;
-  }
-
-  .room-main {
-    min-width: 0;
-    flex: 1 1 14rem;
-  }
-
-  .room-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.55rem;
-    margin-bottom: 0.45rem;
-  }
-
-  .room-title-row strong {
-    font-size: 1.02rem;
-    color: var(--ink-primary);
-  }
-
-  .toggle-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.65rem;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    cursor: pointer;
-  }
-
-  .toggle-row input[type='checkbox'] {
-    margin-top: 0.2rem;
-  }
-
-  .toggle-row span {
-    display: grid;
-    gap: 0.1rem;
-  }
-
-  .toggle-row strong {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  .toggle-row small {
-    font-size: 0.8rem;
-    font-weight: 400;
-    color: var(--ink-muted);
-    line-height: 1.35;
-  }
-</style>

@@ -65,16 +65,16 @@
 </script>
 
 {#if hasPart('heading') || (hasPart('count') && rows.length)}
-  <div class="presence-head">
+  <div class="presence-head tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem] tw:min-w-0">
     {#if hasPart('heading')}
-      <div class="presence-title">
-        <Icon name="users" class="presence-head-icon" />
-        <span class="presence-kicker">{t('Hiện diện', 'Presence')}</span>
+      <div class="presence-title tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:min-w-0">
+        <Icon name="users" class="presence-head-icon tw:w-[0.98em] tw:h-[0.98em]" />
+        <span class="presence-kicker tw:font-[750] tw:uppercase tw:truncate">{t('Hiện diện', 'Presence')}</span>
       </div>
     {/if}
     {#if hasPart('count') && rows.length}
       <span
-        class="presence-count mono"
+        class="presence-count mono tw:inline-grid tw:place-items-center tw:min-w-[2.2rem] tw:h-[1.5rem] tw:ms-auto tw:px-[0.5rem] tw:rounded-full tw:shrink-0 tw:font-bold"
         class:is-active={knownCount > 0 && presentCount > 0}
         class:is-unknown={knownCount === 0}
         aria-label={knownCount > 0 ? `${presentCount}/${rows.length} ${t('Có mặt', 'Present')}` : `${rows.length} ${t('Nhân viên', 'Employees')}`}
@@ -84,58 +84,58 @@
 {/if}
 
 {#if rows.length > 0 && showBannerStale}
-  <div class="presence-stale-banner" role="status">
-    <Icon name="warning" class="presence-stale-icon" />
+  <div class="presence-stale-banner tw:flex tw:items-center tw:gap-[0.4rem] tw:py-[0.36rem] tw:px-[0.65rem] tw:rounded-[0.55rem] tw:min-w-0 tw:font-semibold" role="status">
+    <Icon name="warning" class="presence-stale-icon tw:w-[0.95em] tw:h-[0.95em]" />
     <span>{t('Dữ liệu có thể đã cũ', 'Data may be outdated')}</span>
   </div>
 {/if}
 
 {#if !rows.length}
-  <div class="presence-empty-box">
+  <div class="presence-empty-box tw:flex-1 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-[0.45rem] tw:p-[1rem] tw:rounded-[0.75rem] tw:text-center">
     <Icon name="users" />
-    <p class="presence-empty">{t('Chưa có nhân viên', 'No employees configured')}</p>
+    <p class="presence-empty tw:m-0 tw:font-medium">{t('Chưa có nhân viên', 'No employees configured')}</p>
   </div>
 {:else}
   <ul
-    class="presence-list"
+    class="presence-list tw:m-0 tw:p-0 tw:list-none tw:flex tw:flex-col tw:gap-[0.45rem] tw:min-w-0"
     aria-label={t('Hiện diện', 'Presence')}
     use:fitPresence={{ rows, block, showBannerStale, more: t('nhân viên khác', 'more employees') }}
   >
     {#each rows as row, index (index)}
-      <li class="presence-item is-{row.state}">
-        <div class="presence-identity">
-          <strong class="presence-name">{row.employee.name}</strong>
+      <li class="presence-item tw:grid tw:items-center tw:gap-x-[0.75rem] tw:gap-y-[0.35rem] tw:py-[clamp(0.5rem,2.1cqi,0.8rem)] tw:px-[clamp(0.65rem,2.5cqi,0.95rem)] tw:rounded-[0.75rem] tw:min-w-0 is-{row.state}">
+        <div class="presence-identity tw:col-start-1 tw:row-start-1 tw:flex tw:flex-col tw:items-start tw:gap-[0.14rem] tw:min-w-0">
+          <strong class="presence-name tw:font-[680] tw:leading-[1.28] tw:[overflow-wrap:break-word] tw:text-pretty tw:max-w-full">{row.employee.name}</strong>
           {#if hasPart('id')}
-            <span class="presence-id mono">{row.employee.id}</span>
+            <span class="presence-id mono tw:font-semibold tw:max-w-full tw:[overflow-wrap:anywhere]">{row.employee.id}</span>
           {/if}
         </div>
-        <div class="presence-status-wrap">
-          <span class="presence-badge is-{row.state}">
+        <div class="presence-status-wrap tw:col-start-2 tw:row-start-1 tw:self-center tw:flex tw:flex-col tw:gap-[0.24rem] tw:min-w-0 tw:text-left">
+          <span class="presence-badge tw:inline-flex tw:items-center tw:gap-[0.42rem] tw:py-[0.24rem] tw:px-[0.62rem] tw:rounded-full tw:max-w-full tw:whitespace-normal tw:[overflow-wrap:anywhere] tw:shrink-0 tw:font-[650] tw:leading-[1.25] is-{row.state}">
             {#if row.state === 'present'}
-              <span class="presence-dot is-present" aria-hidden="true"></span>
+              <span class="presence-dot tw:w-[0.48rem] tw:h-[0.48rem] tw:rounded-full tw:shrink-0 is-present" aria-hidden="true"></span>
             {:else if row.state === 'absent'}
-              <span class="presence-dot is-absent" aria-hidden="true"></span>
+              <span class="presence-dot tw:w-[0.48rem] tw:h-[0.48rem] tw:rounded-full tw:shrink-0 is-absent" aria-hidden="true"></span>
             {:else}
-              <Icon name="warning" class="presence-status-icon" />
+              <Icon name="warning" class="presence-status-icon tw:w-[0.9em] tw:h-[0.9em]" />
             {/if}
             <span>{row.state === 'present' ? t('Có mặt', 'Present') : row.state === 'absent' ? t('Chưa có mặt', 'Not yet present') : t('Không khả dụng', 'Unavailable')}</span>
           </span>
           {#if hasPart('contact') && row.employee.contact}
-            <div class="presence-contact">
-              <Icon name="phone" class="presence-contact-icon" />
-              <span class="presence-contact-text">{row.employee.contact}</span>
+            <div class="presence-contact tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:min-w-0 tw:max-w-full tw:font-[550] tw:leading-[1.3]">
+              <Icon name="phone" class="presence-contact-icon tw:w-[0.92em] tw:h-[0.92em] tw:opacity-[0.72]" />
+              <span class="presence-contact-text tw:min-w-0 tw:[overflow-wrap:anywhere] tw:tabular-nums">{row.employee.contact}</span>
             </div>
           {/if}
           {#if !showBannerStale && row.status?.stale}
-            <span class="presence-row-stale">
-              <Icon name="warning" class="presence-stale-icon" />
+            <span class="presence-row-stale tw:inline-flex tw:items-center tw:gap-[0.25rem] tw:font-semibold">
+              <Icon name="warning" class="presence-stale-icon tw:w-[0.95em] tw:h-[0.95em]" />
               <span>{t('Dữ liệu có thể đã cũ', 'Data may be outdated')}</span>
             </span>
           {/if}
         </div>
       </li>
     {/each}
-    <li class="presence-more" hidden></li>
+    <li class="presence-more tw:font-semibold tw:px-[0.2rem]" hidden></li>
   </ul>
 {/if}
 
@@ -146,49 +146,20 @@
   :global(.block.widget-presence:not(.has-custom-valign)) {
     justify-content: flex-start;
   }
-  .presence-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  .presence-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-width: 0;
-  }
+
   :global(.presence-head-icon) {
-    width: 0.98em !important;
-    height: 0.98em !important;
     color: var(--p-heading-fg, var(--accent, #4f46e5));
-    flex-shrink: 0;
   }
   .presence-kicker {
     font-size: calc(clamp(0.7rem, 2.6cqi, 0.82rem) * var(--w-font-scale, 1) * var(--p-heading-scale, 1));
-    font-weight: 750;
     letter-spacing: calc(0.13em + var(--w-ls, 0) * 0.01em);
-    text-transform: uppercase;
     color: var(--p-heading-fg, var(--ink-muted, #526277));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .presence-count {
-    display: inline-grid;
-    place-items: center;
-    min-width: 2.2rem;
-    height: 1.5rem;
-    margin-inline-start: auto;
-    padding-inline: 0.5rem;
-    border-radius: 9999px;
     background: var(--bg-subtle, #f1f5f9);
     border: 1px solid var(--border-subtle, #e2e8f0);
     color: var(--p-count-fg, var(--ink-secondary, #334155));
     font-size: calc(0.74rem * var(--w-font-scale, 1) * var(--p-count-scale, 1));
-    font-weight: 700;
-    flex-shrink: 0;
   }
   .presence-count.is-active {
     background: var(--success-soft, #ecfdf5);
@@ -201,53 +172,25 @@
     color: var(--p-count-fg, var(--warning-ink, #92400e));
   }
   .presence-stale-banner {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.36rem 0.65rem;
-    border-radius: 0.55rem;
     background: var(--warning-soft, #fffbeb);
     border: 1px solid var(--warning-border, #fde68a);
     color: var(--warning-ink, #92400e);
     font-size: calc(clamp(0.7rem, 2.3cqi, 0.82rem) * var(--w-font-scale, 1));
-    font-weight: 600;
-    min-width: 0;
   }
-  :global(.presence-stale-icon) {
-    width: 0.95em !important;
-    height: 0.95em !important;
-    flex-shrink: 0;
-  }
-  .presence-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    min-width: 0;
-  }
+
   .presence-item:global([hidden]),
   .presence-more:global([hidden]) {
     display: none;
   }
   .presence-more {
     font-size: calc(0.78rem * var(--w-font-scale, 1));
-    font-weight: 600;
     color: var(--ink-muted, #526277);
-    padding-inline: 0.2rem;
   }
   .presence-item {
-    display: grid;
     /* ponytail: fixed proportions support older kiosks without subgrid or JS measurement. */
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: center;
-    gap: 0.35rem 0.75rem;
-    padding: clamp(0.5rem, 2.1cqi, 0.8rem) clamp(0.65rem, 2.5cqi, 0.95rem);
-    border-radius: 0.75rem;
     background: var(--bg-subtle, #f1f5f9);
     border: 1px solid var(--border-subtle, #e2e8f0);
-    min-width: 0;
   }
   .presence-item.is-present {
     background: linear-gradient(135deg, #f6fef9 0%, #ecfdf5 100%);
@@ -257,85 +200,32 @@
     background: linear-gradient(135deg, #fffdf5 0%, #fffbeb 100%);
     border-color: var(--warning-border, #fde68a);
   }
-  .presence-identity {
-    grid-column: 1;
-    grid-row: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.14rem;
-    min-width: 0;
-  }
   .presence-name {
     font-size: calc(clamp(0.84rem, 3.2cqi, 1.05rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));
-    font-weight: 680;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
-    line-height: 1.28;
     color: var(--p-name-fg, var(--w-fg, var(--ink-primary, #0f172a)));
     white-space: pre-wrap;
-    overflow-wrap: break-word;
-    text-wrap: pretty;
-    max-width: 100%;
   }
   .presence-id {
     font-size: calc(clamp(0.68rem, 2.3cqi, 0.8rem) * var(--w-font-scale, 1) * var(--p-id-scale, 1));
-    font-weight: 600;
     letter-spacing: calc(0.02em + var(--w-ls, 0) * 0.01em);
     color: var(--p-id-fg, var(--ink-muted, #526277));
-    max-width: 100%;
-    overflow-wrap: anywhere;
   }
   .presence-status-wrap {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
-    display: flex;
-    flex-direction: column;
     align-items: flex-start;
-    gap: 0.24rem;
-    min-width: 0;
-    text-align: left;
   }
   .presence-contact {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    min-width: 0;
-    max-width: 100%;
     font-size: calc(clamp(0.72rem, 2.4cqi, 0.86rem) * var(--w-font-scale, 1) * var(--p-contact-scale, 1));
-    font-weight: 550;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
-    line-height: 1.3;
     color: var(--p-contact-fg, var(--ink-secondary, #334155));
   }
-  .presence-contact-text {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-variant-numeric: tabular-nums;
-  }
-  :global(.presence-contact-icon) {
-    width: 0.92em !important;
-    height: 0.92em !important;
-    flex-shrink: 0;
-    opacity: 0.72;
-  }
+
   .presence-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.42rem;
-    padding: 0.24rem 0.62rem;
-    border-radius: 9999px;
     background: rgba(255, 255, 255, 0.9);
     border: 1px solid var(--border-strong, #cbd5e1);
     font-size: calc(clamp(0.7rem, 2.4cqi, 0.84rem) * var(--w-font-scale, 1) * var(--p-status-scale, 1));
-    font-weight: 650;
     letter-spacing: calc(var(--w-ls, 0) * 0.01em);
-    line-height: 1.25;
     color: var(--p-status-fg, var(--ink-secondary, #334155));
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    flex-shrink: 0;
   }
   .presence-badge.is-present {
     border-color: var(--success-border, #a7f3d0);
@@ -345,12 +235,7 @@
     border-color: var(--warning-border, #fde68a);
     color: var(--p-status-fg, var(--warning-ink, #92400e));
   }
-  .presence-dot {
-    width: 0.48rem;
-    height: 0.48rem;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
+
   .presence-dot.is-present {
     background: var(--success, #059669);
     box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
@@ -359,37 +244,17 @@
     border: 2px solid #94a3b8;
     background: transparent;
   }
-  :global(.presence-status-icon) {
-    width: 0.9em !important;
-    height: 0.9em !important;
-    flex-shrink: 0;
-  }
   .presence-row-stale {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
     font-size: calc(clamp(0.64rem, 2cqi, 0.74rem) * var(--w-font-scale, 1));
-    font-weight: 600;
     color: var(--warning-ink, #92400e);
   }
   .presence-empty-box {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.45rem;
-    padding: 1rem;
     border: 1px dashed var(--border-strong, #cbd5e1);
-    border-radius: 0.75rem;
     background: var(--bg-subtle, #f1f5f9);
     color: var(--ink-muted, #526277);
-    text-align: center;
   }
   .presence-empty {
-    margin: 0;
     font-size: calc(clamp(0.84rem, 2.8cqi, 0.96rem) * var(--w-font-scale, 1));
-    font-weight: 500;
   }
 
   :global(.canvas.fixed) .presence-name {

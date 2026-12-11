@@ -682,11 +682,11 @@
 {#if displayMatch}
   <PublicDisplay id={displayMatch[1]} />
 {:else if !session}
-  <main class="ui-auth-page">
-    <div class="ui-auth-card">
-      <div class="ui-auth-top">
-        <span class="ui-auth-brand">
-          <Icon name="brand" class="brand-mark" />
+  <main class="ui-auth-page tw:min-h-[100dvh] tw:grid tw:place-items-center tw:p-[1.5rem] tw:[background:radial-gradient(circle_at_16%_14%,rgba(79,70,229,0.09),transparent_46%),radial-gradient(circle_at_86%_86%,rgba(14,165,233,0.08),transparent_45%),var(--bg-canvas)]">
+    <div class="ui-auth-card tw:w-[min(100%,27.5rem)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-lg)] tw:bg-[var(--bg-surface)] tw:shadow-[var(--shadow-md)]">
+      <div class="ui-auth-top tw:flex tw:items-center tw:justify-between tw:gap-[0.75rem] tw:py-[0.65rem] tw:pr-[1.25rem] tw:pl-[1.75rem] tw:rounded-t-[calc(var(--radius-lg)-1px)] tw:rounded-b-none tw:bg-[var(--bg-header)] tw:text-[var(--ink-on-header)] tw:text-[0.85rem]">
+        <span class="ui-auth-brand tw:inline-flex tw:items-center tw:gap-[0.65rem] tw:min-w-0 tw:text-[0.75rem] tw:font-bold tw:tracking-[0.12em]">
+          <Icon name="brand" class="brand-mark tw:w-[1.25rem] tw:h-[1.25rem] tw:text-[var(--bg-header-accent,#818cf8)]" />
           <span>SCHEDULE DISPLAY</span>
         </span>
         <LanguageMenu
@@ -698,73 +698,73 @@
           onchange={changeLanguage}
         />
       </div>
-      <div class="ui-auth-body">
+      <div class="ui-auth-body tw:pt-[1.75rem] tw:px-[1.75rem] tw:pb-[2rem]">
         {#if loading}
-          <h1>{t('Quản lý lịch phòng họp', 'Meeting room schedule management')}</h1>
+          <h1 class="tw:mt-0 tw:mr-0 tw:mb-[0.4rem] tw:ml-0 tw:text-[1.6rem] tw:tracking-[-0.025em] tw:text-[var(--ink-primary)] tw:leading-[1.2]">{t('Quản lý lịch phòng họp', 'Meeting room schedule management')}</h1>
           <p class="ui-loading" role="status">
             <span class="ui-spinner" aria-hidden="true"></span>
             <span>{t('Đang kiểm tra phiên đăng nhập…', 'Checking session…')}</span>
           </p>
         {:else if needsSetup}
-          <h1>{t('Thiết lập quản trị ban đầu', 'Initial administrator setup')}</h1>
-          <p class="ui-auth-subtitle">{t('Nhập mã thiết lập một lần từ log máy chủ để tạo tài khoản quản trị đầu tiên.', 'Enter the one-time setup token from server logs to create the first administrator account.')}</p>
+          <h1 class="tw:mt-0 tw:mr-0 tw:mb-[0.4rem] tw:ml-0 tw:text-[1.6rem] tw:tracking-[-0.025em] tw:text-[var(--ink-primary)] tw:leading-[1.2]">{t('Thiết lập quản trị ban đầu', 'Initial administrator setup')}</h1>
+          <p class="ui-auth-subtitle tw:mt-0 tw:mr-0 tw:mb-[1.25rem] tw:ml-0 tw:text-[var(--ink-muted)] tw:text-[0.95rem]">{t('Nhập mã thiết lập một lần từ log máy chủ để tạo tài khoản quản trị đầu tiên.', 'Enter the one-time setup token from server logs to create the first administrator account.')}</p>
           {#if error}<Banner kind="error" text={t(...error)} />{/if}
-          <form onsubmit={submitSetup}>
-            <label for="setup-token">{t('Mã thiết lập', 'Setup token')}</label>
-            <input id="setup-token" name="token" autocomplete="off" bind:value={setupToken} required maxlength="128" />
-            <label for="setup-username">{t('Tên đăng nhập', 'Username')}</label>
-            <input id="setup-username" name="username" autocomplete="username" bind:value={setupUsername} required maxlength="128" />
-            <label for="setup-password">{t('Mật khẩu', 'Password')}</label>
-            <div class="ui-pw-wrap">
-              <input id="setup-password" name="password" type={showSetupPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={setupPassword} required minlength="12" maxlength="1024" />
-              <button type="button" class="ui-pw-toggle" aria-label={showSetupPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showSetupPassword} onclick={() => showSetupPassword = !showSetupPassword}>
+          <form class="tw:grid tw:gap-[0.55rem] tw:mt-[1rem]" onsubmit={submitSetup}>
+            <label class="tw:text-[0.9rem] tw:font-semibold tw:text-[var(--ink-secondary)]" for="setup-token">{t('Mã thiết lập', 'Setup token')}</label>
+            <input class="tw:w-full tw:min-h-[2.75rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:mb-[0.45rem] tw:transition-[border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:focus:border-[var(--accent)]" id="setup-token" name="token" autocomplete="off" bind:value={setupToken} required maxlength="128" />
+            <label class="tw:text-[0.9rem] tw:font-semibold tw:text-[var(--ink-secondary)]" for="setup-username">{t('Tên đăng nhập', 'Username')}</label>
+            <input class="tw:w-full tw:min-h-[2.75rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:mb-[0.45rem] tw:transition-[border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:focus:border-[var(--accent)]" id="setup-username" name="username" autocomplete="username" bind:value={setupUsername} required maxlength="128" />
+            <label class="tw:text-[0.9rem] tw:font-semibold tw:text-[var(--ink-secondary)]" for="setup-password">{t('Mật khẩu', 'Password')}</label>
+            <div class="ui-pw-wrap tw:relative tw:flex tw:items-center">
+              <input class="tw:w-full tw:min-h-[2.75rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:mb-[0.45rem] tw:transition-[border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:focus:border-[var(--accent)]" id="setup-password" name="password" type={showSetupPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={setupPassword} required minlength="12" maxlength="1024" />
+              <button type="button" class="ui-pw-toggle tw:absolute tw:right-[0.35rem] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[var(--radius-sm)] tw:cursor-pointer" aria-label={showSetupPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showSetupPassword} onclick={() => showSetupPassword = !showSetupPassword}>
                 <Icon name={showSetupPassword ? 'eye-off' : 'eye'} />
               </button>
             </div>
-            <label for="setup-password-confirm">{t('Xác nhận mật khẩu', 'Confirm password')}</label>
-            <input id="setup-password-confirm" name="password_confirm" type={showSetupPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={setupPasswordConfirm} required minlength="12" maxlength="1024" />
-            <button type="submit" disabled={busy}>{busy ? t('Đang tạo quản trị viên…', 'Creating administrator…') : t('Tạo quản trị viên', 'Create administrator')}</button>
+            <label class="tw:text-[0.9rem] tw:font-semibold tw:text-[var(--ink-secondary)]" for="setup-password-confirm">{t('Xác nhận mật khẩu', 'Confirm password')}</label>
+            <input class="tw:w-full tw:min-h-[2.75rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:mb-[0.45rem] tw:transition-[border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:focus:border-[var(--accent)]" id="setup-password-confirm" name="password_confirm" type={showSetupPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={setupPasswordConfirm} required minlength="12" maxlength="1024" />
+            <button class="tw:w-full tw:min-h-[2.85rem] tw:py-[0.7rem] tw:px-[1rem] tw:rounded-[var(--radius-sm)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:font-[650] tw:cursor-pointer tw:transition-[background,border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:mt-[0.45rem] tw:border tw:border-solid tw:border-[var(--accent)] tw:bg-[var(--accent)] tw:text-[var(--ink-on-accent)] tw:hover:not-disabled:bg-[var(--accent-hover)]" type="submit" disabled={busy}>{busy ? t('Đang tạo quản trị viên…', 'Creating administrator…') : t('Tạo quản trị viên', 'Create administrator')}</button>
           </form>
         {:else}
-          <h1>{t('Đăng nhập quản trị', 'Administrator login')}</h1>
-          <p class="ui-auth-subtitle">{t('Đăng nhập để quản lý lịch phòng họp.', 'Sign in to manage room schedules.')}</p>
+          <h1 class="tw:mt-0 tw:mr-0 tw:mb-[0.4rem] tw:ml-0 tw:text-[1.6rem] tw:tracking-[-0.025em] tw:text-[var(--ink-primary)] tw:leading-[1.2]">{t('Đăng nhập quản trị', 'Administrator login')}</h1>
+          <p class="ui-auth-subtitle tw:mt-0 tw:mr-0 tw:mb-[1.25rem] tw:ml-0 tw:text-[var(--ink-muted)] tw:text-[0.95rem]">{t('Đăng nhập để quản lý lịch phòng họp.', 'Sign in to manage room schedules.')}</p>
           {#if setupNotice}<Banner kind="success" text={t(...setupNotice)} />{/if}
           {#if error}<Banner kind="error" text={t(...error)} />{/if}
-          <form onsubmit={login}>
-            <label for="username">{t('Tên đăng nhập', 'Username')}</label>
-            <input id="username" name="username" autocomplete="username" bind:value={username} required maxlength="128" />
-            <label for="password">{t('Mật khẩu', 'Password')}</label>
-            <div class="ui-pw-wrap">
-              <input id="password" name="password" type={showPassword ? 'text' : 'password'} autocomplete="current-password" bind:value={password} required maxlength="1024" />
-              <button type="button" class="ui-pw-toggle" aria-label={showPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showPassword} onclick={() => showPassword = !showPassword}>
+          <form class="tw:grid tw:gap-[0.55rem] tw:mt-[1rem]" onsubmit={login}>
+            <label class="tw:text-[0.9rem] tw:font-semibold tw:text-[var(--ink-secondary)]" for="username">{t('Tên đăng nhập', 'Username')}</label>
+            <input class="tw:w-full tw:min-h-[2.75rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:mb-[0.45rem] tw:transition-[border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:focus:border-[var(--accent)]" id="username" name="username" autocomplete="username" bind:value={username} required maxlength="128" />
+            <label class="tw:text-[0.9rem] tw:font-semibold tw:text-[var(--ink-secondary)]" for="password">{t('Mật khẩu', 'Password')}</label>
+            <div class="ui-pw-wrap tw:relative tw:flex tw:items-center">
+              <input class="tw:w-full tw:min-h-[2.75rem] tw:py-[0.65rem] tw:px-[0.85rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:mb-[0.45rem] tw:transition-[border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:focus:border-[var(--accent)]" id="password" name="password" type={showPassword ? 'text' : 'password'} autocomplete="current-password" bind:value={password} required maxlength="1024" />
+              <button type="button" class="ui-pw-toggle tw:absolute tw:right-[0.35rem] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[var(--radius-sm)] tw:cursor-pointer" aria-label={showPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showPassword} onclick={() => showPassword = !showPassword}>
                 <Icon name={showPassword ? 'eye-off' : 'eye'} />
               </button>
             </div>
-            <button type="submit" disabled={busy}>{busy ? t('Đang đăng nhập…', 'Signing in…') : t('Đăng nhập', 'Sign in')}</button>
+            <button class="tw:w-full tw:min-h-[2.85rem] tw:py-[0.7rem] tw:px-[1rem] tw:rounded-[var(--radius-sm)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:font-[650] tw:cursor-pointer tw:transition-[background,border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:mt-[0.45rem] tw:border tw:border-solid tw:border-[var(--accent)] tw:bg-[var(--accent)] tw:text-[var(--ink-on-accent)] tw:hover:not-disabled:bg-[var(--accent-hover)]" type="submit" disabled={busy}>{busy ? t('Đang đăng nhập…', 'Signing in…') : t('Đăng nhập', 'Sign in')}</button>
           </form>
           {#if error}
-            <button class="ui-auth-retry" type="button" onclick={loadSession}>{t('Kiểm tra kết nối', 'Check connection')}</button>
+            <button class="ui-auth-retry tw:w-full tw:min-h-[2.85rem] tw:py-[0.7rem] tw:px-[1rem] tw:rounded-[var(--radius-sm)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit] tw:font-[650] tw:cursor-pointer tw:transition-[background,border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:mt-[0.75rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:bg-transparent tw:text-[var(--accent)] tw:hover:not-disabled:bg-[var(--bg-subtle)]" type="button" onclick={loadSession}>{t('Kiểm tra kết nối', 'Check connection')}</button>
           {/if}
         {/if}
       </div>
     </div>
   </main>
 {:else}
-  <main class="dashboard">
-    <div class="topbar">
-      <div class="topbar-inner">
-        <p class="eyebrow">
-          <Icon name="brand" class="brand-mark" />
+  <main class="dashboard tw:w-full tw:min-h-[100dvh] tw:bg-[var(--bg-canvas)]">
+    <div class="topbar tw:bg-[var(--bg-header)] tw:text-[var(--ink-on-header)] tw:border-0 tw:border-b tw:border-solid tw:border-[rgba(255,255,255,0.08)]">
+      <div class="topbar-inner tw:w-[min(100%-1.5rem,78rem)] tw:min-[761px]:w-[min(100%-3rem,78rem)] tw:mx-auto tw:min-h-[3.75rem] tw:py-[0.5rem] tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.85rem]">
+        <p class="eyebrow tw:m-0 tw:flex tw:items-center tw:gap-[0.65rem] tw:text-[0.75rem] tw:font-bold tw:tracking-[0.12em] tw:text-[var(--ink-on-header)]">
+          <Icon name="brand" class="brand-mark tw:w-[1.25rem] tw:h-[1.25rem] tw:text-[var(--bg-header-accent,#818cf8)]" />
           <span>SCHEDULE DISPLAY</span>
-          <span class="eyebrow-line" aria-hidden="true"></span>
-          <span class="eyebrow-sub">{t('KHÔNG GIAN LÀM VIỆC', 'WORKSPACE')}</span>
+          <span class="eyebrow-line tw:w-[1.25rem] tw:h-px tw:bg-[rgba(241,245,249,0.3)]" aria-hidden="true"></span>
+          <span class="eyebrow-sub tw:text-[rgba(241,245,249,0.78)]">{t('KHÔNG GIAN LÀM VIỆC', 'WORKSPACE')}</span>
         </p>
-        <div class="account-bar">
-          <span class="account-chip">
+        <div class="account-bar tw:flex tw:flex-wrap tw:items-center tw:gap-[0.6rem] tw:text-[0.85rem]">
+          <span class="account-chip tw:inline-flex tw:items-center tw:gap-[0.45rem] tw:py-[0.35rem] tw:px-[0.75rem] tw:rounded-[var(--radius-pill)] tw:bg-[rgba(255,255,255,0.1)] tw:text-[var(--ink-on-header)] tw:font-semibold">
             <Icon name="user" />
             {#if session.display_name}
               <span class="account-name">{session.display_name}</span>
-              <span class="account-username">({session.username})</span>
+              <span class="account-username tw:font-normal tw:opacity-80">({session.username})</span>
             {:else}
               <span class="account-name">{session.username}</span>
             {/if}
@@ -776,7 +776,7 @@
             disabled={busy}
             onchange={changeLanguage}
           />
-          <button class="topbar-logout" type="button" onclick={logout} disabled={busy}>
+          <button class="topbar-logout tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:min-h-[2.35rem] tw:py-[0.35rem] tw:px-[0.8rem] tw:border tw:border-solid tw:border-[rgba(255,255,255,0.26)] tw:rounded-[var(--radius-sm)] tw:bg-transparent tw:text-[var(--ink-on-header)] tw:text-[length:inherit] tw:leading-[inherit] tw:[font-family:inherit] tw:font-semibold tw:cursor-pointer tw:transition-[background] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:not-disabled:bg-[var(--bg-header-hover)]" type="button" onclick={logout} disabled={busy}>
             <Icon name="logout" />
             <span>{t('Đăng xuất', 'Log out')}</span>
           </button>
@@ -786,7 +786,7 @@
 
     <h1 class="sr-only">{t('Lịch phòng họp', 'Meeting rooms')}</h1>
 
-    <nav class="workspace-nav" aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
+    <nav class="workspace-nav tw:w-[min(100%-1.5rem,78rem)] tw:min-[761px]:w-[min(100%-3rem,78rem)] tw:mx-auto tw:flex tw:gap-[0.35rem] tw:overflow-x-auto tw:pt-[0.25rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)]" aria-label={t('Điều hướng quản trị', 'Workspace navigation')}>
       {#if canReadBookings}<a href="#bookings" aria-current={activeView === 'bookings' ? 'page' : undefined}><Icon name="calendar" /><span>{t('Lịch phòng', 'Bookings')}</span></a>{/if}
       {#if canReadRooms}<a href="#rooms" aria-current={activeView === 'rooms' ? 'page' : undefined}><Icon name="rooms" /><span>{t('Phòng', 'Rooms')}</span></a>{/if}
       {#if canReadDevices}<a href="#devices" aria-current={activeView === 'devices' ? 'page' : undefined}><Icon name="monitor" /><span>{t('Thiết bị', 'Devices')}</span></a>{/if}
@@ -798,12 +798,12 @@
     </nav>
 
     {#if error}
-      <div class="workspace-alert">
-        <Banner kind="error" class="header-alert" text={t(...error)} />
+      <div class="workspace-alert tw:w-[min(100%-1.5rem,78rem)] tw:min-[761px]:w-[min(100%-3rem,78rem)] tw:mx-auto tw:pt-[0.75rem]">
+        <Banner kind="error" class="header-alert tw:m-0!" text={t(...error)} />
       </div>
     {/if}
 
-    <div class="workspace-content">
+    <div class="workspace-content tw:w-[min(100%-1.5rem,78rem)] tw:min-[761px]:w-[min(100%-3rem,78rem)] tw:mx-auto tw:pt-[1.15rem] tw:pb-[4rem]">
       {#if !activeView}
         <div class="ui-empty">
           <strong>{t('Tài khoản chưa được cấp quyền xem mục nào.', 'Your account does not have permission to view any sections.')}</strong>
@@ -826,14 +826,14 @@
           </div>
 
           {#if overviewLoading && !overview}
-            <p role="status" class="ui-loading overview-status">
+            <p role="status" class="ui-loading overview-status tw:mt-[1.25rem]">
               <span class="ui-spinner" aria-hidden="true"></span>
               <span>{t('Đang tải tổng quan…', 'Loading overview…')}</span>
             </p>
-            <div class="overview-grid" aria-hidden="true">
-              <div class="skeleton-card"></div>
-              <div class="skeleton-card"></div>
-              <div class="skeleton-card"></div>
+            <div class="overview-grid tw:grid tw:grid-cols-1 tw:min-[901px]:grid-cols-3 tw:gap-[1rem] tw:my-[1.5rem] tw:mx-0" aria-hidden="true">
+              <div class="skeleton-card tw:h-[11.5rem] tw:rounded-[var(--radius-md)]"></div>
+              <div class="skeleton-card tw:h-[11.5rem] tw:rounded-[var(--radius-md)]"></div>
+              <div class="skeleton-card tw:h-[11.5rem] tw:rounded-[var(--radius-md)]"></div>
             </div>
           {:else if overviewLoading}
             <p role="status" class="sr-only">{t('Đang tải tổng quan…', 'Loading overview…')}</p>
@@ -844,64 +844,64 @@
           {/if}
 
           {#if overview && !overviewError}
-            <div class="overview-grid">
+            <div class="overview-grid tw:grid tw:grid-cols-1 tw:min-[901px]:grid-cols-3 tw:gap-[1rem] tw:my-[1.5rem] tw:mx-0">
               {#if canReadRooms && overview.rooms}
-                <article class="kpi-card">
-                  <div class="kpi-top">
-                    <p class="overview-label">{t('PHÒNG HOẠT ĐỘNG', 'ACTIVE ROOMS')}</p>
-                    <span class="kpi-icon" aria-hidden="true"><Icon name="rooms" /></span>
+                <article class="kpi-card tw:flex tw:flex-col tw:py-[1.35rem] tw:px-[1.4rem] tw:bg-[var(--bg-subtle)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:transition-[transform,box-shadow,border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:-translate-y-[2px] tw:hover:shadow-[var(--shadow-sm)] tw:hover:border-[var(--accent-border)]">
+                  <div class="kpi-top tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem]">
+                    <p class="overview-label tw:m-0 tw:text-[0.72rem] tw:font-bold tw:tracking-[0.1em]">{t('PHÒNG HOẠT ĐỘNG', 'ACTIVE ROOMS')}</p>
+                    <span class="kpi-icon tw:inline-flex tw:items-center tw:justify-center tw:w-[2.1rem] tw:h-[2.1rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--accent-soft)] tw:text-[var(--accent)]" aria-hidden="true"><Icon name="rooms" /></span>
                   </div>
-                  <strong>{overview.rooms.filter(room => room.active).length}</strong>
-                  <p>{t('Phòng sẵn sàng quản lý', 'Rooms available to manage')}</p>
-                  <a href="#rooms">{t('Quản lý phòng', 'Manage rooms')} <span aria-hidden="true">→</span></a>
+                  <strong class="tw:block tw:mt-[0.75rem] tw:text-[2.6rem] tw:font-[750] tw:leading-[1.05] tw:tracking-[-0.03em] tw:text-[var(--ink-primary)] tw:[font-variant-numeric:tabular-nums]">{overview.rooms.filter(room => room.active).length}</strong>
+                  <p class="tw:mt-[0.45rem] tw:mr-0 tw:mb-[1.15rem] tw:ml-0 tw:text-[0.9rem]">{t('Phòng sẵn sàng quản lý', 'Rooms available to manage')}</p>
+                  <a class="tw:mt-auto tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:text-[var(--accent)] tw:text-[0.92rem] tw:font-bold tw:no-underline tw:hover:underline" href="#rooms">{t('Quản lý phòng', 'Manage rooms')} <span aria-hidden="true">→</span></a>
                 </article>
               {/if}
 
               {#if canReadBookings && overview.bookings && overview.series}
-                <article class="kpi-card">
-                  <div class="kpi-top">
-                    <p class="overview-label">{t('LỊCH SẮP TỚI', 'UPCOMING BOOKINGS')}</p>
-                    <span class="kpi-icon" aria-hidden="true"><Icon name="calendar" /></span>
+                <article class="kpi-card tw:flex tw:flex-col tw:py-[1.35rem] tw:px-[1.4rem] tw:bg-[var(--bg-subtle)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:transition-[transform,box-shadow,border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:-translate-y-[2px] tw:hover:shadow-[var(--shadow-sm)] tw:hover:border-[var(--accent-border)]">
+                  <div class="kpi-top tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem]">
+                    <p class="overview-label tw:m-0 tw:text-[0.72rem] tw:font-bold tw:tracking-[0.1em]">{t('LỊCH SẮP TỚI', 'UPCOMING BOOKINGS')}</p>
+                    <span class="kpi-icon tw:inline-flex tw:items-center tw:justify-center tw:w-[2.1rem] tw:h-[2.1rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--accent-soft)] tw:text-[var(--accent)]" aria-hidden="true"><Icon name="calendar" /></span>
                   </div>
-                  <strong>{scheduleCounts.upcoming}</strong>
-                  <p>
+                  <strong class="tw:block tw:mt-[0.75rem] tw:text-[2.6rem] tw:font-[750] tw:leading-[1.05] tw:tracking-[-0.03em] tw:text-[var(--ink-primary)] tw:[font-variant-numeric:tabular-nums]">{scheduleCounts.upcoming}</strong>
+                  <p class="tw:mt-[0.45rem] tw:mr-0 tw:mb-[1.15rem] tw:ml-0 tw:text-[0.9rem]">
                     {#if scheduleCounts.live > 0}
                       {scheduleCounts.live} {t('đang diễn ra', 'happening now')} · {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
                     {:else}
                       {t('Lịch chưa bắt đầu', 'Bookings yet to start')}
                     {/if}
                   </p>
-                  <a href="#bookings">{t('Xem lịch phòng', 'View bookings')} <span aria-hidden="true">→</span></a>
+                  <a class="tw:mt-auto tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:text-[var(--accent)] tw:text-[0.92rem] tw:font-bold tw:no-underline tw:hover:underline" href="#bookings">{t('Xem lịch phòng', 'View bookings')} <span aria-hidden="true">→</span></a>
                 </article>
               {/if}
 
               {#if canReadDevices && overview.devices}
-                <article class="kpi-card">
-                  <div class="kpi-top">
-                    <p class="overview-label">{t('THIẾT BỊ HOẠT ĐỘNG', 'ACTIVE DEVICES')}</p>
-                    <span class="kpi-icon" aria-hidden="true"><Icon name="monitor" /></span>
+                <article class="kpi-card tw:flex tw:flex-col tw:py-[1.35rem] tw:px-[1.4rem] tw:bg-[var(--bg-subtle)] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:transition-[transform,box-shadow,border-color] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:-translate-y-[2px] tw:hover:shadow-[var(--shadow-sm)] tw:hover:border-[var(--accent-border)]">
+                  <div class="kpi-top tw:flex tw:items-center tw:justify-between tw:gap-[0.5rem]">
+                    <p class="overview-label tw:m-0 tw:text-[0.72rem] tw:font-bold tw:tracking-[0.1em]">{t('THIẾT BỊ HOẠT ĐỘNG', 'ACTIVE DEVICES')}</p>
+                    <span class="kpi-icon tw:inline-flex tw:items-center tw:justify-center tw:w-[2.1rem] tw:h-[2.1rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--accent-soft)] tw:text-[var(--accent)]" aria-hidden="true"><Icon name="monitor" /></span>
                   </div>
-                  <strong>{overview.devices.filter(device => !device.revoked).length}</strong>
-                  <p>{t('Thiết bị chưa bị thu hồi', 'Devices not revoked')}</p>
-                  <a href="#devices">{t('Quản lý thiết bị', 'Manage devices')} <span aria-hidden="true">→</span></a>
+                  <strong class="tw:block tw:mt-[0.75rem] tw:text-[2.6rem] tw:font-[750] tw:leading-[1.05] tw:tracking-[-0.03em] tw:text-[var(--ink-primary)] tw:[font-variant-numeric:tabular-nums]">{overview.devices.filter(device => !device.revoked).length}</strong>
+                  <p class="tw:mt-[0.45rem] tw:mr-0 tw:mb-[1.15rem] tw:ml-0 tw:text-[0.9rem]">{t('Thiết bị chưa bị thu hồi', 'Devices not revoked')}</p>
+                  <a class="tw:mt-auto tw:inline-flex tw:items-center tw:gap-[0.35rem] tw:text-[var(--accent)] tw:text-[0.92rem] tw:font-bold tw:no-underline tw:hover:underline" href="#devices">{t('Quản lý thiết bị', 'Manage devices')} <span aria-hidden="true">→</span></a>
                 </article>
               {/if}
             </div>
 
             {#if canManageBookings || canManageRooms}
               {@const hasActiveRooms = overview.rooms ? overview.rooms.some(room => room.active) : true}
-              <div class="overview-next">
+              <div class="overview-next tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[1rem] tw:py-[1.35rem] tw:px-[1.5rem] tw:border tw:border-solid tw:border-[var(--accent-border)] tw:bg-[var(--accent-soft)] tw:rounded-[var(--radius-md)]">
                 <div>
-                  <h3>{t('Bắt đầu từ đâu?', 'Where to start?')}</h3>
-                  <p>{hasActiveRooms ? t('Tạo lịch cho phòng hoặc thiết lập màn hình hiển thị.', 'Create a booking or set up a room display.') : t('Tạo phòng đầu tiên, sau đó thêm lịch và thiết bị hiển thị.', 'Create your first room, then add bookings and displays.')}</p>
+                  <h3 class="tw:m-0">{t('Bắt đầu từ đâu?', 'Where to start?')}</h3>
+                  <p class="tw:mt-[0.25rem] tw:mr-0 tw:mb-0 tw:ml-0">{hasActiveRooms ? t('Tạo lịch cho phòng hoặc thiết lập màn hình hiển thị.', 'Create a booking or set up a room display.') : t('Tạo phòng đầu tiên, sau đó thêm lịch và thiết bị hiển thị.', 'Create your first room, then add bookings and displays.')}</p>
                 </div>
                 {#if canManageBookings && hasActiveRooms}
-                  <a class="overview-action" href="#bookings/new">
+                  <a class="overview-action tw:inline-flex tw:items-center tw:gap-[0.45rem] tw:min-h-[2.75rem] tw:py-[0.6rem] tw:px-[1.15rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--accent)] tw:text-[var(--ink-on-accent)] tw:font-[650] tw:no-underline tw:transition-[background] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:bg-[var(--accent-hover)]" href="#bookings/new">
                     <span>{t('Tạo lịch', 'Create booking')}</span>
                     <span aria-hidden="true">→</span>
                   </a>
                 {:else if canManageRooms}
-                  <a class="overview-action" href="#rooms">
+                  <a class="overview-action tw:inline-flex tw:items-center tw:gap-[0.45rem] tw:min-h-[2.75rem] tw:py-[0.6rem] tw:px-[1.15rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--accent)] tw:text-[var(--ink-on-accent)] tw:font-[650] tw:no-underline tw:transition-[background] tw:duration-[var(--duration-fast)] tw:ease-[var(--ease-out)] tw:hover:bg-[var(--accent-hover)]" href="#rooms">
                     <span>{t('Tạo phòng', 'Create room')}</span>
                     <span aria-hidden="true">→</span>
                   </a>
@@ -1016,14 +1016,14 @@
           {:else}
             <ul class="ui-card-list">
               {#each users as user (user.id)}
-                <li class="ui-card user-card" class:is-editing={resetUser?.id === user.id}>
-                  <div class="user-identity">
-                    <span class="user-avatar" aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>
+                <li class="ui-card user-card tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[0.85rem]" class:is-editing={resetUser?.id === user.id}>
+                  <div class="user-identity tw:flex tw:items-center tw:gap-[0.85rem] tw:min-w-0">
+                    <span class="user-avatar tw:w-[2.5rem] tw:h-[2.5rem] tw:rounded-full tw:grid tw:place-items-center tw:bg-[var(--accent-soft)] tw:text-[var(--accent)] tw:font-[750] tw:text-[1rem] tw:shrink-0" aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>
                     <div>
-                      <div class="user-name-row">
+                      <div class="user-name-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.45rem] tw:mb-[0.25rem]">
                         {#if user.display_name}
                           <strong>{user.display_name}</strong>
-                          <span class="user-username">({user.username})</span>
+                          <span class="user-username tw:text-[0.9em] tw:text-[var(--ink-secondary)]">({user.username})</span>
                         {:else}
                           <strong>{user.username}</strong>
                         {/if}
@@ -1042,9 +1042,10 @@
                     </div>
                   </div>
                   {#if !user.is_admin && roles.length > 0}
-                    <label class="user-role-control">
+                    <label class="user-role-control tw:inline-flex tw:items-center tw:gap-[0.45rem]">
                       <span>{t('Vai trò', 'Role')}</span>
                       <select
+                        class="tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:[font-family:inherit] tw:text-[length:inherit] tw:leading-[inherit]"
                         aria-label={`${t('Vai trò cho', 'Role for')} ${user.username}`}
                         value={user.role_id}
                         disabled={busy}
@@ -1061,7 +1062,7 @@
                     <button class="secondary" type="button" disabled={busy} onclick={() => toggleLDAPAdmin(user)}>{user.is_admin ? t('Thu hồi quyền quản trị', 'Revoke admin') : t('Cấp quyền quản trị', 'Grant admin')}</button>
                   {/if}
                   {#if user.active && !user.ldap}
-                    <div class="actions">
+                    <div class="actions tw:flex tw:flex-wrap tw:gap-[0.5rem]">
                       <button class="secondary" type="button" disabled={busy} aria-label={`${t('Đặt lại mật khẩu cho', 'Reset password for')} ${user.username}`} onclick={() => openResetPassword(user)}>{t('Đặt lại mật khẩu', 'Reset password')}</button>
                       <button class="danger" type="button" disabled={busy} aria-label={`${t('Vô hiệu hóa', 'Disable')} ${user.username}`} onclick={() => disableUser(user)}>{t('Vô hiệu hóa', 'Disable')}</button>
                     </div>
@@ -1084,9 +1085,9 @@
             <label for="new-username">{t('Tên đăng nhập', 'Username')}</label>
             <input id="new-username" name="new-username" autocomplete="off" bind:value={newUsername} required maxlength="128" />
             <label for="new-password">{t('Mật khẩu', 'Password')}</label>
-            <div class="ui-pw-wrap">
+            <div class="ui-pw-wrap tw:relative tw:flex tw:items-center">
               <input id="new-password" name="new-password" type={showNewPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={newPassword} required maxlength="1024" />
-              <button type="button" class="ui-pw-toggle" aria-label={showNewPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showNewPassword} onclick={() => showNewPassword = !showNewPassword}>
+              <button type="button" class="ui-pw-toggle tw:absolute tw:right-[0.35rem] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[var(--radius-sm)] tw:cursor-pointer" aria-label={showNewPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showNewPassword} onclick={() => showNewPassword = !showNewPassword}>
                 <Icon name={showNewPassword ? 'eye-off' : 'eye'} />
               </button>
             </div>
@@ -1107,9 +1108,9 @@
           {#if resetPasswordError}<Banner kind="error" text={t(...resetPasswordError)} />{/if}
           <form onsubmit={changePassword}>
             <label for="reset-password">{t('Mật khẩu mới', 'New password')}</label>
-            <div class="ui-pw-wrap">
+            <div class="ui-pw-wrap tw:relative tw:flex tw:items-center">
               <input id="reset-password" name="new-password" type={showResetPassword ? 'text' : 'password'} autocomplete="new-password" bind:value={resetPassword} required maxlength="1024" />
-              <button type="button" class="ui-pw-toggle" aria-label={showResetPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showResetPassword} onclick={() => showResetPassword = !showResetPassword}>
+              <button type="button" class="ui-pw-toggle tw:absolute tw:right-[0.35rem] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[var(--radius-sm)] tw:cursor-pointer" aria-label={showResetPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')} aria-pressed={showResetPassword} onclick={() => showResetPassword = !showResetPassword}>
                 <Icon name={showResetPassword ? 'eye-off' : 'eye'} />
               </button>
             </div>
@@ -1126,124 +1127,6 @@
 {/if}
 
 <style>
-  :global(.brand-mark) {
-    width: 1.25rem;
-    height: 1.25rem;
-    color: var(--bg-header-accent, #818cf8);
-  }
-
-  .dashboard {
-    width: 100%;
-    min-height: 100dvh;
-    background: var(--bg-canvas);
-  }
-
-  .topbar {
-    background: var(--bg-header);
-    color: var(--ink-on-header);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  }
-
-  .topbar-inner {
-    width: min(100% - 3rem, 78rem);
-    margin-inline: auto;
-    min-height: 3.75rem;
-    padding-block: 0.5rem;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.85rem;
-  }
-
-  .eyebrow {
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    color: var(--ink-on-header);
-  }
-
-  .eyebrow-line {
-    width: 1.25rem;
-    height: 1px;
-    background: rgba(241, 245, 249, 0.3);
-  }
-
-  .eyebrow-sub {
-    color: rgba(241, 245, 249, 0.78);
-  }
-
-  .account-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-    font-size: 0.85rem;
-  }
-
-  .account-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.35rem 0.75rem;
-    border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--ink-on-header);
-    font-weight: 600;
-  }
-
-  .account-username {
-    font-weight: 400;
-    opacity: 0.8;
-  }
-
-  .topbar-logout {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-height: 2.35rem;
-    padding: 0.35rem 0.8rem;
-    border: 1px solid rgba(255, 255, 255, 0.26);
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--ink-on-header);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background var(--duration-fast) var(--ease-out);
-  }
-
-  .topbar-logout:hover:not(:disabled) {
-    background: var(--bg-header-hover);
-  }
-
-  .workspace-nav,
-  .workspace-alert,
-  .workspace-content {
-    width: min(100% - 3rem, 78rem);
-    margin-inline: auto;
-  }
-
-  .workspace-alert {
-    padding-top: 0.75rem;
-  }
-
-  :global(.header-alert) {
-    margin: 0 !important;
-  }
-
-  .workspace-nav {
-    display: flex;
-    gap: 0.35rem;
-    overflow-x: auto;
-    padding-top: 0.25rem;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
   .workspace-nav a {
     display: inline-flex;
     align-items: center;
@@ -1271,103 +1154,18 @@
     background: var(--bg-surface);
   }
 
-  .workspace-content {
-    padding-block: 1.15rem 4rem;
-  }
-
   .view[hidden],
   .workspace-content > section[hidden] {
     display: none;
   }
 
-  .overview-status {
-    margin-top: 1.25rem;
-  }
-
-  .overview-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1rem;
-    margin-block: 1.5rem;
-  }
-
-  .kpi-card {
-    display: flex;
-    flex-direction: column;
-    padding: 1.35rem 1.4rem;
-    background: var(--bg-subtle);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
-  }
-
-  .kpi-card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-sm);
-    border-color: var(--accent-border);
-  }
-
-  .kpi-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .overview-label {
-    margin: 0;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    color: var(--ink-muted);
-  }
-
-  .kpi-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.1rem;
-    height: 2.1rem;
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .kpi-card strong {
-    display: block;
-    margin-top: 0.75rem;
-    font-size: 2.6rem;
-    font-weight: 750;
-    line-height: 1.05;
-    letter-spacing: -0.03em;
-    color: var(--ink-primary);
-    font-variant-numeric: tabular-nums;
-  }
-
+  /* Unlayered .workspace-content p in styles.css wins over @layer utilities until T16 */
+  .overview-label,
   .kpi-card p:not(.overview-label) {
-    margin: 0.45rem 0 1.15rem;
-    font-size: 0.9rem;
     color: var(--ink-muted);
-  }
-
-  .kpi-card a {
-    margin-top: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: var(--accent);
-    font-size: 0.92rem;
-    font-weight: 700;
-    text-decoration: none;
-  }
-
-  .kpi-card a:hover {
-    text-decoration: underline;
   }
 
   .skeleton-card {
-    height: 11.5rem;
-    border-radius: var(--radius-md);
     background: linear-gradient(90deg, var(--bg-subtle) 25%, var(--bg-muted) 50%, var(--bg-subtle) 75%);
     background-size: 200% 100%;
     animation: shimmer 1.4s ease-in-out infinite;
@@ -1378,124 +1176,17 @@
     100% { background-position: -200% 0; }
   }
 
-  .overview-next {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 1.35rem 1.5rem;
-    border: 1px solid var(--accent-border);
-    background: var(--accent-soft);
-    border-radius: var(--radius-md);
-  }
-
-  .overview-next h3,
-  .overview-next p {
-    margin: 0;
-  }
-
-  .overview-next p {
-    margin-top: 0.25rem;
-  }
-
-  .overview-action {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-height: 2.75rem;
-    padding: 0.6rem 1.15rem;
-    border-radius: var(--radius-sm);
-    background: var(--accent);
-    color: var(--ink-on-accent);
-    font-weight: 650;
-    text-decoration: none;
-    transition: background var(--duration-fast) var(--ease-out);
-  }
-
-  .overview-action:hover {
-    background: var(--accent-hover);
-  }
-
-  .user-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.85rem;
-  }
-
-  .user-identity {
-    display: flex;
-    align-items: center;
-    gap: 0.85rem;
-    min-width: 0;
-  }
-
-  .user-avatar {
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 750;
-    font-size: 1rem;
-    flex-shrink: 0;
-  }
-
-  .user-name-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-    margin-bottom: 0.25rem;
-  }
-
-  .user-username {
-    font-size: 0.9em;
-    color: var(--ink-secondary);
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
+  /* Overrides unlayered .workspace-content label/select in styles.css until T16 */
   .user-role-control {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
     font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--ink-secondary);
   }
 
   .user-role-control select {
     min-height: 2.35rem;
     padding: 0.35rem 0.65rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    color: var(--ink-primary);
-    font: inherit;
-  }
-
-  @media (max-width: 900px) {
-    .overview-grid {
-      grid-template-columns: 1fr;
-    }
   }
 
   @media (max-width: 760px) {
-    .topbar-inner,
-    .workspace-nav,
-    .workspace-alert,
-    .workspace-content {
-      width: min(100% - 1.5rem, 78rem);
-    }
     .workspace-nav a {
       padding: 0.7rem 0.85rem;
       font-size: 0.88rem;

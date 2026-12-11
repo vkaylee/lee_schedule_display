@@ -1,5 +1,15 @@
 # Kế hoạch: Quản lý lịch và màn hình phòng họp
 
+## Chuyển đổi sang Tailwind CSS 4
+
+Kế hoạch ngày 2026-12-09, đã được người dùng duyệt; T0 baseline đã ghi tại [tailwind4-baseline.md](tailwind4-baseline.md), còn giới hạn responsive/role/WebView thực tế được liệt kê rõ. T1 đã tích hợp Tailwind/plugin 4.3.5 và Banner pilot; full gate đạt 3/3. Sau quyền người dùng, build mới chạy trên 8080 và đã kiểm UI đại diện, modal/drawer Banner cùng editor/public/Presence; review sau đó sửa bốn direct info consumers và khóa lookup kind kế thừa, full gate chạy lại đạt 3/3 và production image local build đạt. Còn runtime bản sửa cuối, info/header context, keyboard đầy đủ và WebView 121. Chi tiết: [tailwind4-t1-report.md](tailwind4-t1-report.md); chưa đạt checkpoint A. Mục tiêu: chuyển styling tĩnh sang Tailwind CSS 4, giữ giao diện, hành vi, cấu hình màn hình và theme động hiện hữu. Phiên bản stable từ npm `/latest` được kiểm tra trong lượt lập kế hoạch: `tailwindcss@4.3.5` và `@tailwindcss/vite@4.3.5`; kiểm tra lại trước khi cài, khóa phiên bản cụ thể và cập nhật `web/bun.lock` cùng lúc.
+
+- Chi tiết phạm vi, quyết định cascade/Preflight, từng lát triển khai, acceptance và kiểm chứng: [tailwind4-migration-plan.md](tailwind4-migration-plan.md).
+- Checklist: [todo.md](todo.md#chuyển-đổi-sang-tailwind-css-4).
+- Hướng chọn: Vite plugin chính thức, CSS-first, prefix `tw:`, không bật Preflight; chuyển từng luồng, không viết lại logic nghiệp vụ hoặc thiết kế giao diện.
+- Điểm chặn đầu tiên: pilot trên component dùng thật phải chứng minh utility thắng CSS legacy đúng chỗ và production build render đúng trên WebView Chrome 121. Không chuyển hàng loạt trước checkpoint này.
+- T0/T1 đã có thay đổi mã và bằng chứng suite/build/browser theo báo cáo; chưa commit, push hoặc deploy production.
+
 ## Chi tiết widget theo trạng thái
 
 Kế hoạch ngày 2026-12-03. Đã triển khai ghi đè theo trạng thái, giữ preview bốn kịch bản. Kiểm chứng tự động đạt; browser bản build mới đã kiểm tra preview, ghi đè/kế thừa/reset, lưu/tải lại, public/private và inspector 320–1440 px/zoom canvas. Chi tiết và giới hạn tại checklist; chưa nghiệm thu trên kiosk vật lý.
