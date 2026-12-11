@@ -98,7 +98,7 @@
     {@const schedule = displaySchedule(preview?.entries || roomData?.entries || [], scheduleNow ?? (stale ? data?.now : 0), stale ? null : roomData?.valid_until)}
     {#if editing && dragPreview?.key === key(block) && (dragPreview.x !== dragging.block.x || dragPreview.y !== dragging.block.y)}<div class="drag-origin" aria-hidden="true" style={`grid-column:${dragging.block.x + 1} / span ${block.w};grid-row:${dragging.block.y + 1} / span ${block.h}`}></div>{/if}
     <!-- ponytail: clip spacing to its grid allocation; no wrapper for legacy nodes. -->
-    <div class="allocation" class:spaced={hasSpacing} class:selected={editing && selected === key(block)} style={hasSpacing ? allocationStyle(block) : undefined}>
+    <div class="allocation tw:contents" class:spaced={hasSpacing} class:selected={editing && selected === key(block)} style={hasSpacing ? allocationStyle(block) : undefined}>
     <!-- Keyboard actions are available on the label button. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <section
@@ -158,7 +158,7 @@
       {#if block.type === 'container'}
         <!-- Drop target; keyboard movement uses the label button. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="child-grid" bind:this={childGrid} style={`--child-cols:${block.cols};--child-rows:${block.rows}`} ondragover={previewDrag} ondrop={drop}>
+        <div class="child-grid tw:grid tw:gap-[4px] tw:w-full tw:h-full tw:min-w-0 tw:min-h-0 tw:overflow-hidden" bind:this={childGrid} style={`--child-cols:${block.cols};--child-rows:${block.rows}`} ondragover={previewDrag} ondrop={drop}>
           {#each block.children || [] as child (key(child))}
             <WidgetNode block={child} {onclipping} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
           {/each}
@@ -175,7 +175,6 @@
 
 {/if}
 <style>
-  .allocation { display: contents; }
   .allocation.spaced { display: grid; min-width: 0; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .allocation.spaced.selected { outline: 2.5px solid var(--focus-ring, #2563eb); outline-offset: 2px; z-index: 2; }
   .allocation.spaced > .block { grid-column: 1 !important; grid-row: 1 !important; box-sizing: border-box; }
@@ -374,6 +373,6 @@
     }
   }
 
-  .child-grid { --w-bg: initial; --w-fg: initial; --w-accent: initial; --w-ls: initial; --w-font-scale: initial; --w-items-x: initial; --w-items-y: initial; display: grid; grid-template-columns: repeat(var(--child-cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--child-rows), minmax(0, 1fr)); gap: 4px; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+  .child-grid { --w-bg: initial; --w-fg: initial; --w-accent: initial; --w-ls: initial; --w-font-scale: initial; --w-items-x: initial; --w-items-y: initial; grid-template-columns: repeat(var(--child-cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--child-rows), minmax(0, 1fr)); }
   .block.container { padding: 0; }
 </style>

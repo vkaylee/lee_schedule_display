@@ -865,7 +865,7 @@
 
 <dialog
   bind:this={dialogEl}
-  class={`ui-drawer tw:p-0 tw:max-w-[100vw] tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:shadow-[var(--shadow-md)] tw:overflow-hidden tw:animate-[ui-drawer-slide_var(--duration-base)_var(--ease-out)] tw:max-[640px]:mt-auto tw:max-[640px]:mr-0 tw:max-[640px]:mb-0 tw:max-[640px]:ml-0 tw:max-[640px]:w-screen tw:max-[640px]:max-w-[100vw] tw:max-[640px]:h-auto tw:max-[640px]:max-h-[92dvh] tw:max-[640px]:border-0 tw:max-[640px]:border-t tw:max-[640px]:rounded-t-[var(--radius-lg)] tw:max-[640px]:rounded-b-none ${isWideDrawer ? 'ui-drawer--wide tw:m-auto tw:w-[min(calc(100vw-2rem),56rem)] tw:h-auto tw:max-h-[calc(100dvh-2rem)] tw:border tw:rounded-[var(--radius-lg)]' : 'tw:m-0 tw:ml-auto tw:w-[min(100vw,33rem)] tw:h-[100dvh] tw:max-h-[100dvh] tw:border-0 tw:border-l tw:rounded-l-[var(--radius-lg)]'}`}
+  class={`ui-drawer tw:p-0 tw:max-w-[100vw] tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-surface)] tw:text-[var(--ink-primary)] tw:shadow-[var(--shadow-md)] tw:overflow-hidden tw:animate-[ui-drawer-slide_var(--duration-base)_var(--ease-out)] tw:[@media(max-width:640px)]:mt-auto tw:[@media(max-width:640px)]:mr-0 tw:[@media(max-width:640px)]:mb-0 tw:[@media(max-width:640px)]:ml-0 tw:[@media(max-width:640px)]:w-screen tw:[@media(max-width:640px)]:max-w-[100vw] tw:[@media(max-width:640px)]:h-auto tw:[@media(max-width:640px)]:max-h-[92dvh] tw:[@media(max-width:640px)]:border-0 tw:[@media(max-width:640px)]:border-t tw:[@media(max-width:640px)]:rounded-t-[var(--radius-lg)] tw:[@media(max-width:640px)]:rounded-b-none ${isWideDrawer ? 'ui-drawer--wide tw:m-auto tw:w-[min(calc(100vw-2rem),56rem)] tw:h-auto tw:max-h-[calc(100dvh-2rem)] tw:border tw:rounded-[var(--radius-lg)]' : 'tw:m-0 tw:ml-auto tw:w-[min(100vw,33rem)] tw:h-[100dvh] tw:max-h-[100dvh] tw:border-0 tw:border-l tw:rounded-l-[var(--radius-lg)]'}`}
   aria-labelledby="composer-heading"
   oncancel={handleCancel}
   onpointerdown={handlePointerDown}
@@ -873,7 +873,7 @@
 >
   {#if open}
     <div class="ui-drawer-surface tw:flex tw:flex-col tw:h-full tw:max-h-[inherit]">
-      <header class="ui-drawer-head tw:flex tw:items-start tw:justify-between tw:gap-[0.75rem] tw:py-[1rem] tw:px-[1.3rem] tw:max-[640px]:py-[0.9rem] tw:max-[640px]:px-[1rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:shrink-0">
+      <header class="ui-drawer-head tw:flex tw:items-start tw:justify-between tw:gap-[0.75rem] tw:py-[1rem] tw:px-[1.3rem] tw:[@media(max-width:640px)]:py-[0.9rem] tw:[@media(max-width:640px)]:px-[1rem] tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:shrink-0">
         <div class="drawer-head-main tw:min-w-0">
           <p class="section-kicker">{t('ĐẶT LỊCH PHÒNG', 'BOOKING COMPOSER')}</p>
           <div class="composer-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem]">
@@ -902,7 +902,7 @@
         </button>
       </header>
 
-      <div class="ui-drawer-body tw:flex-[1_1_auto] tw:overflow-y-auto tw:py-[1.15rem] tw:px-[1.3rem] tw:max-[640px]:p-[1rem]">
+      <div class="ui-drawer-body tw:flex-[1_1_auto] tw:overflow-y-auto tw:py-[1.15rem] tw:px-[1.3rem] tw:[@media(max-width:640px)]:p-[1rem]">
         {#if isRecurring && !seriesEdit}
           <nav class="composer-stepper tw:mb-[0.9rem]" aria-label={t('Các bước tạo chuỗi lịch', 'Series creation steps')}>
             <ol class="tw:flex tw:flex-wrap tw:gap-[0.45rem] tw:m-0 tw:p-0 tw:list-none">
@@ -948,7 +948,7 @@
                 <textarea id="composer-title" bind:value={title} maxlength="256" rows="2" required placeholder={t('Ví dụ: Họp giao ban tuần', 'e.g. Weekly sync')}></textarea>
               </div>
 
-              <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+              <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                 <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-organizer">{t('Người tổ chức', 'Organizer')}</label>
                   <div class="organizer-combobox tw:relative">
@@ -984,7 +984,7 @@
             <fieldset class="time-section tw:grid tw:gap-[0.65rem] tw:m-0 tw:p-[0.9rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]">
               <legend class="sr-only">{t('Thời gian họp', 'Meeting time')}</legend>
 
-              <div class={`time-date-row tw:grid tw:gap-[0.65rem] ${multiDay ? 'has-end-date tw:grid-cols-2 tw:max-[560px]:grid-cols-1' : 'tw:grid-cols-1'}`}>
+              <div class={`time-date-row tw:grid tw:gap-[0.65rem] ${multiDay ? 'has-end-date tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1' : 'tw:grid-cols-1'}`}>
                 <div class="time-field tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-date">{multiDay ? t('Ngày bắt đầu', 'Start date') : t('Ngày họp', 'Date')}</label>
                   <input id="composer-date" type="date" bind:value={startDate} oninput={() => queueMicrotask(onStartChanged)} required />
@@ -997,7 +997,7 @@
                 {/if}
               </div>
 
-              <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+              <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                 <div class="time-field tw:grid tw:gap-[0.3rem] tw:min-w-0">
                   <label for="composer-start">{t('Bắt đầu', 'Start')}</label>
                   <input id="composer-start" type="time" step="60" bind:value={startTime} oninput={() => queueMicrotask(onStartChanged)} required />
@@ -1055,7 +1055,7 @@
               </div>
 
               {#if !isSingleEditLocked}
-                <div class="repeat-segmented tw:grid tw:grid-cols-4 tw:max-[560px]:grid-cols-1 tw:gap-[0.3rem] tw:p-[0.25rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-surface)]" role="group" aria-label={t('Chế độ lặp lại', 'Recurrence mode')}>
+                <div class="repeat-segmented tw:grid tw:grid-cols-4 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.3rem] tw:p-[0.25rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-surface)]" role="group" aria-label={t('Chế độ lặp lại', 'Recurrence mode')}>
                   {#if !isSeriesEdit}
                     <button
                       type="button"
@@ -1099,7 +1099,7 @@
 
               {#if isRecurring}
                 <div class="recurrence-fields tw:grid tw:gap-[0.75rem] tw:pt-[0.15rem]">
-                  <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                  <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                     <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                       <label for="composer-interval">{t('Khoảng lặp', 'Interval')}</label>
                       <input id="composer-interval" type="number" min="1" max="366" bind:value={repeatInterval} required />
@@ -1129,7 +1129,7 @@
                   {/if}
 
                   {#if Number(repeatFrequency) === 3}
-                    <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                    <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                       <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                         <label for="composer-month-mode">{t('Quy tắc tháng', 'Monthly rule')}</label>
                         <select id="composer-month-mode" bind:value={repeatMonthMode}>
@@ -1147,7 +1147,7 @@
                     {#if repeatMonthMode === 'day'}
                       <p class="field-hint tw:m-0 tw:text-[0.78rem]">{t('Tháng không có ngày này sẽ được bỏ qua.', 'Months without this day are skipped.')}</p>
                     {:else}
-                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                         <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for="composer-nth">{t('Thứ tự', 'Position')}</label>
                           <select id="composer-nth" bind:value={repeatNth}>
@@ -1195,7 +1195,7 @@
           </form>
         {:else if step === 'conflicts' && previewData}
           <div class="composer-card conflict-review tw:grid tw:gap-[0.75rem] tw:p-[0.95rem] tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-subtle)]" tabindex="-1" bind:this={conflictHeadingEl}>
-            <div class="summary-stats tw:grid tw:grid-cols-4 tw:max-[560px]:grid-cols-2 tw:gap-[0.55rem] tw:p-[0.75rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)]">
+            <div class="summary-stats tw:grid tw:grid-cols-4 tw:[@media(max-width:560px)]:grid-cols-2 tw:gap-[0.55rem] tw:p-[0.75rem] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:border tw:border-solid tw:border-[var(--border-subtle)]">
               <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Buổi trùng', 'Conflicting')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.total}</strong></div>
               <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Chưa chọn', 'Pending')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.unresolved}</strong></div>
               <div class="tw:grid tw:gap-[0.1rem]"><span class="tw:text-[0.74rem] tw:text-[var(--ink-muted)]">{t('Bỏ qua', 'Skip')}</span><strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)] tw:tabular-nums">{conflictStats.skipped}</strong></div>
@@ -1264,7 +1264,7 @@
                     {/each}
                   </ul>
 
-                  <fieldset class="conflict-choice-group tw:flex tw:flex-wrap tw:max-[560px]:flex-col tw:gap-[0.6rem] tw:m-0 tw:p-0 tw:border-0">
+                  <fieldset class="conflict-choice-group tw:flex tw:flex-wrap tw:[@media(max-width:560px)]:flex-col tw:gap-[0.6rem] tw:m-0 tw:p-0 tw:border-0">
                     <legend class="sr-only">{t('Chọn cách xử lý buổi trùng', 'Choose how to resolve conflict')}</legend>
                     <label class="choice-radio tw:inline-flex tw:items-center tw:gap-[0.4rem] tw:py-[0.45rem] tw:px-[0.7rem] tw:border tw:border-solid tw:border-[var(--border-strong)] tw:rounded-[var(--radius-sm)] tw:bg-[var(--bg-surface)] tw:cursor-pointer">
                       <input
@@ -1300,7 +1300,7 @@
                           {/each}
                         </select>
                       </div>
-                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                         <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for={`ov-sdate-${occ.original_starts}`}>{t('Ngày bắt đầu', 'Start date')}</label>
                           <input id={`ov-sdate-${occ.original_starts}`} type="date" value={choice.startDate} oninput={(e) => updateChoiceField(occ.original_starts, 'startDate', e.currentTarget.value)} required />
@@ -1310,7 +1310,7 @@
                           <input id={`ov-edate-${occ.original_starts}`} type="date" value={choice.endDate} oninput={(e) => updateChoiceField(occ.original_starts, 'endDate', e.currentTarget.value)} required />
                         </div>
                       </div>
-                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:max-[560px]:grid-cols-1 tw:gap-[0.65rem]">
+                      <div class="form-grid-2 tw:grid tw:grid-cols-2 tw:[@media(max-width:560px)]:grid-cols-1 tw:gap-[0.65rem]">
                         <div class="tw:grid tw:gap-[0.3rem] tw:min-w-0">
                           <label for={`ov-stime-${occ.original_starts}`}>{t('Bắt đầu', 'Start')}</label>
                           <input id={`ov-stime-${occ.original_starts}`} type="time" step="60" value={choice.startTime} oninput={(e) => updateChoiceField(occ.original_starts, 'startTime', e.currentTarget.value)} required />
@@ -1385,7 +1385,7 @@
         {/if}
       </div>
 
-      <footer class="ui-drawer-foot tw:flex tw:flex-wrap tw:gap-[0.55rem] tw:py-[0.9rem] tw:px-[1.3rem] tw:max-[640px]:py-[0.85rem] tw:max-[640px]:px-[1rem] tw:border-0 tw:border-t tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:shrink-0">
+      <footer class="ui-drawer-foot tw:flex tw:flex-wrap tw:gap-[0.55rem] tw:py-[0.9rem] tw:px-[1.3rem] tw:[@media(max-width:640px)]:py-[0.85rem] tw:[@media(max-width:640px)]:px-[1rem] tw:border-0 tw:border-t tw:border-solid tw:border-[var(--border-subtle)] tw:bg-[var(--bg-subtle)] tw:shrink-0">
         {#if step === 'form' || seriesEdit}
           <button class="tw:flex-[1_1_12rem]" type="submit" form="booking-composer-form" disabled={!canSubmitForm}>
             {#if seriesEdit}

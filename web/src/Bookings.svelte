@@ -804,7 +804,7 @@
       class:is-canceled={item.canceled || item.skipped}
       class:is-editing={isItemEditing}
     >
-      <div class="card-time-col tw:flex-[0_0_9.5rem] tw:max-[720px]:flex-[1_1_100%] tw:grid tw:gap-[0.2rem] tw:content-start tw:pr-[0.75rem] tw:max-[720px]:pr-0 tw:max-[720px]:pb-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-subtle)] tw:max-[720px]:border-r-0 tw:max-[720px]:border-b">
+      <div class="card-time-col tw:flex-[0_0_9.5rem] tw:[@media(max-width:720px)]:flex-[1_1_100%] tw:grid tw:gap-[0.2rem] tw:content-start tw:pr-[0.75rem] tw:[@media(max-width:720px)]:pr-0 tw:[@media(max-width:720px)]:pb-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-subtle)] tw:[@media(max-width:720px)]:border-r-0 tw:[@media(max-width:720px)]:border-b">
         <div class="card-time-range tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:text-[0.92rem] tw:font-bold tw:text-[var(--ink-primary)]">{timeInfo.range}</div>
         <div class="card-time-meta tw:text-[0.78rem] tw:text-[var(--ink-muted)]">
           <span>{durationLabel(item)}</span>
@@ -1048,7 +1048,7 @@
           {/if}
         </div>
 
-        <div class="schedule-filters tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:max-[720px]:justify-start tw:gap-[0.5rem] tw:flex-[1_1_18rem] tw:min-w-0 tw:max-w-full">
+        <div class="schedule-filters tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:[@media(max-width:720px)]:justify-start tw:gap-[0.5rem] tw:flex-[1_1_18rem] tw:min-w-0 tw:max-w-full">
           <label class="sr-only" for="schedule-room-filter">{t('Lọc theo phòng', 'Filter by room')}</label>
           <select id="schedule-room-filter" class="tw:min-w-0 tw:max-w-full" bind:value={filterRoomId} aria-label={t('Lọc theo phòng', 'Filter by room')}>
             <option value="">{t('Tất cả phòng', 'All rooms')}</option>
@@ -1057,7 +1057,7 @@
             {/each}
           </select>
 
-          <div class="search-wrap tw:min-w-0 tw:flex-[1_1_11rem] tw:max-w-[16rem] tw:max-[720px]:max-w-none tw:max-[720px]:flex-[1_1_10rem]">
+          <div class="search-wrap tw:min-w-0 tw:flex-[1_1_11rem] tw:max-w-[16rem] tw:[@media(max-width:720px)]:max-w-none tw:[@media(max-width:720px)]:flex-[1_1_10rem]">
             <label class="sr-only" for="schedule-search">{t('Tìm kiếm lịch họp', 'Search schedule')}</label>
             <input
               id="schedule-search"
@@ -1099,7 +1099,7 @@
           <div class="tl-scroll tw:overflow-x-auto tw:border tw:border-solid tw:border-[var(--border-subtle)] tw:rounded-[var(--radius-md)] tw:bg-[var(--bg-surface)]" role="region" aria-label={t('Lịch theo phòng và giờ', 'Room and hour schedule')}>
             <div class="tl-grid tw:min-w-[calc(9.5rem+var(--tl-hours,13)*4.25rem)]" style={`--tl-hours: ${timeline.hours.length}`}>
               <div class="tl-header tw:flex tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-strong)] tw:bg-[var(--bg-subtle)]">
-                <div class="tl-room-col tl-corner tw:sticky tw:left-0 tw:z-[4] tw:flex-[0_0_9.5rem] tw:w-[9.5rem] tw:py-[0.55rem] tw:px-[0.75rem] tw:max-[720px]:flex-[0_0_7rem] tw:max-[720px]:w-[7rem] tw:max-[720px]:py-[0.45rem] tw:max-[720px]:px-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-strong)] tw:bg-[var(--bg-subtle)] tw:text-[0.78rem] tw:font-bold tw:uppercase tw:tracking-[0.06em] tw:text-[var(--ink-muted)]">{t('Phòng', 'Room')}</div>
+                <div class="tl-room-col tl-corner tw:sticky tw:left-0 tw:z-[4] tw:flex-[0_0_9.5rem] tw:w-[9.5rem] tw:py-[0.55rem] tw:px-[0.75rem] tw:[@media(max-width:720px)]:flex-[0_0_7rem] tw:[@media(max-width:720px)]:w-[7rem] tw:[@media(max-width:720px)]:py-[0.45rem] tw:[@media(max-width:720px)]:px-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-strong)] tw:bg-[var(--bg-subtle)] tw:text-[0.78rem] tw:font-bold tw:uppercase tw:tracking-[0.06em] tw:text-[var(--ink-muted)]">{t('Phòng', 'Room')}</div>
                 <div class="tl-track tl-hours-track tw:relative tw:flex-[1_1_auto] tw:min-w-0 tw:flex">
                   {#each timeline.hours as h (h.hour)}
                     <div class="tl-hour-label tw:[font-family:var(--font-mono)] tw:[font-variant-numeric:tabular-nums] tw:flex-[1_1_0%] tw:py-[0.45rem] tw:px-[0.35rem] tw:border-0 tw:border-l tw:border-solid tw:border-[var(--border-subtle)] tw:first:border-l-0 tw:text-[0.76rem] tw:font-[650] tw:text-[var(--ink-muted)]">{h.label}</div>
@@ -1111,7 +1111,7 @@
                 {#each timeline.rows as row (row.room.id)}
                   {@const rowHeightRem = Math.max(3.6, row.laneCount * 2.55)}
                   <div class="tl-row tw:flex tw:border-0 tw:border-b tw:border-solid tw:border-[var(--border-subtle)] tw:last:border-b-0" style={`min-height: ${rowHeightRem}rem`}>
-                    <div class="tl-room-col tl-room-cell tw:sticky tw:left-0 tw:z-[4] tw:flex-[0_0_9.5rem] tw:w-[9.5rem] tw:py-[0.55rem] tw:px-[0.75rem] tw:max-[720px]:flex-[0_0_7rem] tw:max-[720px]:w-[7rem] tw:max-[720px]:py-[0.45rem] tw:max-[720px]:px-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-strong)] tw:grid tw:content-center tw:gap-[0.1rem] tw:bg-[var(--bg-surface)]">
+                    <div class="tl-room-col tl-room-cell tw:sticky tw:left-0 tw:z-[4] tw:flex-[0_0_9.5rem] tw:w-[9.5rem] tw:py-[0.55rem] tw:px-[0.75rem] tw:[@media(max-width:720px)]:flex-[0_0_7rem] tw:[@media(max-width:720px)]:w-[7rem] tw:[@media(max-width:720px)]:py-[0.45rem] tw:[@media(max-width:720px)]:px-[0.5rem] tw:border-0 tw:border-r tw:border-solid tw:border-[var(--border-strong)] tw:grid tw:content-center tw:gap-[0.1rem] tw:bg-[var(--bg-surface)]">
                       <strong class="tw:min-w-0 tw:text-[0.88rem] tw:text-[var(--ink-primary)]">{row.room.name}</strong>
                       {#if !row.room.active}
                         <small class="tw:text-[0.72rem] tw:text-[var(--ink-muted)]">{t('Ngừng dùng', 'Inactive')}</small>

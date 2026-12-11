@@ -1,10 +1,20 @@
 # T11 — Status/Upcoming: triển khai và kiểm chứng đang mở
 
+## Khôi phục fixture sau recreate 2026-12-11
+
+Đã sao lưu business rows không gồm auth, recreate riêng `ui-audit` theo quyền người dùng, rồi khôi phục chọn lọc trong transaction có kiểm foreign key. Backup: `/tmp/ui-audit-business-before-recreate-20261211-v2.json`. Không khôi phục mù thời gian booking; scan/coverage giữ giá trị khởi tạo mới. Public fixture có đúng tên và bốn widget (`leedevkit-artifact://playwright-2058555494/a248c7b12b123d04f6032299d2de6fde`), nhưng room1 đang rỗng, room2 có booking tương lai. Đây không phải bằng chứng busy/private parity trên binary mới.
+
+- Sau backup business ở trên, đã kiểm target và các booking room1, trong transaction chỉ căn ba booking giả theo sample preview (busy `Weekly Product Sync`, upcoming thường `Design Review Q4`, upcoming private), không đổi auth/schema; foreign key check đạt. Public binary mới hiển thị busy, Common title đỏ, ẩn organizer và hai upcoming có private ẩn danh (`leedevkit-artifact://playwright-3823380191/f7e6577d1614bd5268ae6867ad4282e3`). Editor sau đăng nhập và xác minh role hiển thị cùng nội dung mẫu (`leedevkit-artifact://playwright-3823380191/c9a939ed3a7efbdf87441c3d1881eca7`). Hai probe cách nhau khoảng một phút, kích thước widget khác nhau và giờ preview sinh riêng; không coi là đối chiếu pixel hoặc temporal parity. Private current preview không được sample hỗ trợ; không đổi logic preview để giả bằng chứng.
+
+- Full `leedevkit test all --json && git diff --check` 14:00:05–14:01:13 UTC: unit/integration/lint 3/3 passed, không skip. Public progress 38% tại thời điểm đo so với preview 33% trước đó, dữ liệu có mốc khởi tạo khác nhau; không xem đây là hồi quy hoặc temporal parity (`leedevkit-artifact://playwright-3823380191/19555824672a4853a1f9a7bb819e88db`, `leedevkit-artifact://playwright-3823380191/3352a23b9e2928fba668f1f0ed4a303a`).
+
+- Căn lại giờ ba booking giả trong transaction rồi mở editor và public iframe đồng thời: chuẩn hóa hai widget về 500×280px, khôi phục style và xóa iframe trong `finally`. Tại 14:03:00 UTC, 5/5 phần tử busy và 12/12 phần tử Upcoming có cùng text, font size/weight/color; progress preview 33%, public 34% do thời điểm sample/fixture lệch khoảng 15 giây. Upcoming private weight 550, thường 650. Artifact `leedevkit-artifact://playwright-3823380191/afd211a71a5daf5974797435f44635cc`. Chỉ chứng minh trường hợp busy thường/Upcoming này; không chứng minh private current preview.
+
 ## Phạm vi
 
 - Chuyển layout, spacing, typography tĩnh sang utility `tw:` trong `StatusWidget.svelte` và `UpcomingWidget.svelte`.
 - Giữ script, fitting, nội dung/bản dịch, privacy, theme/state/per-part CSS, container queries, reduced motion và inline progress động.
-- Chưa đóng T11; chưa chuyển Checkpoint D hoặc T12.
+- T11 nghiệm thu theo các trường hợp đại diện ghi dưới đây. Full gate Checkpoint D 15:02–15:03 UTC đạt 3/3, không skip. Private-current preview và temporal parity chưa được đo; giới hạn vẫn giữ rõ bên dưới.
 
 ## Bổ sung ngày 2026-12-11 (giờ địa phương; log UTC 2026-12-10)
 
@@ -63,21 +73,55 @@ Browser context nhiều lần đổi namespace và trở về `about:blank`. Ki�
 
 - UTC 04:58–04:59: Upcoming Common visibility qua checkbox đạt: bỏ Meeting title khiến title count `0`, organizer thường vẫn `Lan Tran`, hai durations và hai Status titles giữ nguyên. Check lại khôi phục thường/private weights `650/550`, private organizer null, badge Synced. Không save draft. Artifacts hide: `leedevkit-artifact://playwright-1722165111/cfa8527030f2904772f5723be9c91fc7`; restored pass: `leedevkit-artifact://playwright-1722165111/166130aa7c701f9f82b5a90b11d395ff`.
 
+- UTC 08:31: đăng nhập lại qua form, Accounts xác nhận `admin / You / System admin`, mở fixture và Properties của Status thành công (`leedevkit-artifact://playwright-3552316213/a4c1e71fa4693a343dc51a87dd5c2c4e`, `leedevkit-artifact://playwright-3552316213/397fab445fb750380bc83abebc03e750`). Click Details báo `Ref e595 not found in the current page snapshot`; snapshot tiếp theo rỗng trong namespace `playwright-149745939`. Probe chỉ đọc xác nhận `href: about:blank`, body không có children (`leedevkit-artifact://playwright-149745939/0d6a5b85db1e1fb169626bd775bf9518`). Không có evidence xác định nguyên nhân reset; save/reload chưa chạy, không tính pass. Không sửa layout hoặc DB trong lượt này.
+
+- UTC 08:41–08:43: sau đóng/mở browser, đăng nhập và xác minh `admin / You / System admin`, lưu layout fixture giả với busy Organizer `false` và Meeting title font scale explicit `100` (`Override`). Reload trang thật, mở lại editor/Details: cả hai giá trị và nhãn `Override` còn nguyên; assertion đạt (`leedevkit-artifact://playwright-149745939/6ad9b7b794e8752918d8c478787b6632`). `Layout saved` được xác nhận trước reload. Lưu chỉ thay layout fixture trong DB tmpfs; không kết luận phiên browser đã ổn định lâu dài.
+
+## Bổ sung UTC 2026-12-11 09:09–09:46
+
+- Đăng nhập qua form bằng secret placeholder; Accounts xác nhận `admin / You / System admin`. Context sau đó đổi namespace và về `about:blank`; probe xác nhận body rỗng: `leedevkit-artifact://playwright-4001418859/7f617bd59fef576db171eea82a1b6141`. Đóng/mở lại giúp tiếp tục được, không chứng minh đã sửa nguyên nhân.
+- Xác minh container `schedule-ui-audit-ui-audit-1`, Compose project/service `schedule-ui-audit / ui-audit`, `/tmp` là tmpfs; DB chỉ có hai phòng giả Alpha/Beta và bảy booking T11. Backup trước dịch thời gian: `/tmp/t11-parity-before-jkee463j.json` **trong container**. Transaction chỉ dịch timestamps của bảy booking; không đổi auth/schema hoặc DB vận hành.
+- Preview/public ban đầu không cùng dữ liệu (preview dùng mẫu riêng). Đã backup tiếp tại `/tmp/t11-same-state-before-if9uqw1f.json` trong container, rồi transaction căn ba booking với mẫu preview tiếng Anh: `Weekly Product Sync / Minh Nguyen`, `Design Review Q4 / Lan Tran`, một private có title/organizer giả để kiểm không lộ; bốn booking dư chuyển về quá khứ. Mốc mẫu `1796981796`; layout đã lưu không đổi. Không replay fixture cũ hoặc khôi phục mù timestamps. Giữ cả backups.
+- Probe gộp xác minh role, mở editor và chụp computed/geometry: `leedevkit-artifact://playwright-2638098373/b6a624adefd9f70b0301d35ffe385bb8`. Public cùng saved layout/data, tạm chuẩn hóa hai block về `358.9375 × 243.1875px`, padding `20.48px`; khôi phục style trong `finally`: `leedevkit-artifact://playwright-2638098373/19cdf33b01439bdfff25497b4e573462`.
+- Đối chiếu 621 thuộc tính computed cho busy Status và Upcoming: mọi thuộc tính tĩnh được lấy mẫu khớp; private title `Private meeting`, weight `550`, không có organizer; title thường `650`; Organizer false của busy Status vẫn ẩn. Hộp phần tử đang hiển thị khớp trong sai số 0.1px, ngoại trừ progress fill động. Chênh còn lại: countdown `30` so với `29 min`, relative `1h` so với `59 min`, progress fill `104.265625` so với `110.59375px`, opacity beacon khác pha; tọa độ phần tử more `[hidden]` quy về gốc viewport khác nhau, không phải hộp hiển thị. **Không gọi đây là parity tại cùng thời điểm**: dữ liệu lịch đã căn nhưng clock preview đứng tại mẫu, public tiếp tục chạy. Không sửa clock/token/storage để ép pass.
+- Rà source độc lập so baseline `03893d3` không thấy lệch declaration tĩnh Status đã chuyển; đây là kiểm source, không phải standalone baseline build. Browser baseline đại diện có 53/54 assertion ban đầu: duy nhất kỳ vọng `inline-flex` của pill sai vì flex-item blockification. Replay `display:inline-flex` trên đúng pill vẫn computed `flex`; xác nhận không phải regression. Artifacts baseline: `leedevkit-artifact://playwright-2638098373/9ae0a5f3af1c93bd0acf999c5b59df37`; matrix/replay: `leedevkit-artifact://playwright-2638098373/2eccb049d68ffd868ffb0a1301db1289`.
+- Matrix Status fluid `default/compact/reverse × 320×240 / 600×480px` đạt 6/6 nhóm: line clamp, meta/top order, border trên/dưới, padding. Geometry/class được khôi phục trong `finally`. Không coi các width này là breakpoint Status (widget không có breakpoint số riêng).
+- Organizer/icon baseline trên preview dark/reverse đạt: weight `600`, ellipsis/nowrap, icon `11.8438px` so font `12.48px` (0.95em), opacity `0.78`, shrink `0`. Artifact `leedevkit-artifact://playwright-2638098373/44af59c6d8288b80c8f016eb32334b57`.
+- Screenshot kế tiếp trắng sau namespace đổi sang `playwright-3100613558`; probe xác nhận `about:blank`, body 0 children: `leedevkit-artifact://playwright-3100613558/8ba3a61147075195edbbfef0c50c15b1`. Ảnh `leedevkit-artifact://playwright-3100613558/51c0187ca6eb2805d11a6d6e7767cca1` **không phải evidence UI pass**. Dừng phục hồi lặp; chưa chạy private Status/fixed baseline, T7/T8/Checkpoint C hoặc T12 trở đi. Không quy context reset cho ứng dụng; không sửa LeeDevKit/MCP.
+- Không đổi production code trong lượt này. Graph lookup lỗi tham số `query and semantic_query are mutually exclusive`; coverage widget/editor/canvas/public báo `no_recorded_issue` / `metadata_match` ở mức best-effort, source liên quan được đối chiếu trực tiếp; không gọi đó là kiểm đủ toàn source.
+
+## Bổ sung UTC 2026-12-11 10:02–10:11
+
+- Kiểm đúng container/DB fixture, backup bảy rows tại `/tmp/t11-private-status-before-xpwruixm.json` trong container, rồi transaction chỉ đổi booking ID 1 thành busy private với title/organizer giả và thời gian hiện tại. Không thay auth/schema/layout; giữ backup.
+- Public Status private đạt 10/10: busy, nhãn `Private meeting`, không có organizer, không lộ title/organizer giả trong body, italic, opacity `0.85`, weight `750`, Common đỏ `rgb(185,28,28)`, compact clamp `1`, progress hiện. Artifact: `leedevkit-artifact://playwright-1804121248/7f68268f42a3930797ee69fa865ea7c5`. Đây là public, không phải preview/public private Status cùng dữ liệu.
+- Probe tạm thêm class fixed và đặt geometry 320×240 / 600×480 trên public, khôi phục class/style trong `finally`: hai case giữ private style/weight/color/clamp; artifact `leedevkit-artifact://playwright-1804121248/979f2237e4574982bb67c5a431c332ce`. Đây là probe DOM, không phải resolution lưu thật.
+- Trong editor, chọn 1920×1080 và Apply **trên draft, không save**: canvas có class `fixed`, title đỏ/weight 750/clamp 1; đo title 28px, state 73.5853px. Artifact `leedevkit-artifact://playwright-1804121248/6c6d057bd0a835d11c3707a9810585d7`. Probe tiếp theo đối chiếu công thức bị context reset về `about:blank`; chưa chứng minh fixed baseline đầy đủ hoặc parity public.
+- Không chạy suite lại trong lượt docs/browser; full gate 09:39–09:40 bên dưới vẫn là gate mới nhất. Chi tiết luồng admin/ba locale tại [tailwind4-t7-t8-report.md](tailwind4-t7-t8-report.md).
+
+- UTC 10:29–10:30: 1920×1080 draft thật trong editor, đối chiếu computed font với công thức baseline fixed: title `28px` vs `28px`, state `73.5853px` vs `73.584px`, cả hai đạt dung sai 0.1px (`leedevkit-artifact://playwright-138026298/dcb647db0db8f173a5a48c1680bf6a3b`). Probe ban đầu sai vì lấy chiều cao widget làm `cqh`, trả hai assertion false (`leedevkit-artifact://playwright-138026298/16ee23810f9b3d7ac8e5051cbdfd1d43`). Đo ancestor cho thấy widget là container `inline-size` cho `cqi`, còn canvas là container `size` cho `cqh` (`leedevkit-artifact://playwright-138026298/828f939c343ab7894ecb8674dde68803`). Không save draft; đây là so công thức, không phải standalone baseline build hoặc fixed preview/public parity.
+
+## Bổ sung UTC 2026-12-11 13:25
+
+- Mở root, đăng nhập form và xác minh Accounts `admin / You / System admin`; mở editor fixture đã lưu. Preview Status Alpha vẫn dùng mẫu busy `Weekly Product Sync`, Upcoming có hai row mẫu. Public cùng thời điểm đã chuyển Alpha `Available / No upcoming meetings`, Beta có lịch series giả tương lai; Upcoming Alpha rỗng. Probe iframe cùng trang, không thay dữ liệu hoặc cấu hình: `leedevkit-artifact://playwright-80022393/914cbfe2bd3accf04525be800e07d263`. Booking busy/private trước đó đã hết giờ; không coi thiếu row là regression, không dùng probe này làm parity busy/private.
+- Browser evaluate đầu gặp `TypeError` do selector quá rộng gồm phần tử không có `innerText`; probe sửa chỉ chọn `.block.widget-status` và `.block.widget-upcoming` rồi hoàn tất. Iframe được tháo trong `finally`.
+- Full gate 12:56:36–12:57:36 UTC sau thay đổi song song đạt unit/integration/lint 3/3, không skip. `ui-audit` vẫn là binary cũ; gate không chứng minh bản build đang chạy hoặc parity còn thiếu.
+
 ## Gate đã chạy
 
 - `leedevkit test go --unit-only --json`: passed, UTC 22:40:31–22:41:02; integration/lint skipped có chủ đích.
 - `leedevkit test go --lint-only --json`: passed, UTC 22:41:03–22:41:22; unit/integration skipped có chủ đích.
 - `leedevkit test all --json && git diff --check`: passed, UTC 22:55:34–22:56:44; unit/integration/lint 3/3, failed 0, blocked 0, skipped 0, exit 0.
 - Full gate mới `leedevkit test all --json && git diff --check`, UTC 2026-12-11 05:05:42–05:06:55: passed, unit/integration/lint 3/3, failed 0, blocked 0, skipped 0, exit 0. Output: `/tmp/claude-1000/-home-elt1541-lee-lee-schedule-display/d4ca48ed-a7d9-46bc-9958-4c9b70d8314d/tasks/bv8lo53mp.output`.
+- Full gate mới `leedevkit test all --json && git diff --check`, UTC 2026-12-11 09:39:29–09:40:33: passed, unit/integration/lint 3/3, failed 0, blocked 0, skipped 0, exit 0. Output: `/tmp/claude-1000/-home-elt1541-lee-lee-schedule-display/7cbb3422-797d-454a-8654-6298e255ec85/tasks/bpxwb00q4.output`. Gate này chạy trên production code không đổi; không thay UI acceptance còn thiếu.
 - Không thêm source-text test để chứng minh visual layout; lỗi font-weight được tái hiện bằng computed style trước sửa và kiểm lại trên binary mới.
 
-## Còn mở trước đóng T11
+## Giới hạn nghiệm thu T11
 
 - Stale empty/populated và phục hồi đã kiểm bằng synthetic offline/online event; không tuyên bố transport outage đã kiểm, không đọc/sửa browser storage/token.
-- Status representative show/hide, Common/state/per-part fallback, `false` và explicit `100`, Upcoming Common title visibility đã có browser evidence; chưa save/reload override cùng lượt.
-- Cô lập theme nhiều phòng đã kiểm đại diện màu/scale qua empty transition; còn busy/private parity đầy đủ, không thay kiểm này bằng note parity đã chuẩn hóa width.
-- Preview hai row và positive `+2`/`[hidden]`/phục hồi fitting đã kiểm bằng geometry probe có khôi phục; upcoming breakpoint/sublayout matrix binary hiện tại đạt 18/18. Chưa đối chiếu lại toàn baseline cho Status.
-- `justify-self` default/reverse và reduced motion trên indicator/progress đang hiện đã có evidence đại diện; chưa đối chiếu lại toàn baseline.
+- Status representative show/hide, Common/state/per-part fallback và Upcoming Common title visibility có browser evidence; explicit `false` và `100` đã lưu/reload trên fixture giả như ghi trên.
+- Cô lập theme nhiều phòng đã kiểm đại diện màu/scale qua empty transition; busy/Upcoming private đã so 621 thuộc tính tĩnh với cùng saved config/data và geometry chuẩn hóa. Public private Status đạt 10/10 nhánh đại diện; còn parity cùng thời điểm cho countdown/progress và preview/public private Status cùng dữ liệu; không gọi static comparison là full busy/private parity.
+- Preview hai row và positive `+2`/`[hidden]`/phục hồi fitting đã kiểm bằng geometry probe có khôi phục; upcoming breakpoint/sublayout matrix binary hiện tại đạt 18/18. Status fluid có baseline đại diện và sublayout matrix 6/6; fixed probe và draft 1920×1080 đã đo, chưa so đầy đủ baseline fixed/public.
+- `justify-self` default/reverse và reduced motion trên indicator/progress đang hiện đã có evidence đại diện; baseline nguồn chưa được kiểm bằng standalone build.
 - Chrome/WebView 121 vật lý chưa nghiệm thu. Full gate không thay bằng chứng thiết bị.
 
 Không commit, push hoặc deploy.

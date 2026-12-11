@@ -495,7 +495,7 @@
 <section class="editor" aria-labelledby="editor-title">
   <header class="editor-header">
     <div>
-      <div class="editor-title-row">
+      <div class="editor-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.6rem]">
         <h3 id="editor-title">{t('Thiết kế:', 'Design:')} {device.name}</h3>
         {#if config}
           <span class={dirty ? 'ui-pill ui-pill--warning' : 'ui-pill ui-pill--success'}>
@@ -523,7 +523,7 @@
     </nav>
     <div class="workspace" class:show-layers={mobilePane === 'layers'}>
       <div class="stage" bind:this={stageEl}>
-        <div class="stage-toolbar">
+        <div class="stage-toolbar tw:flex tw:flex-wrap tw:justify-between tw:items-center tw:gap-[0.75rem] tw:mb-[0.35rem]">
           <div>
             <strong>{t('Khung thiết kế', 'Design canvas')}</strong>
             <button bind:this={resolutionTrigger} class="resolution-trigger" type="button" aria-label={`${t('Độ phân giải màn hình', 'Screen resolution')}: ${config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')}`} aria-haspopup="dialog" aria-expanded={resolutionOpen} onclick={openResolution}>
@@ -531,7 +531,7 @@
             </button>
           </div>
           {#if config.width}
-            <div class="zoom-controls" role="group" aria-label={t('Thu phóng khung thiết kế', 'Canvas zoom')}>
+            <div class="zoom-controls tw:flex tw:flex-wrap tw:items-center tw:gap-[0.35rem]" role="group" aria-label={t('Thu phóng khung thiết kế', 'Canvas zoom')}>
               <button class="secondary" type="button" aria-pressed={zoomMode === 'width' && zoom === 1} onclick={() => { zoomMode = 'width'; zoom = 1; }}>{t('Vừa chiều ngang', 'Fit width')}</button>
               <button class="secondary" type="button" aria-pressed={zoomMode === 'fit' && zoom === 1} onclick={() => { zoomMode = 'fit'; zoom = 1; }}>{t('Vừa màn hình', 'Fit screen')}</button>
               <button class="secondary zoom-step" type="button" aria-label={t('Thu nhỏ', 'Zoom out')} disabled={zoom <= 0.5} onclick={() => zoom = Math.max(0.5, Math.round((zoom - 0.25) * 100) / 100)}>−</button>
@@ -1090,13 +1090,6 @@
     border-bottom: 1px solid var(--border-subtle);
   }
 
-  .editor-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
   .editor-header h3 {
     margin: 0;
     font-size: 1.2rem;
@@ -1117,15 +1110,6 @@
 
   .stage { min-width: 0; grid-column: 1; grid-row: 1 / span 2; }
   .mobile-panes { display: none; }
-
-  .stage-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.35rem;
-  }
 
   .stage-hint {
     margin: 0.2rem 0 0;
@@ -1186,13 +1170,6 @@
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.72rem 0.95rem;
-  }
-
-  .zoom-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
   }
 
   .zoom-controls button {
