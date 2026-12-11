@@ -278,13 +278,13 @@
     if (type === 'presence' && !isAdmin) return;
     if (tree.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
-    const template = type === 'presence' ? { type, x: 0, y: 0, w: 4, h: 3, presence: { employees: [], url: '', intervalSeconds: 10 } } : defaultDisplayLayout.find(b => b.type === type);
-    if (template && !roomBlocks.includes(type) && tree.some(({ block: b }) => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
+    const template = type === 'presence' ? { type, x: 0, y: 0, w: 4, h: 3, presence: { employees: [], url: '', intervalSeconds: 10 } } : type === 'roomName' ? { type, id, roomName: t('Tên phòng', 'Room name'), x: 0, y: 0, w: 12, h: 1 } : defaultDisplayLayout.find(b => b.type === type);
+    if (template && !roomBlocks.includes(type) && type !== 'roomName' && tree.some(({ block: b }) => b.type === type)) { setMessage('Widget này đã có trong bố cục.', 'This widget is already in the layout.'); return; }
     const target = block?.type === 'container' ? block : selectedNode?.parent;
     const targetGrid = target || grid;
     const scaled = template ? fitBlocksToGrid([template], 12, 7, targetGrid.cols, targetGrid.rows)[0] : null;
     const layer = scaled
-      ? { ...scaled, ...(roomBlocks.includes(type) ? { id } : {}), y: 0 }
+      ? { ...scaled, ...(roomBlocks.includes(type) || type === 'roomName' ? { id } : {}), ...(type === 'roomName' ? { roomName: '' } : {}), y: 0 }
       : { id, type, x: 0, y: 0, w: Math.min(4, targetGrid.cols), h: Math.min(2, targetGrid.rows),
         ...(type === 'text' ? { text: t('Văn bản', 'Text') } : type === 'container' ? { cols: 4, rows: 3, children: [], padding: 4 } : { color: '#e2e8f0' }) };
     const blocks = target ? updateBlock(config.blocks, key(target), b => ({ ...b, children: [...b.children, layer] })) : [...config.blocks, layer];
@@ -737,6 +737,11 @@
             {/each}
           </div>
         {:else if displayBlocks.includes(block.type)}
+          {#if block.type === 'roomName'}
+            <label>{t('Tên phòng hiển thị', 'Displayed room name')}
+              <input type="text" maxlength="128" required value={block.roomName || ''} oninput={(event) => replace(selected, { roomName: event.currentTarget.value })} />
+            </label>
+          {/if}
           {#if roomBlocks.includes(block.type)}
             <label>{t('Phòng của widget', 'Widget room')}
               <select value={String(block.roomId || '')} onchange={(e) => replace(selected, { roomId: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })}>

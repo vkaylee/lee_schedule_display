@@ -116,6 +116,7 @@ type displayBlock struct {
 	H             int                         `json:"h"`
 	ID            string                      `json:"id,omitempty"`
 	RoomID        int64                       `json:"roomId,omitempty"`
+	RoomName      string                      `json:"roomName,omitempty"`
 	Text          string                      `json:"text,omitempty"`
 	Color         string                      `json:"color,omitempty"`
 	BgColor       string                      `json:"bgColor,omitempty"`
@@ -301,6 +302,7 @@ var widgetHideParts = map[string]map[string]bool{
 	"clock":    {"zone": true, "date": true},
 	"branding": {"eyebrow": true, "logo": true},
 	"room":     {"eyebrow": true, "accentBar": true},
+	"roomName": {"eyebrow": true, "accentBar": true},
 	"status":   {"pill": true, "icon": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
 	"upcoming": {"count": true, "title": true, "organizer": true, "relative": true, "duration": true},
 	"footer":   {"badge": true, "zone": true},
@@ -311,6 +313,7 @@ var widgetStyleParts = map[string]map[string]bool{
 	"clock":    {"time": true, "zone": true, "date": true},
 	"branding": {"eyebrow": true, "name": true, "logo": true},
 	"room":     {"eyebrow": true, "name": true, "accentBar": true},
+	"roomName": {"eyebrow": true, "name": true, "accentBar": true},
 	"status":   {"pill": true, "icon": true, "state": true, "kicker": true, "title": true, "organizer": true, "until": true, "remaining": true, "progress": true},
 	"upcoming": {"heading": true, "count": true, "time": true, "title": true, "organizer": true, "relative": true, "duration": true},
 	"footer":   {"status": true, "badge": true, "zone": true},
@@ -430,7 +433,7 @@ func validDisplayConfig(c displayConfig) bool {
 			}
 			key := a.Type
 			switch a.Type {
-			case "clock", "branding", "room", "status", "upcoming", "footer", "presence":
+			case "clock", "branding", "room", "roomName", "status", "upcoming", "footer", "presence":
 				if a.Type == "branding" {
 					if len(a.Organization) > 128 || len(a.Logo) > 256 {
 						return false
@@ -441,16 +444,20 @@ func validDisplayConfig(c displayConfig) bool {
 							return false
 						}
 					}
-				} else if a.Organization != "" || a.Logo != "" {
+				} else if a.Type != "roomName" && (a.Organization != "" || a.Logo != "") {
 					return false
 				}
 				roomWidget := a.Type == "room" || a.Type == "status" || a.Type == "upcoming"
-				if roomWidget {
-					if !widgetID.MatchString(a.ID) || a.RoomID < 0 || a.RoomID > 9007199254740991 {
+				identifiedWidget := roomWidget || a.Type == "roomName"
+				if a.Type == "roomName" && (strings.TrimSpace(a.RoomName) == "" || len(a.RoomName) > 128 || strings.TrimSpace(a.RoomName) != a.RoomName) || a.Type != "roomName" && a.RoomName != "" {
+					return false
+				}
+				if identifiedWidget {
+					if !widgetID.MatchString(a.ID) || a.RoomID < 0 || a.RoomID > 9007199254740991 || !roomWidget && a.RoomID != 0 {
 						return false
 					}
 					key = a.ID
-				} else if a.ID != "" || a.RoomID != 0 {
+				} else if a.ID != "" || a.RoomID != 0 || a.RoomName != "" {
 					return false
 				}
 				if a.Text != "" || a.Color != "" || a.FontSize != 0 || a.Margin != 0 ||

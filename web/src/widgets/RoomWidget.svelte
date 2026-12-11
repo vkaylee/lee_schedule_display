@@ -5,7 +5,7 @@
   let { block, roomData, language = 'vi' } = $props();
   const t = (vi, en) => translate(vi, en, language);
   const hasPart = (part) => !block.hideParts?.includes(part);
-  let roomLines = $derived((roomData?.room || (block.roomId ? t('Phòng không khả dụng', 'Room unavailable') : t('Chưa chọn phòng', 'No room selected'))).split(/\r\n|\r|\n/).filter(line => line.trim()));
+  let roomLines = $derived((roomData?.room || block.roomName || (block.roomId ? t('Phòng không khả dụng', 'Room unavailable') : t('Chưa chọn phòng', 'No room selected'))).split(/\r\n|\r|\n/).filter(line => line.trim()));
 </script>
 
 {#if hasPart('eyebrow')}
@@ -17,6 +17,45 @@
 <h1 class="room-name tw:font-extrabold tw:leading-[1.25] tw:m-0 tw:line-clamp-2">{#each roomLines as line, index (index)}<span class="language-segment">{line}{#if index < roomLines.length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</h1>
 
 <style>
+  :global(.block.widget-room-name) {
+    padding-left: clamp(1.15rem, 4cqi, 1.75rem);
+    gap: 0.2rem;
+  }
+  :global(.canvas.fixed .block.widget-room-name:not(.no-accent-bar):not(.sublayout-reverse)) {
+    padding-left: clamp(0.95rem, 2.6cqmin, 1.75rem);
+  }
+  :global(.block.widget-room-name::before) {
+    content: '';
+    position: absolute;
+    left: 0.5rem;
+    top: 0.65rem;
+    bottom: 0.65rem;
+    width: calc(4px * var(--p-accentBar-scale, 1));
+    border-radius: 9999px;
+    background: var(--p-accentBar-fg, var(--w-accent, var(--ink-muted, #526277)));
+  }
+  :global(.block.widget-room-name.no-accent-bar) {
+    padding-left: clamp(0.85rem, 1.6vw, 1.45rem);
+  }
+  :global(.block.widget-room-name.no-accent-bar::before) { display: none; }
+  :global(.block.widget-room-name.sublayout-reverse:not(.no-accent-bar)) {
+    padding-left: clamp(0.85rem, 1.6vw, 1.45rem);
+    padding-right: clamp(1.15rem, 4cqi, 1.75rem);
+  }
+  :global(.block.widget-room-name.sublayout-reverse::before) {
+    left: auto;
+    right: 0.5rem;
+  }
+  :global(.block.widget-room-name.sublayout-reverse) .room-name { order: -1; }
+  :global(.block.widget-room-name.sublayout-compact) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  :global(.block.widget-room-name.has-custom-fg) .room-eyebrow { color: var(--p-eyebrow-fg, color-mix(in srgb, var(--w-fg) 76%, transparent)); }
+  :global(.block.widget-room-name.has-custom-accent) .room-eyebrow :global(.icon) { color: var(--p-eyebrow-fg, var(--w-accent)); }
+  :global(.canvas.fixed) .room-name { font-size: calc(clamp(1.05rem, min(4.4cqi, 4.4cqh), 3rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1)); }
   :global(.block.widget-room) {
     padding-left: clamp(1.15rem, 4cqi, 1.75rem);
     gap: 0.2rem;

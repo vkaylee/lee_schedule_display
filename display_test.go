@@ -12,6 +12,30 @@ import (
 	"time"
 )
 
+func TestDisplayRoomNameWidgetValidation(t *testing.T) {
+	base := displayBlock{Type: "roomName", ID: "room_label", RoomName: "Conférence · 会議室", X: 0, Y: 0, W: 6, H: 1}
+	config := displayConfig{Blocks: []displayBlock{base}}
+	if !validDisplayConfig(config) {
+		t.Fatal("valid standalone room name rejected")
+	}
+	encoded, err := json.Marshal(config)
+	if err != nil || !strings.Contains(string(encoded), `"roomName":"Conférence · 会議室"`) {
+		t.Fatalf("room name not serialized: %s %v", encoded, err)
+	}
+	for _, invalid := range []displayBlock{
+		{Type: "roomName", ID: "room_label", X: 0, Y: 0, W: 6, H: 1},
+		{Type: "roomName", ID: "room_label", RoomName: " ", X: 0, Y: 0, W: 6, H: 1},
+		{Type: "roomName", ID: "room_label", RoomName: " Room ", X: 0, Y: 0, W: 6, H: 1},
+		{Type: "roomName", ID: "room_label", RoomName: strings.Repeat("a", 129), X: 0, Y: 0, W: 6, H: 1},
+		{Type: "roomName", ID: "room_label", RoomID: 1, RoomName: "Room", X: 0, Y: 0, W: 6, H: 1},
+		{Type: "roomName", RoomName: "Room", X: 0, Y: 0, W: 6, H: 1},
+	} {
+		if validDisplayConfig(displayConfig{Blocks: []displayBlock{invalid}}) {
+			t.Errorf("invalid room name widget accepted: %+v", invalid)
+		}
+	}
+}
+
 func TestDisplayStatePartsAPI(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

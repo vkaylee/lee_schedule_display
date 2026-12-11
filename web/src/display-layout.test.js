@@ -217,6 +217,12 @@ assert.equal(validDisplayLayout([roomA, roomB]), true);
 assert.equal(validDisplayLayout([roomA, { ...roomB, id: roomA.id }]), false);
 assert.equal(validDisplayLayout([{ ...roomA, roomId: '1' }]), false);
 assert.equal(validDisplayLayout([{ ...roomA, roomId: -1 }]), false);
+assert.equal(validDisplayLayout([{ type: 'roomName', id: 'room_label', roomName: 'Conférence · 会議室', x: 0, y: 0, w: 6, h: 1 }]), true);
+assert.equal(validDisplayLayout([{ type: 'roomName', id: 'room_label', roomName: '', x: 0, y: 0, w: 6, h: 1 }]), false);
+assert.equal(validDisplayLayout([{ type: 'roomName', id: 'room_label', roomName: ' Room ', x: 0, y: 0, w: 6, h: 1 }]), false);
+assert.equal(validDisplayLayout([{ type: 'roomName', id: 'room_label', roomName: 'R'.repeat(129), x: 0, y: 0, w: 6, h: 1 }]), false);
+assert.equal(validDisplayLayout([{ type: 'roomName', roomName: 'Room', x: 0, y: 0, w: 6, h: 1 }]), false);
+assert.equal(validDisplayLayout([{ type: 'roomName', id: 'room_label', roomName: 'Room', roomId: 1, x: 0, y: 0, w: 6, h: 1 }]), false);
 assert.equal(validDisplayLayout([{ type: 'clock', roomId: 1, x: 0, y: 0, w: 1, h: 1 }]), false);
 assert.equal(validDisplayLayout([{ ...roomA, id: '' }]), false);
 assert.equal(contrastRatio('#000000', '#ffffff') > 20, true);
@@ -468,6 +474,7 @@ const widgetFiles = {
   clock: readFileSync(new URL('./widgets/ClockWidget.svelte', import.meta.url), 'utf8'),
   branding: readFileSync(new URL('./widgets/BrandingWidget.svelte', import.meta.url), 'utf8'),
   room: readFileSync(new URL('./widgets/RoomWidget.svelte', import.meta.url), 'utf8'),
+  roomName: readFileSync(new URL('./widgets/RoomWidget.svelte', import.meta.url), 'utf8'),
   status: readFileSync(new URL('./widgets/StatusWidget.svelte', import.meta.url), 'utf8'),
   upcoming: readFileSync(new URL('./widgets/UpcomingWidget.svelte', import.meta.url), 'utf8'),
   footer: readFileSync(new URL('./widgets/FooterWidget.svelte', import.meta.url), 'utf8'),
@@ -733,6 +740,17 @@ for (const [scenario, parts] of Object.entries(widgetRegistry.statusScenarios)) 
 }
 assert.equal(widgetRegistry.widgetStyleParts.status.includes('emptyMessage'), false);
 assert.equal(widgetRegistry.widgetHideParts.status.includes('unknownMessage'), false);
+assert.deepEqual(widgetRegistry.widgetStyleParts.roomName, widgetRegistry.widgetStyleParts.room);
+assert.deepEqual(widgetRegistry.widgetHideParts.roomName, widgetRegistry.widgetHideParts.room);
+assert.equal(validDisplayLayout([{ id: 'room_name', type: 'roomName', roomName: 'Conférence', x: 0, y: 0, w: 6, h: 1, roomId: 1 }]), false);
+assert.equal(validDisplayLayout([{ id: 'room_name', type: 'roomName', roomName: 'Conférence', x: 0, y: 0, w: 6, h: 1, partStyles: { name: { textColor: '#0369a1', fontScale: 115 } }, hideParts: ['accentBar'] }]), true);
+const standaloneRoomName = render(DisplayCanvasComp, { props: {
+  config: { blocks: [{ id: 'room_name', type: 'roomName', roomName: 'Building C', x: 0, y: 0, w: 12, h: 1 }] },
+  data: { rooms: {} }, statuses: {}, language: 'en'
+} }).body;
+assert.match(standaloneRoomName, /Building C/);
+assert.match(standaloneRoomName, /MEETING ROOM/);
+assert.doesNotMatch(standaloneRoomName, /No room selected|Room unavailable/);
 
 const staleCanvas = render(DisplayCanvasComp, { props: {
   config: { blocks: [
@@ -755,6 +773,7 @@ const rendered = render(DisplayCanvasComp, {
       blocks: [
         { type: 'clock', x: 0, y: 0, w: 3, h: 1, partStyles: { time: { textColor: '#1d4ed8', fontScale: 130 } } },
         { type: 'branding', x: 3, y: 0, w: 9, h: 1, organization: 'Acme Corp', logo: '/acme.png', partStyles: { name: { textColor: '#0f172a', fontScale: 125 } } },
+        { id: 'roomName', type: 'roomName', roomName: 'Building C', x: 0, y: 1, w: 12, h: 1, partStyles: { name: { textColor: '#0369a1', fontScale: 115 } } },
         { id: 'room', type: 'room', roomId: 1, x: 0, y: 1, w: 12, h: 1, partStyles: { name: { textColor: '#0369a1', fontScale: 115 } } },
         {
           id: 'status', type: 'status', roomId: 1, x: 0, y: 2, w: 7, h: 4,

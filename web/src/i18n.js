@@ -8,6 +8,8 @@ const zhCN = {
   'Presence': '出勤状态', 'Present count': '在岗人数', 'Employee name': '员工姓名', 'Contact': '联系方式', 'Phone, ext…': '电话、分机…', 'more employees': '位其他员工', 'Source settings': '数据源设置', 'HTTP/HTTPS source URL': 'HTTP/HTTPS 数据源 URL', 'HTTP does not encrypt employee IDs or responses. Prefer HTTPS.': 'HTTP 不加密员工编号或响应数据。建议使用 HTTPS。', 'URL must contain {id} and {date}. Do not put secrets in the URL.': 'URL 必须包含 {id} 和 {date}。不要在 URL 中填写秘密信息。', 'Refresh interval (seconds)': '刷新间隔（秒）', 'Only administrators can change the source.': '只有管理员可以更改数据源。', 'Employees': '员工', 'Employee ID': '员工编号', 'Remove employee': '删除员工', 'Add employee': '添加员工', 'Check employees, HTTP/HTTPS URL and refresh interval.': '请检查员工、HTTP/HTTPS URL 和刷新间隔。', 'Present': '已到', 'Not yet present': '尚未到', 'Data may be outdated': '数据可能已过期', 'No employees configured': '尚未配置员工',
 
   'Add widget': '添加组件',
+  'Displayed room name': '显示的房间名称',
+  'Static room name': '静态房间名称',
   'Design tools': '设计工具',
   'Layers': '图层',
   'Linked': '已关联',

@@ -1,7 +1,8 @@
 import { statusStateParts, widgetHideParts, widgetStyleParts } from './widgets/registry.js';
 
-export const displayBlocks = ['clock', 'branding', 'room', 'status', 'upcoming', 'footer', 'presence'];
+export const displayBlocks = ['clock', 'branding', 'room', 'roomName', 'status', 'upcoming', 'footer', 'presence'];
 export const roomBlocks = ['room', 'status', 'upcoming'];
+export const identifiedBlocks = [...roomBlocks, 'roomName'];
 export { widgetHideParts as widgetParts, widgetStyleParts };
 
 export const hexColorRe = /^#[a-fA-F0-9]{6}$/;
@@ -372,12 +373,14 @@ export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24,
       );
       const key = block?.id || block?.type;
       const roomWidget = roomBlocks.includes(block?.type);
+      const identifiedWidget = identifiedBlocks.includes(block?.type);
       if (!block || !validSpacing(block.spacing) || !validStateParts(block) || (!custom && !displayBlocks.includes(block.type)) || seen.has(key) ||
           (custom && (!block.id || !/^layer_[a-zA-Z0-9_-]{1,58}$/.test(block.id))) ||
-          (roomWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
-          (!custom && !roomWidget && block.id) ||
+          (identifiedWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
+          (!custom && !identifiedWidget && block.id) ||
+          (identifiedWidget && block.type === 'roomName' && (typeof block.roomName !== 'string' || !block.roomName.trim() || block.roomName.trim() !== block.roomName || new TextEncoder().encode(block.roomName).length > 128)) ||
           (roomWidget && block.roomId !== undefined && (!Number.isSafeInteger(block.roomId) || block.roomId <= 0)) ||
-          (!roomWidget && block.roomId !== undefined) || !widgetStyleValid || !textStyleValid || !containerStyleValid ||
+          (block.type !== 'roomName' && block.roomName !== undefined) || (!roomWidget && block.roomId !== undefined) || !widgetStyleValid || !textStyleValid || !containerStyleValid ||
           (block.type === 'text' && (block.text !== undefined && typeof block.text !== 'string' || new TextEncoder().encode(block.text || '').length > 512)) ||
           (block.type === 'rectangle' && !hexColorRe.test(block.color || '')) ||
           (block.type === 'rectangle' && block.partStyles !== undefined) ||

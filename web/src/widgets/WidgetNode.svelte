@@ -114,7 +114,7 @@
       class:has-custom-accent={block.type !== 'rectangle' && hexColorRe.test(block.accentColor || '')}
       class:has-custom-align={block.type !== 'text' && Boolean(block.align)}
       class:has-custom-valign={block.type !== 'text' && Boolean(block.valign)}
-      class:no-accent-bar={block.type === 'room' && !hasPart(block, 'accentBar')}
+      class:no-accent-bar={(block.type === 'room' || block.type === 'roomName') && !hasPart(block, 'accentBar')}
       class:is-selected={editing && selected === key(block)}
       class:drag-preview={dragPreview?.key === key(block)}
       style={blockStyle(effectiveBlock)}
@@ -143,7 +143,7 @@
         <ClockWidget {block} {clock} {zone} {locale} />
       {:else if block.type === 'branding'}
         <BrandingWidget {block} {language} />
-      {:else if block.type === 'room'}
+      {:else if block.type === 'room' || block.type === 'roomName'}
         <RoomWidget {block} {roomData} {language} />
       {:else if block.type === 'status'}
         <StatusWidget block={effectiveBlock} {status} {statusText} {schedule} {scheduleNow} {zone} {locale} {language} />

@@ -45,6 +45,16 @@ export const WIDGET_DEFS = {
       { id: 'accentBar', hideable: true, visual: true, label: ['Thanh màu bên', 'Accent bar'] }
     ]
   },
+  roomName: {
+    label: ['Tên phòng tĩnh', 'Static room name'],
+    icon: 'rooms',
+    roomBound: false,
+    parts: [
+      { id: 'eyebrow', hideable: true, label: ['Nhãn phụ', 'Eyebrow label'] },
+      { id: 'name', hideable: false, label: ['Tên phòng', 'Room name'] },
+      { id: 'accentBar', hideable: true, visual: true, label: ['Thanh màu bên', 'Accent bar'] }
+    ]
+  },
   status: {
     label: ['Trạng thái', 'Status'],
     icon: 'check-circle',
