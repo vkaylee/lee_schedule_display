@@ -59,7 +59,7 @@
     return () => { invalidate(); clearInterval(timer); clearInterval(clockTimer); window.removeEventListener('offline', offline); window.removeEventListener('online', visibility); window.removeEventListener('pagehide', invalidate); window.removeEventListener('pageshow', visibility); document.removeEventListener('visibilitychange', visibility); };
   });
 </script>
-<main class="public-display">
+<main class="public-display tw:relative tw:m-0 tw:min-h-[100dvh] tw:bg-[var(--display-canvas-bg,#f1f5f9)]">
   <DisplayCanvas {config} {data} {statuses} {zone} {clock} {scheduleNow} {language} {stale} />
   {#if error}
     <p class="display-alert" role="alert">
@@ -69,7 +69,7 @@
   {/if}
 </main>
 {#if debug}
-  <aside class="display-diagnostics" aria-label={t('Chẩn đoán WebView', 'WebView diagnostics')}>
+  <aside class="display-diagnostics tw:fixed tw:top-[0.5rem] tw:right-[0.5rem] tw:left-[0.5rem] tw:z-[1000] tw:max-h-[85vh] tw:overflow-auto tw:p-[1rem] tw:border-2 tw:border-solid tw:border-white tw:bg-[#111827] tw:text-white tw:text-left" aria-label={t('Chẩn đoán WebView', 'WebView diagnostics')}>
     <strong>{t('Chẩn đoán WebView — chỉ hiển thị tại thiết bị', 'WebView diagnostics — local only')}</strong>
     <button type="button" onclick={refreshDiagnostics}>{t('Đo lại', 'Refresh')}</button>
     <button type="button" onclick={() => debug = false}>{t('Đóng', 'Close')}</button>
@@ -77,21 +77,7 @@
   </aside>
 {/if}
 <style>
-  .display-diagnostics {
-    position: fixed;
-    top: 0.5rem;
-    right: 0.5rem;
-    left: 0.5rem;
-    z-index: 1000;
-    max-height: 85vh;
-    overflow: auto;
-    padding: 1rem;
-    border: 2px solid #fff;
-    background: #111827;
-    color: #fff;
-    font: 16px/1.4 monospace;
-    text-align: left;
-  }
+  .display-diagnostics { font: 16px/1.4 monospace; }
   .display-diagnostics button {
     min-width: 44px;
     min-height: 44px;
@@ -103,12 +89,6 @@
     white-space: pre-wrap;
     overflow-wrap: break-word;
     font: inherit;
-  }
-  .public-display {
-    position: relative;
-    margin: 0;
-    min-height: 100dvh;
-    background: var(--display-canvas-bg, #f1f5f9);
   }
   .display-alert {
     position: fixed;

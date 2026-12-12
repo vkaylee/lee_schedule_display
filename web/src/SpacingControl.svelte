@@ -39,18 +39,18 @@
   }
 </script>
 
-<div class="spacing-control">
+<div class="spacing-control tw:grid tw:gap-[0.75rem]">
   {#each properties as property (property)}
     {@const value = spacingValue(target, property)}
     {@const edges = value == null ? null : spacingEdges(value)}
     {@const label = property === 'padding' ? t('Khoảng đệm (px)', 'Padding (px)') : t('Lề (px)', 'Margin (px)')}
     <fieldset>
       <legend>{label}</legend>
-      <div class="spacing-actions">
+      <div class="spacing-actions tw:flex tw:justify-between tw:gap-[0.4rem] tw:mb-[0.55rem]">
         <button type="button" class="secondary link-toggle" aria-pressed={linked[property]} aria-label={`${t('Liên kết các cạnh', 'Link sides')}: ${label}`} onclick={() => toggle(property)}>{linked[property] ? t('Đã liên kết', 'Linked') : t('Từng cạnh', 'Individual sides')}</button>
         <button type="button" class="secondary" aria-label={`${t('Mặc định', 'Default')}: ${label}`} onclick={() => onchange(setSpacing(target, property, undefined))}>{t('Mặc định', 'Default')}</button>
       </div>
-      <div class:edges={!linked[property]} class="spacing-inputs">
+      <div class:edges={!linked[property]} class="spacing-inputs tw:grid tw:gap-[0.45rem]">
         {#each linked[property] ? ['top'] : sides as side (side)}
           <label>
             <span>{linked[property] ? t('Tất cả các cạnh', 'All sides') : t(...sideLabels[side])}</span>
@@ -63,13 +63,10 @@
 </div>
 
 <style>
-  .spacing-control { display: grid; gap: 0.75rem; }
   fieldset { min-width: 0; margin: 0; padding: 0.65rem; border: 1px solid var(--border-subtle, #cbd5e1); border-radius: 0.5rem; background: var(--bg-subtle, #f8fafc); }
   legend { font-size: 0.85rem; font-weight: 650; padding-inline: 0.25rem; }
-  .spacing-actions { display: flex; justify-content: space-between; gap: 0.4rem; margin-bottom: 0.55rem; }
   .spacing-actions button { min-height: 2.5rem; padding: 0.3rem 0.6rem; font-size: 0.8rem; }
   .spacing-actions button[aria-pressed='true'] { background: var(--accent-soft, #eef2ff); border-color: var(--accent-border, #c7d2fe); color: var(--accent-ink, #3730a3); }
-  .spacing-inputs { display: grid; gap: 0.45rem; }
   .spacing-inputs.edges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   label { display: grid; gap: 0.25rem; min-width: 0; font-size: 0.78rem; color: var(--ink-muted, #475569); }
   input { width: 100%; min-width: 0; min-height: 2.75rem; padding: 0.4rem; font-size: 1rem; color: var(--ink-primary, #0f172a); }
