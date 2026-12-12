@@ -378,8 +378,10 @@ export function validDisplayLayout(blocks, cols = defaultDisplayCols, rows = 24,
           (custom && (!block.id || !/^layer_[a-zA-Z0-9_-]{1,58}$/.test(block.id))) ||
           (identifiedWidget && !/^[a-zA-Z0-9_-]{1,64}$/.test(block.id || '')) ||
           (!custom && !identifiedWidget && block.id) ||
-          (identifiedWidget && block.type === 'roomName' && (typeof block.roomName !== 'string' || !block.roomName.trim() || block.roomName.trim() !== block.roomName || new TextEncoder().encode(block.roomName).length > 128)) ||
+          (identifiedWidget && block.type === 'roomName' && (typeof block.roomName !== 'string' || !block.roomName.trim() || /^[ \\t]|[ \\t]$/.test(block.roomName) || new TextEncoder().encode(block.roomName).length > 128)) ||
           (roomWidget && block.roomId !== undefined && (!Number.isSafeInteger(block.roomId) || block.roomId <= 0)) ||
+          (block.type === 'roomName' && block.eyebrowLabel !== undefined && (typeof block.eyebrowLabel !== 'string' || new TextEncoder().encode(block.eyebrowLabel).length > 128)) ||
+          (block.type !== 'roomName' && block.eyebrowLabel !== undefined) ||
           (block.type !== 'roomName' && block.roomName !== undefined) || (!roomWidget && block.roomId !== undefined) || !widgetStyleValid || !textStyleValid || !containerStyleValid ||
           (block.type === 'text' && (block.text !== undefined && typeof block.text !== 'string' || new TextEncoder().encode(block.text || '').length > 512)) ||
           (block.type === 'rectangle' && !hexColorRe.test(block.color || '')) ||

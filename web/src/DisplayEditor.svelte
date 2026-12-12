@@ -284,7 +284,7 @@
     const targetGrid = target || grid;
     const scaled = template ? fitBlocksToGrid([template], 12, 7, targetGrid.cols, targetGrid.rows)[0] : null;
     const layer = scaled
-      ? { ...scaled, ...(roomBlocks.includes(type) || type === 'roomName' ? { id } : {}), ...(type === 'roomName' ? { roomName: '' } : {}), y: 0 }
+      ? { ...scaled, ...(roomBlocks.includes(type) || type === 'roomName' ? { id } : {}), y: 0 }
       : { id, type, x: 0, y: 0, w: Math.min(4, targetGrid.cols), h: Math.min(2, targetGrid.rows),
         ...(type === 'text' ? { text: t('Văn bản', 'Text') } : type === 'container' ? { cols: 4, rows: 3, children: [], padding: 4 } : { color: '#e2e8f0' }) };
     const blocks = target ? updateBlock(config.blocks, key(target), b => ({ ...b, children: [...b.children, layer] })) : [...config.blocks, layer];
@@ -739,7 +739,10 @@
         {:else if displayBlocks.includes(block.type)}
           {#if block.type === 'roomName'}
             <label>{t('Tên phòng hiển thị', 'Displayed room name')}
-              <input type="text" maxlength="128" required value={block.roomName || ''} oninput={(event) => replace(selected, { roomName: event.currentTarget.value })} />
+              <textarea rows="2" maxlength="128" required value={block.roomName || ''} oninput={(event) => replace(selected, { roomName: event.currentTarget.value })}></textarea>
+            </label>
+            <label>{t('Nhãn phía trên', 'Eyebrow label')}
+              <input type="text" maxlength="128" value={block.eyebrowLabel ?? t('PHÒNG HỌP', 'MEETING ROOM')} oninput={(event) => replace(selected, { eyebrowLabel: event.currentTarget.value })} />
             </label>
           {/if}
           {#if roomBlocks.includes(block.type)}

@@ -18,9 +18,24 @@ func TestDisplayRoomNameWidgetValidation(t *testing.T) {
 	if !validDisplayConfig(config) {
 		t.Fatal("valid standalone room name rejected")
 	}
+	multiline := base
+	multiline.RoomName = "Building C\\nNorth Wing"
+	if !validDisplayConfig(displayConfig{Blocks: []displayBlock{multiline}}) {
+		t.Fatal("multiline standalone room name rejected")
+	}
 	encoded, err := json.Marshal(config)
 	if err != nil || !strings.Contains(string(encoded), `"roomName":"Conférence · 会議室"`) {
 		t.Fatalf("room name not serialized: %s %v", encoded, err)
+	}
+	label := "FLOOR TWO"
+	base.EyebrowLabel = &label
+	encodedLabel, err := json.Marshal(base)
+	if err != nil || !strings.Contains(string(encodedLabel), `"eyebrowLabel":"FLOOR TWO"`) || !validDisplayConfig(displayConfig{Blocks: []displayBlock{base}}) {
+		t.Fatalf("custom eyebrow label invalid: %s %v", encodedLabel, err)
+	}
+	label = strings.Repeat("é", 65)
+	if validDisplayConfig(displayConfig{Blocks: []displayBlock{base}}) {
+		t.Fatal("oversized eyebrow label accepted")
 	}
 	for _, invalid := range []displayBlock{
 		{Type: "roomName", ID: "room_label", X: 0, Y: 0, W: 6, H: 1},

@@ -314,7 +314,30 @@ assert.deepEqual(placePopover(null, pop, vp, { x: 100, y: 150 }), { x: 100, y: 1
 
 // ponytail: renders the editor's select in isolation; use browser tests for interactive flows.
 const editor = readFileSync(new URL('./DisplayEditor.svelte', import.meta.url), 'utf8');
-// ponytail: runs editor mutations directly; browser checks still required for event wiring and focus.
+const nestedStaticRoomTree = [
+  { id: 'layer_outer', type: 'container', x: 0, y: 0, w: 12, h: 7, cols: 12, rows: 7, children: [
+    { id: 'layer_inner', type: 'container', x: 0, y: 0, w: 12, h: 7, cols: 12, rows: 7, children: [] }
+  ] }
+];
+const addMethod = editor.slice(editor.indexOf('  function add(type) {'), editor.indexOf('  function reorder('));
+const addStaticRoomName = new Function('validDisplayLayout', 'fitBlocksToGrid', 'updateBlock', 'roomBlocks', 'defaultDisplayLayout', 'nestedStaticRoomTree', 'layoutHelpers', `
+  const crypto = { getRandomValues: bytes => bytes.fill(1) };
+  const t = (vi, en) => en;
+  const setMessage = (vi, en) => { message = vi ? [vi, en] : null; };
+  const selectLayer = value => { selected = value; selectedNode = layoutHelpers.findBlock(config.blocks, value); block = selectedNode?.block; };
+  let config = { version: 2, blocks: nestedStaticRoomTree };
+  let selected = 'layer_inner', block = layoutHelpers.findBlock(config.blocks, selected).block;
+  let selectedNode = layoutHelpers.findBlock(config.blocks, selected);
+  let key = block => block.id || block.type;
+  let tree = layoutHelpers.flattenBlocks(config.blocks), grid = { cols: 12, rows: 7 };
+  let message = null;
+  ${addMethod}
+  add('roomName');
+  return { config, selected, message };
+`)(validDisplayLayout, layoutHelpers.fitBlocksToGrid, layoutHelpers.updateBlock, layoutHelpers.roomBlocks, defaultDisplayLayout, nestedStaticRoomTree, layoutHelpers);
+assert.equal(addStaticRoomName.message, null, 'adding Static room name inside selected container should not report depth error');
+assert.equal(addStaticRoomName.config.blocks[0].children[0].children[0].roomName, 'Room name', 'new widget retains its non-empty default name');
+assert.equal(addStaticRoomName.config.blocks[0].children[0].children[0].type, 'roomName');
 const editorMutations = editor.slice(editor.indexOf('  function cleanBlock('), editor.indexOf('  function add('));
 const editStatus = new Function('validDisplayLayout', 'updateBlock', `
   let config = { blocks: [${JSON.stringify(inheritedStatus)}] };
@@ -748,7 +771,20 @@ const standaloneRoomName = render(DisplayCanvasComp, { props: {
   config: { blocks: [{ id: 'room_name', type: 'roomName', roomName: 'Building C', x: 0, y: 0, w: 12, h: 1 }] },
   data: { rooms: {} }, statuses: {}, language: 'en'
 } }).body;
+assert.equal(validDisplayLayout([{ id: 'room_name', type: 'roomName', roomName: 'Building C\\nNorth Wing', x: 0, y: 0, w: 12, h: 1 }]), true, 'static room names may contain line breaks');
+const multilineRoomName = render(widgetComps.RoomWidget, { props: { block: { type: 'roomName', roomName: 'Building C\\nNorth Wing' }, roomData: null, language: 'en' } }).body;
+assert.match(multilineRoomName, /Building C[\s\S]*North Wing/);
+assert.doesNotMatch(multilineRoomName, /Building C[\s\S]*·/);
+assert.match(editor, /<textarea rows="2" maxlength="128"[^>]*value=\\{block\\.roomName \\|\\| ''\\}[^>]*oninput=/, 'static room name editor accepts multiline text');
+assert.match(editor, /Displayed room name/);
+assert.match(standaloneRoomName, /widget-roomName\b/, 'static room widget exposes its type class');
+assert.match(widgetFiles.roomName, /\.block\.widget-roomName::before\)\s*\{[^}]*content:\s*''/, 'static room accent bar targets the rendered class');
 assert.match(standaloneRoomName, /Building C/);
+const customEyebrow = render(widgetComps.RoomWidget, { props: { block: { type: 'roomName', roomName: 'Room', eyebrowLabel: 'FLOOR TWO' }, language: 'en' } }).body;
+assert.match(customEyebrow, /FLOOR TWO/);
+assert.doesNotMatch(customEyebrow, /MEETING ROOM/);
+assert.equal(validDisplayLayout([{ id: 'room_name', type: 'roomName', roomName: 'Room', eyebrowLabel: 'FLOOR TWO', x: 0, y: 0, w: 6, h: 1 }]), true);
+assert.equal(validDisplayLayout([{ id: 'room_name', type: 'roomName', roomName: 'Room', eyebrowLabel: 'é'.repeat(65), x: 0, y: 0, w: 6, h: 1 }]), false);
 assert.match(standaloneRoomName, /MEETING ROOM/);
 assert.doesNotMatch(standaloneRoomName, /No room selected|Room unavailable/);
 

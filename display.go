@@ -117,6 +117,7 @@ type displayBlock struct {
 	ID            string                      `json:"id,omitempty"`
 	RoomID        int64                       `json:"roomId,omitempty"`
 	RoomName      string                      `json:"roomName,omitempty"`
+	EyebrowLabel  *string                     `json:"eyebrowLabel,omitempty"`
 	Text          string                      `json:"text,omitempty"`
 	Color         string                      `json:"color,omitempty"`
 	BgColor       string                      `json:"bgColor,omitempty"`
@@ -431,6 +432,9 @@ func validDisplayConfig(c displayConfig) bool {
 			if a.hasChildren || a.hasCols || a.hasRows || a.Children != nil || a.Cols != nil || a.Rows != nil {
 				return false
 			}
+			if a.EyebrowLabel != nil && (a.Type != "roomName" || len(*a.EyebrowLabel) > 128) {
+				return false
+			}
 			key := a.Type
 			switch a.Type {
 			case "clock", "branding", "room", "roomName", "status", "upcoming", "footer", "presence":
@@ -449,7 +453,7 @@ func validDisplayConfig(c displayConfig) bool {
 				}
 				roomWidget := a.Type == "room" || a.Type == "status" || a.Type == "upcoming"
 				identifiedWidget := roomWidget || a.Type == "roomName"
-				if a.Type == "roomName" && (strings.TrimSpace(a.RoomName) == "" || len(a.RoomName) > 128 || strings.TrimSpace(a.RoomName) != a.RoomName) || a.Type != "roomName" && a.RoomName != "" {
+				if a.Type == "roomName" && (strings.TrimSpace(a.RoomName) == "" || len(a.RoomName) > 128 || strings.Trim(a.RoomName, " \\t") != a.RoomName) || a.Type != "roomName" && a.RoomName != "" {
 					return false
 				}
 				if identifiedWidget {
