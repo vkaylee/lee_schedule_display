@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import {
   allowedWorkspaceViews,
+  editorDeviceId,
   expandPermissionsClient,
   hasPermission,
   resolveActiveView,
@@ -30,6 +31,9 @@ assert.deepEqual(allowedWorkspaceViews({ is_admin: true, permissions: [] }), [
 assert.deepEqual(allowedWorkspaceViews({ is_admin: false, permissions: ['devices.read'] }), ['devices', 'overview']);
 assert.deepEqual(allowedWorkspaceViews({ is_admin: false, permissions: [] }), []);
 
+assert.equal(editorDeviceId('?editor=123'), '123');
+assert.equal(editorDeviceId('?other=123'), null);
+assert.equal(editorDeviceId('?editor='), '');
 assert.equal(resolveActiveView(viewer, '#users'), 'bookings');
 assert.equal(resolveActiveView(viewer, '#devices'), 'devices');
 assert.equal(resolveActiveView({ is_admin: false, permissions: ['devices.read'] }, '#bookings'), 'devices');

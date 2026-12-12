@@ -1,23 +1,77 @@
 <script>
   import WidgetNode from './widgets/WidgetNode.svelte';
-  import { canvasScale, gridCell, gridForConfig, moveBlock, resizeEdges, spacingEdges, spacingStyle } from './display-layout.js';
+  import { findBlock, canvasScale, gridCell, gridForConfig, moveBlock, resizeEdges, spacingEdges, spacingStyle } from './display-layout.js';
   import { translate } from './i18n.js';
   import { WIDGET_DEFS } from './widgets/registry.js';
 
-  let { config, data, statuses = {}, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
+  let { config, data, statuses = {}, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, bounded = false, previewOnly = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
 
   const t = (vi, en) => translate(vi, en, language);
-  let viewportWidth = $state(0), windowHeight = $state(0);
+  let viewportWidth = $state(0), viewportContentWidth = $state(0), viewportContentHeight = $state(0), windowHeight = $state(0);
+  function measureViewport(node) {
+    const observer = new ResizeObserver(([entry]) => {
+      viewportContentWidth = entry.contentRect.width;
+      viewportContentHeight = entry.contentRect.height;
+    });
+    observer.observe(node);
+    return { destroy() { observer.disconnect(); } };
+  }
   let resizeStart = null;
   let dragging = $state(null);
   let dragOffset = { x: 0, y: 0 };
   let dragPreview = $state(null);
   let canvas = $state();
+  let selectionRect = $state(null);
+  let measureSelection = () => {};
+  const selectedNode = $derived(findBlock(config.blocks, selected));
+  const overlayControls = $derived(editing && bounded);
+  function observeSelection(node) {
+    if (!overlayControls) return;
+    let frame;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const block = [...canvas.querySelectorAll('[data-block-key]')].find(el => el.dataset.blockKey === selected);
+        if (!block || !editing || previewOnly) { selectionRect = null; return; }
+        const bounds = block.getBoundingClientRect(), origin = node.getBoundingClientRect();
+        selectionRect = { left: bounds.left - origin.left, top: bounds.top - origin.top, width: bounds.width, height: bounds.height, grid: block.parentElement.closest('.child-grid') || canvas };
+      });
+    };
+    measureSelection = measure;
+    const resize = new ResizeObserver(measure);
+    const mutation = new MutationObserver(measure);
+    resize.observe(node);
+    mutation.observe(canvas, { subtree: true, childList: true, attributes: true, characterData: true });
+    measure();
+    return { destroy() { resize.disconnect(); mutation.disconnect(); cancelAnimationFrame(frame); measureSelection = () => {}; } };
+  }
+  $effect(() => {
+    void selected; void config; void scale; void previewOnly;
+    measureSelection();
+  });
+  function selectionGrid() {
+    return { canvas: selectionRect.grid, cols: selectedNode.parent?.cols || colCount, rows: selectedNode.parent?.rows || rowCount };
+  }
+  function dragSelection(event) {
+    const { canvas, cols, rows } = selectionGrid();
+    startTouchDrag(event, selectedNode.block, canvas, cols, rows, true);
+  }
+  function resizeSelection(event, edge) {
+    const { canvas, cols, rows } = selectionGrid();
+    startResize(event, selectedNode.block, edge, canvas, cols, rows);
+  }
+  function nudgeSelection(event) {
+    const { cols, rows } = selectionGrid();
+    handleKeyNudge(event, selectedNode.block, cols, rows);
+  }
 
   let grid = $derived(gridForConfig(config));
   let colCount = $derived(grid.cols);
   let rowCount = $derived(grid.rows);
-  let scale = $derived(canvasScale(config.width, config.height, viewportWidth, editing ? Math.max(280, windowHeight * 0.7) : windowHeight, editing ? zoomMode : 'fit', editing ? zoom : 1));
+  let frameWidth = $derived(config.width || (editing ? 1280 : 0));
+  let frameHeight = $derived(config.height || (editing ? 720 : 0));
+  let isFixed = $derived(Boolean(frameWidth && frameHeight));
+  let scale = $derived(canvasScale(frameWidth, frameHeight, editing && bounded ? viewportContentWidth : viewportWidth, editing ? (bounded ? viewportContentHeight : Math.max(280, windowHeight * 0.7)) : windowHeight, editing ? zoomMode : 'fit', editing ? zoom : 1));
 
   let screenMargin = $derived(config.spacing?.margin ?? (config.spacing?.padding !== undefined ? 0 : undefined));
   let marginEdges = $derived(spacingEdges(screenMargin));
@@ -71,7 +125,17 @@
     const factor = rect.width / canvas.offsetWidth || 1;
     return { x: gridCell((clientX - rect.left) / factor, 0, canvas.offsetWidth, left, right, columnGap, cols), y: gridCell((clientY - rect.top) / factor, 0, canvas.offsetHeight, top, bottom, rowGap, rows) };
   }
+  function pointerGridStep(canvas, cols, rows) {
+    const style = getComputedStyle(canvas);
+    const factor = canvas.getBoundingClientRect().width / canvas.offsetWidth || 1;
+    const gapX = parseFloat(style.columnGap) || 0, gapY = parseFloat(style.rowGap) || 0;
+    return {
+      x: ((canvas.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + gapX) / cols) * factor,
+      y: ((canvas.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) + gapY) / rows) * factor
+    };
+  }
   function startDrag(event, block, canvas, cols, rows) {
+    if (!editing || previewOnly) { event.preventDefault(); return; }
     event.stopPropagation();
     const cell = cellAt(canvas, event.clientX, event.clientY, cols, rows);
     onselect(key(block));
@@ -81,12 +145,14 @@
     event.dataTransfer.setData('text/plain', key(block));
     event.dataTransfer.effectAllowed = 'move';
   }
-  function startTouchDrag(event, block, canvas, cols, rows) {
-    if (event.pointerType !== 'touch' || !event.isPrimary || dragging) return;
+  function startTouchDrag(event, block, canvas, cols, rows, allPointers = false) {
+    if (!editing || previewOnly || (!allPointers && event.pointerType !== 'touch') || !event.isPrimary || event.button !== 0 || dragging) return;
+    event.preventDefault();
     event.stopPropagation();
     const cell = cellAt(canvas, event.clientX, event.clientY, cols, rows);
     onselect(key(block));
-    dragging = { key:key(block), block:{ ...block }, canvas, cols, rows, pointer:event.pointerId };
+    dragging = { key:key(block), block:{ ...block }, canvas, cols, rows, pointer:event.pointerId,
+      origin: allPointers ? { x:event.clientX, y:event.clientY, step:pointerGridStep(canvas, cols, rows) } : null };
     dragOffset = { x:cell.x - block.x, y:cell.y - block.y };
     dragPreview = { key:key(block), ...moveBlock(block, 0, 0, rows, cols) };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -94,9 +160,11 @@
   function moveTouchDrag(event) {
     if (dragging?.pointer !== event.pointerId) return;
     event.stopPropagation();
-    const { canvas, cols, rows, block } = dragging;
+    const { canvas, cols, rows, block, origin } = dragging;
     const cell = cellAt(canvas, event.clientX, event.clientY, cols, rows);
-    dragPreview = { key:dragging.key, ...moveBlock(block, cell.x - dragOffset.x - block.x, cell.y - dragOffset.y - block.y, rows, cols) };
+    const dx = origin ? Math.round((event.clientX - origin.x) / origin.step.x) : cell.x - dragOffset.x - block.x;
+    const dy = origin ? Math.round((event.clientY - origin.y) / origin.step.y) : cell.y - dragOffset.y - block.y;
+    dragPreview = { key:dragging.key, ...moveBlock(block, dx, dy, rows, cols) };
   }
   function finishTouchDrag(event) {
     if (dragging?.pointer !== event.pointerId) return;
@@ -107,9 +175,12 @@
   function cancelTouchDrag(event) {
     if (dragging?.pointer === event.pointerId) cancelDrag();
   }
+  $effect(() => {
+    if (previewOnly) { cancelResize(); cancelDrag(); }
+  });
   function previewDrag(event) {
+    if (!editing || previewOnly || !dragging) return;
     event.preventDefault();
-    if (!editing || !dragging) return;
     event.stopPropagation();
     const { canvas, cols, rows } = dragging;
     const cell = cellAt(canvas, event.clientX, event.clientY, cols, rows);
@@ -126,7 +197,7 @@
     dragPreview = null;
   }
   function startResize(event, block, edges, canvas, cols, rows) {
-    if (!event.isPrimary || event.button !== 0 || resizeStart) return;
+    if (!editing || previewOnly || !event.isPrimary || event.button !== 0 || resizeStart) return;
     event.preventDefault();
     event.stopPropagation();
     onselect(key(block));
@@ -151,7 +222,7 @@
     onresize(key(block), { x:block.x, y:block.y, w:block.w, h:block.h });
   }
   function handleKeyNudge(event, block, cols, rows) {
-    if (!editing) return;
+    if (!editing || previewOnly) return;
     if (event.key === 'F2' || (event.key === 'Enter' && event.shiftKey)) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
@@ -173,7 +244,7 @@
     }
   }
   function openInspect(event, block) {
-    if (!editing) return;
+    if (!editing || previewOnly) return;
     event.preventDefault();
     event.stopPropagation();
     const k = key(block);
@@ -185,9 +256,21 @@
       oninspect(k, { x: event.clientX, y: event.clientY });
     }
   }
+  function handleInteractionKeyDown(event) {
+    if (event.key === 'Escape' && (resizeStart || dragging)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      cancelResize(); cancelDrag();
+    }
+  }
+  function interactionKeys(node) {
+    node.ownerDocument.defaultView.addEventListener('keydown', handleInteractionKeyDown, true);
+    return { destroy() { node.ownerDocument.defaultView.removeEventListener('keydown', handleInteractionKeyDown, true); } };
+  }
 </script>
-<svelte:window bind:innerHeight={windowHeight} onkeydown={(event) => { if (event.key === 'Escape' && (resizeStart || dragging)) { event.preventDefault(); cancelResize(); cancelDrag(); } }} onblur={cancelResize} />
-{#if editing && (screenClipped || clippingCount)}
+<svelte:window bind:innerHeight={windowHeight} onblur={cancelResize} />
+<div use:interactionKeys class="canvas-container" class:bounded={editing && bounded}>
+{#if editing && !previewOnly && (screenClipped || clippingCount)}
   <!-- ponytail: native disclosure keeps diagnostics outside clipped boxes without a second panel. -->
   <details class="clipping-notice tw:mb-[0.5rem] tw:border tw:border-solid tw:border-[var(--warning-border,#d6b97d)] tw:rounded-[var(--radius-sm,0.5rem)] tw:text-[var(--warning-text,#78350f)] tw:bg-[var(--warning-bg,#fffbeb)] tw:text-[0.85rem]">
     <summary><span role="status">{screenClipped ? t('Khoảng cách màn hình quá lớn', 'Screen spacing is too large') : `${clippingCount} ${t('widget có thể bị cắt', 'widgets may be clipped')}`}</span></summary>
@@ -202,19 +285,57 @@
     </div>
   </details>
 {/if}
-<div class="viewport" class:fixed={!!config.width} class:editing bind:clientWidth={viewportWidth}>
-<div class="canvas-size tw:relative" style={config.width ? `width:${config.width * scale}px;height:${config.height * scale}px` : ''}>
-<div class="screen-frame" class:inset={screenMargin !== undefined} class:editing class:fixed={!!config.width} style={screenMargin !== undefined ? `grid-template-columns:minmax(0,${marginEdges.left}px) minmax(0,1fr) minmax(0,${marginEdges.right}px);grid-template-rows:minmax(0,${marginEdges.top}px) minmax(0,1fr) minmax(0,${marginEdges.bottom}px);${config.width ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}` : ''}>
+{#if overlayControls && !previewOnly && selectedNode}
+  <div class="selection-tools" role="group" aria-label={t('Thuộc tính', 'Properties')}>
+    <button type="button" class="selection-move" disabled={!selectionRect} onpointerdown={dragSelection} onpointermove={moveTouchDrag} onpointerup={finishTouchDrag} onpointercancel={cancelTouchDrag} onlostpointercapture={cancelTouchDrag} onkeydown={nudgeSelection}>{labels[selectedNode.block.type] || selectedNode.block.type}</button>
+    <button type="button" onclick={(event) => openInspect(event, selectedNode.block)}>{t('Thuộc tính', 'Properties')}</button>
+    {#if selectedNode.block.type === 'status'}
+      <button type="button" aria-haspopup="dialog" aria-expanded={previewOpen} onclick={(event) => onpreview(selected, event.currentTarget)}>{t('Xem thử:', 'Preview:')}</button>
+    {/if}
+  </div>
+{/if}
+<div class="viewport" class:fixed={isFixed} class:editing class:bounded={editing && bounded} bind:clientWidth={viewportWidth} use:measureViewport>
+<div class="canvas-size tw:relative" use:observeSelection style={isFixed ? `width:${frameWidth * scale}px;height:${frameHeight * scale}px` : ''}>
+<div class="screen-frame" class:inset={screenMargin !== undefined} class:editing class:fixed={isFixed} style={screenMargin !== undefined ? `grid-template-columns:minmax(0,${marginEdges.left}px) minmax(0,1fr) minmax(0,${marginEdges.right}px);grid-template-rows:minmax(0,${marginEdges.top}px) minmax(0,1fr) minmax(0,${marginEdges.bottom}px);${isFixed ? `width:${frameWidth}px;height:${frameHeight}px;transform:scale(${scale});` : ''}` : ''}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="canvas" bind:this={canvas} use:warnScreenClipping class:editing class:fixed={!!config.width} class:inset={screenMargin !== undefined} class:has-spacing={!!config.spacing} style={`--cols:${colCount};--rows:${rowCount};${config.width && screenMargin === undefined ? `width:${config.width}px;height:${config.height}px;transform:scale(${scale});` : ''}${spacingStyle(config.spacing?.padding === undefined ? undefined : { padding: config.spacing.padding })}` } ondragover={previewDrag} ondrop={drop}>
+<div class="canvas" bind:this={canvas} use:warnScreenClipping class:editing={editing && !previewOnly} class:fixed={isFixed} class:inset={screenMargin !== undefined} class:has-spacing={!!config.spacing} style={`--cols:${colCount};--rows:${rowCount};${isFixed && screenMargin === undefined ? `width:${frameWidth}px;height:${frameHeight}px;transform:scale(${scale});` : ''}${spacingStyle(config.spacing?.padding === undefined ? undefined : { padding: config.spacing.padding })}` } ondragover={previewDrag} ondrop={drop}>
   {#each config.blocks as block (key(block))}
-    <WidgetNode {block} onclipping={reportClipping} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} fixed={!!config.width} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+    <WidgetNode {block} onclipping={reportClipping} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} editing={editing && !previewOnly} renderingPreview={editing && previewOnly} {selected} {overlayControls} fixed={isFixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
   {/each}
 </div>
+</div>
+{#if overlayControls && !previewOnly && selectedNode}
+  {#if selectionRect}
+    <div class="selection-overlay" style={`left:${selectionRect.left}px;top:${selectionRect.top}px;width:${selectionRect.width}px;height:${selectionRect.height}px`}>
+      {#each ['n','s','e','w','ne','nw','se','sw'] as edge (edge)}
+        {#if edge.length === 2 || ((edge === 'n' || edge === 's') ? selectionRect.width >= 132 : selectionRect.height >= 132)}
+          <span class="resize {edge}" aria-hidden="true" onpointerdown={(event) => resizeSelection(event, edge)} onpointermove={updateResize} onpointerup={finishResize} onpointercancel={cancelResize} onlostpointercapture={cancelResize}></span>
+        {/if}
+      {/each}
+    </div>
+  {/if}
+{/if}
 </div>
 </div>
 </div>
 <style>
+  .viewport.editing.bounded .canvas-size { overflow: visible; }
+  .selection-tools { flex: none; display: flex; flex-wrap: wrap; gap: 0.5rem; max-width: 100%; padding: 0.5rem; box-sizing: border-box; }
+  .selection-tools button { min-width: 44px; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--border-strong, #94a3b8); border-radius: var(--radius-sm, 0.5rem); background: var(--bg-surface, #fff); color: var(--ink-primary, #0f172a); font: inherit; cursor: pointer; }
+  .selection-tools .selection-move { touch-action: none; cursor: grab; }
+  .selection-overlay { position: absolute; z-index: 4; outline: 2px solid var(--focus-ring, #2563eb); pointer-events: none; }
+  .selection-overlay .resize { position: absolute; width: 44px; height: 44px; pointer-events: auto; touch-action: none; }
+  .selection-overlay .resize::after { content: ''; position: absolute; inset: 16px; border: 2px solid var(--focus-ring, #2563eb); border-radius: 3px; background: var(--bg-surface, #fff); }
+  .selection-overlay .n { top: -22px; left: calc(50% - 22px); cursor: ns-resize; }
+  .selection-overlay .s { bottom: -22px; left: calc(50% - 22px); cursor: ns-resize; }
+  .selection-overlay .e { right: -22px; top: calc(50% - 22px); cursor: ew-resize; }
+  .selection-overlay .w { left: -22px; top: calc(50% - 22px); cursor: ew-resize; }
+  .selection-overlay .ne { top: -22px; right: -22px; cursor: nesw-resize; }
+  .selection-overlay .nw { top: -22px; left: -22px; cursor: nwse-resize; }
+  .selection-overlay .se { bottom: -22px; right: -22px; cursor: nwse-resize; }
+  .selection-overlay .sw { bottom: -22px; left: -22px; cursor: nesw-resize; }
+  .canvas-container.bounded { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .canvas-container.bounded .viewport { flex: 1 1 0; }
   .clipping-notice summary { padding: 0.65rem 0.75rem; cursor: pointer; font-weight: 600; }
   .clipping-details { padding: 0 0.75rem 0.6rem; }
   .clipping-details p { margin: 0 0 0.5rem; }
@@ -234,6 +355,8 @@
     padding: 0.5rem;
   }
   .viewport.editing.fixed { overflow-x: auto; }
+  .viewport.editing.bounded { box-sizing: border-box; width: 100%; height: 100%; min-height: 0; overflow: auto; display: flex; }
+  .viewport.editing.bounded .canvas-size { flex: none; margin: auto; }
   .viewport.fixed .canvas-size { overflow: hidden; }
   .viewport:not(.fixed) .canvas-size { width: 100%; }
 
@@ -272,9 +395,10 @@
     background-size: calc(100% / var(--cols, 12)) calc(100% / var(--rows));
   }
 
-  .canvas.editing.fixed { min-height: 0; }
+  .canvas.editing.fixed { min-height: 0; grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
 
   @media (max-width: 600px) {
     .canvas { padding: 0.5rem; gap: 0.4rem; grid-template-rows: repeat(var(--rows), minmax(3.2rem, 1fr)); }
   }
+  .viewport.editing .canvas.fixed { grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
 </style>

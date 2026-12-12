@@ -71,6 +71,11 @@ export function allowedWorkspaceViews(session) {
   return views;
 }
 
+export function editorDeviceId(search = '') {
+  const params = new URLSearchParams(search);
+  return params.has('editor') ? params.get('editor') : null;
+}
+
 export function resolveActiveView(session, hash = '') {
   const allowed = allowedWorkspaceViews(session);
   if (allowed.length === 0) return '';

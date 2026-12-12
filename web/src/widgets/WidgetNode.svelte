@@ -11,7 +11,7 @@
   import { displaySchedule } from '../display-schedule.js';
   import { hexColorRe, resolveStatusBlock, previewScenarios, spacingStyle } from '../display-layout.js';
   import { translate } from '../i18n.js';
-  let { block, onclipping = () => {}, parentGrid, cols, rows, data, statuses, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone, clock, scheduleNow, language, stale, editing, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
+  let { block, onclipping = () => {}, parentGrid, cols, rows, data, statuses, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone, clock, scheduleNow, language, stale, editing, overlayControls = false, renderingPreview = false, selected, fixed, labels, dragging, dragPreview, onselect, startDrag, startTouchDrag, moveTouchDrag, finishTouchDrag, cancelTouchDrag, cancelDrag, previewDrag, drop, startResize, updateResize, finishResize, cancelResize, handleKeyNudge, openInspect } = $props();
   let hasSpacing = $derived(block.spacing?.padding !== undefined || block.spacing?.margin !== undefined);
   let childGrid = $state();
   let clipped = $state({});
@@ -91,7 +91,7 @@
 </script>
 {#if block}
   {@const roomData = data?.rooms?.[block.roomId]}
-    {@const preview = editing && block.type === 'status' && selected === key(block) && statusPreview?.key === key(block) ? statusPreview : null}
+    {@const preview = (editing || renderingPreview) && block.type === 'status' && selected === key(block) && statusPreview?.key === key(block) ? statusPreview : null}
     {@const status = preview?.status || statuses[block.roomId] || 'Không xác định'}
     {@const effectiveBlock = resolveStatusBlock(block, status)}
     {@const statusText = ({ 'Không xác định':t('Không xác định', 'Unknown'), 'Đang họp':t('Đang họp', 'In meeting'), 'Trống':t('Trống', 'Available') }[status] || status)}
@@ -126,7 +126,7 @@
       oncontextmenu={(event) => openInspect(event, block)}
       ondblclick={(event) => openInspect(event, block)}
     >
-      {#if editing}
+      {#if editing && !overlayControls && selected === key(block)}
         <div class="block-actions">
           <button type="button" class="block-label" onpointerdown={(event) => startTouchDrag(event, block, parentGrid, cols, rows)} onpointermove={moveTouchDrag} onpointerup={finishTouchDrag} onpointercancel={cancelTouchDrag} onlostpointercapture={cancelTouchDrag} onkeydown={(event) => handleKeyNudge(event, block, cols, rows)} onclick={(event) => { event.stopPropagation(); onselect(key(block)); }}>{labels[block.type]}</button>
           {#if block.type === 'status' && selected === key(block)}
@@ -160,12 +160,12 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="child-grid tw:grid tw:gap-[4px] tw:w-full tw:h-full tw:min-w-0 tw:min-h-0 tw:overflow-hidden" bind:this={childGrid} style={`--child-cols:${block.cols};--child-rows:${block.rows}`} ondragover={previewDrag} ondrop={drop}>
           {#each block.children || [] as child (key(child))}
-            <WidgetNode block={child} {onclipping} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+            <WidgetNode block={child} {onclipping} parentGrid={childGrid} cols={block.cols} rows={block.rows} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} {editing} {overlayControls} {renderingPreview} {selected} {fixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
           {/each}
         </div>
       {/if}
 
-      {#if editing}
+      {#if editing && !overlayControls && selected === key(block)}
         {#each ['n','s','e','w','ne','nw','se','sw'] as edge (edge)}
           <span class="resize {edge}" aria-hidden="true" onpointerdown={(event) => startResize(event, block, edge, parentGrid, cols, rows)} onpointermove={updateResize} onpointerup={finishResize} onpointercancel={cancelResize} onlostpointercapture={cancelResize}></span>
         {/each}

@@ -10,12 +10,14 @@
   import Rooms from './Rooms.svelte';
   import Bookings from './Bookings.svelte';
   import Devices from './Devices.svelte';
+  import DisplayEditorPage from './DisplayEditorPage.svelte';
   import Roles from './Roles.svelte';
   import DatabaseStats from './DatabaseStats.svelte';
   import PublicDisplay from './PublicDisplay.svelte';
   import { loadInitialLanguage, normalizeLanguage, saveLanguagePreference, translate } from './i18n.js';
   import { countScheduleStatus } from './bookings-view.js';
-  import { hasPermission, resolveActiveView } from './permissions.js';
+  import { guardBeforeUnload } from './editor-navigation.js';
+  import { editorDeviceId, hasPermission, resolveActiveView } from './permissions.js';
   const displayMatch = window.location.pathname.match(/^\/display\/([0-9a-f]{32})$/);
 
   let uiLanguage = loadInitialLanguage();
@@ -65,6 +67,9 @@
   let showResetPassword = false;
   let resetPasswordError = '';
   let activeView = 'bookings';
+  let editorId = editorDeviceId(window.location.search);
+  let editorGuard = false;
+  let editorSaving = false;
   let overview = null;
   let overviewError = false;
   let overviewLoading = false;
@@ -125,8 +130,12 @@
 
   onMount(() => {
     const syncView = () => {
-      activeView = resolveActiveView(session, window.location.hash);
+      if (editorId === null) activeView = resolveActiveView(session, window.location.hash);
     };
+    const beforeUnload = event => {
+      if (editorId !== null) guardBeforeUnload(event, editorGuard, editorSaving);
+    };
+    window.addEventListener('beforeunload', beforeUnload);
     const syncRoles = () => {
       if (session?.is_admin) {
         loadRoles();
@@ -137,6 +146,7 @@
     window.addEventListener('roles-changed', syncRoles);
     return () => {
       window.removeEventListener('hashchange', syncView);
+      window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('roles-changed', syncRoles);
     };
   });
@@ -749,6 +759,10 @@
       </div>
     </div>
   </main>
+{:else if editorId !== null}
+  {#key editorId}
+    <DisplayEditorPage id={editorId} {session} {canReadRooms} {canManageDisplays} onguard={(dirty, saving) => { editorGuard = dirty; editorSaving = saving; }} onback={() => { if (!editorSaving) window.location.assign('/#devices'); }} />
+  {/key}
 {:else}
   <main class="dashboard tw:w-full tw:min-h-[100dvh] tw:bg-[var(--bg-canvas)]">
     <div class="topbar tw:bg-[var(--bg-header)] tw:text-[var(--ink-on-header)] tw:border-0 tw:border-b tw:border-solid tw:border-[rgba(255,255,255,0.08)]">

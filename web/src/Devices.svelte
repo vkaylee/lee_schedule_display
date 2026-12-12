@@ -6,31 +6,23 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import LanguageMenu from './LanguageMenu.svelte';
   import Modal from './Modal.svelte';
-  import DisplayEditor from './DisplayEditor.svelte';
-  let confirmDialog = $state();
-  let editing = $state(null);
   import { translate } from './i18n.js';
-  let { csrf, language = 'vi', isAdmin = false, canReadRooms = false, canManageDevices = false, canManageDisplays = false } = $props();
+  let confirmDialog = $state();
+  let { csrf, language = 'vi', isAdmin = false, canManageDevices = false, canManageDisplays = false } = $props();
   const t = (vi, en) => translate(vi, en, language);
-  let devices = $state([]), rooms = $state([]), loading = $state(true), name = $state(''), error = $state(''), busy = $state(false);
+  let devices = $state([]), loading = $state(true), name = $state(''), error = $state(''), busy = $state(false);
   let createModalOpen = $state(false), createError = $state(''), cloneSource = $state(null), renameTarget = $state(null);
   async function load() {
     error = '';
     try {
-      const [d, r] = await Promise.all([
-        apiFetch('/api/devices', { cache: 'no-store' }),
-        canReadRooms ? apiFetch('/api/rooms', { cache: 'no-store' }) : Promise.resolve(null),
-      ]);
+      const d = await apiFetch('/api/devices', { cache: 'no-store' });
       if (d.status === 403) {
         devices = [];
-        rooms = [];
-        editing = null;
         error = ['Bạn không có quyền xem thiết bị.', 'You do not have permission to view devices.'];
         return;
       }
       if (!d.ok) throw new Error();
       devices = await d.json();
-      rooms = r && r.ok ? await r.json() : [];
     } catch { error = ['Không thể tải thiết bị.', 'Could not load devices.']; }
     finally { loading = false; }
   }
@@ -158,10 +150,6 @@
 
   {#if error}<Banner kind="error" text={t(...error)} />{/if}
 
-  {#if canManageDisplays && editing}
-    <DisplayEditor {isAdmin} device={editing} {rooms} {csrf} {language} onclose={() => editing = null} />
-  {/if}
-
   <div class="ui-view-body">
     {#if loading}
       <p class="ui-loading" role="status">
@@ -178,7 +166,7 @@
     {:else}
       <ul class="ui-card-list">
         {#each devices as device (device.id)}
-          <li class="ui-card device-card tw:grid tw:gap-[0.9rem]" class:is-revoked={device.revoked} class:is-editing={editing?.id === device.id}>
+          <li class="ui-card device-card tw:grid tw:gap-[0.9rem]" class:is-revoked={device.revoked}>
             <div class="device-info">
               <div class="device-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.5rem]">
                 <strong class="tw:text-[1.05rem] tw:text-[var(--ink-primary)]">{device.name}</strong>
@@ -191,20 +179,20 @@
             {#if canManageDevices || canManageDisplays || (!device.revoked && device.public_id)}
               <div class="device-controls tw:flex tw:flex-wrap tw:items-center tw:gap-[0.55rem] tw:pt-[0.75rem] tw:border-0 tw:border-t tw:border-solid tw:border-[var(--border-subtle)]">
                 {#if canManageDevices}
-                  <button class="secondary" type="button" disabled={busy || editing !== null} aria-label={`${t('Đổi tên', 'Rename')} ${device.name}`} onclick={() => openRename(device)}>
+                  <button class="secondary" type="button" disabled={busy} aria-label={`${t('Đổi tên', 'Rename')} ${device.name}`} onclick={() => openRename(device)}>
                     {t('Đổi tên', 'Rename')}
                   </button>
                 {/if}
                 {#if !device.revoked}
                   {#if canManageDisplays}
-                    <button class="secondary" type="button" disabled={busy || editing !== null} onclick={() => editing = device}>
+                    <button class="secondary" type="button" disabled={busy} onclick={() => window.location.assign(`/?editor=${encodeURIComponent(device.id)}`)}>
                       <Icon name="layout" />
                       <span>{t('Thiết kế màn hình', 'Design display')}</span>
                     </button>
                   {/if}
 
                   {#if canManageDevices}
-                    <button class="secondary" type="button" disabled={busy || editing !== null} aria-label={`${t('Nhân bản', 'Clone')} ${device.name}`} onclick={() => openClone(device)}>
+                    <button class="secondary" type="button" disabled={busy} aria-label={`${t('Nhân bản', 'Clone')} ${device.name}`} onclick={() => openClone(device)}>
                       {t('Nhân bản', 'Clone')}
                     </button>
 
@@ -238,7 +226,7 @@
                     {t('Kích hoạt lại', 'Reactivate')}
                   </button>
                   {#if isAdmin}
-                    <button class="danger tw:ml-0 tw:min-[541px]:ml-auto" type="button" disabled={busy || editing !== null} aria-label={`${t('Xoá vĩnh viễn', 'Permanently delete')} ${device.name}`} onclick={() => deleteDevice(device)}>
+                    <button class="danger tw:ml-0 tw:min-[541px]:ml-auto" type="button" disabled={busy} aria-label={`${t('Xoá vĩnh viễn', 'Permanently delete')} ${device.name}`} onclick={() => deleteDevice(device)}>
                       {t('Xoá vĩnh viễn', 'Permanently delete')}
                     </button>
                   {/if}

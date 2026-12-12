@@ -9,7 +9,7 @@
   import SpacingControl from './SpacingControl.svelte';
   import { setSpacing } from './display-layout.js';
   import { translate } from './i18n.js';
-  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, placePopover, roomBlocks, resolveStatusBlock, validPresenceBlocks, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock, previewScenarios as scenarioLabels, loadPreviewScenarios, savePreviewScenarios } from './display-layout.js';
+  import { blockKey, clampPopoverPos, contrastRatio, defaultDisplayLayout, defaultLayoutForGrid, displayBlocks, fitBlocksToGrid, gridForConfig, gridForResolution, hasInvalidRoomAssignment, roomBlocks, resolveStatusBlock, validPresenceBlocks, validDisplayLayout, validDisplayConfig, flattenBlocks, findBlock, updateBlock, removeBlock, reorderBlock, reparentBlock, previewScenarios as scenarioLabels, loadPreviewScenarios, savePreviewScenarios } from './display-layout.js';
   const resolutionPresets = [
     { width: 1920, height: 1080 },
     { width: 1280, height: 800 },
@@ -33,15 +33,41 @@
     { id: 'warm', vi: 'Vàng ấm', en: 'Warm', bgColor: '#fffbeb', textColor: '#451a03', accentColor: '#d97706' },
     { id: 'crimson', vi: 'Đỏ hoa hồng', en: 'Rose', bgColor: '#fff1f2', textColor: '#4c0519', accentColor: '#e11d48' }
   ];
-  let { isAdmin = false, device, rooms = [], csrf, language = 'vi', onclose } = $props();
+  let { isAdmin = false, device, rooms = [], csrf, language = 'vi', onclose, onguard = () => {} } = $props();
   const t = (vi, en) => translate(vi, en, language);
   let config = $state(null), selected = $state('room'), message = $state(null), busy = $state(false), saved = $state('');
   let width = $state(''), height = $state('');
   let resolutionPopover = $state(null), resolutionTrigger = $state(null), resolutionOpen = $state(false);
   let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
-  let zoomMode = $state('width'), zoom = $state(1);
-  let mobilePane = $state('canvas');
+  let zoomMode = $state('fit'), zoom = $state(1);
+  let panelOpen = $state(true), panelTab = $state('layers'), libraryOpen = $state(false), previewOnly = $state(false);
+  let narrow = $state(false), panelEl = $state(null), panelButton = $state(null), panelTrigger = null;
+  const sheetOpen = $derived(narrow && panelOpen && !previewOnly);
+  async function showPanel(tab, trigger = document.activeElement) {
+    if (trigger && !panelEl?.contains(trigger)) panelTrigger = trigger;
+    panelTab = tab; panelOpen = true; previewOnly = false;
+    await tick();
+    if (narrow) panelEl?.querySelector('button')?.focus();
+  }
+  async function hidePanel() {
+    panelOpen = false;
+    await tick();
+    const target = panelTrigger?.isConnected ? panelTrigger : panelButton;
+    target?.focus({ preventScroll: true });
+  }
+  function panelKeys(event) {
+    if (!sheetOpen || event.key !== 'Tab' || resolutionOpen || previewOpen || document.querySelector('dialog[open]')) return;
+    const items = [...panelEl.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')].filter(el => el.getClientRects().length);
+    if (!items.length) return;
+    const first = items[0], last = items.at(-1);
+    if (event.shiftKey && (document.activeElement === first || !panelEl.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+  function togglePreview() {
+    previewOnly = !previewOnly;
+    closePreview(); closeResolution(); libraryOpen = false;
+  }
   let previewScenarios = $state({});
   let previewOpen = $state(false), previewEl = $state(null), previewTrigger = null;
   let previewPos = $state({ x: 12, y: 12 });
@@ -69,14 +95,14 @@
     closePreview(true);
   }
   let previewScenario = $derived(Object.hasOwn(previewScenarios, selected) ? previewScenarios[selected] : 'busy');
-  let popoverOpen = $state(false), popoverPos = $state({ x: 16, y: 16 }), popoverTab = $state('style');
+  let popoverTab = $state('style');
   let expandedPart = $state('');
   let editState = $derived(previewScenario === 'empty' ? 'available' : previewScenario);
   let stateEditing = $derived(block?.type === 'status');
   let effectivePartBlock = $derived(block ? resolveStatusBlock(block, previewStatus) : null);
   let inspectorParts = $derived((WIDGET_DEFS[block?.type]?.parts || []).filter(part =>
     stateEditing ? statusScenarios[previewScenario].includes(part.id) : !part.stateOnly));
-  let popoverEl = $state(null), stageEl = $state(null), popoverDrag = $state(null);
+  let popoverEl = $state(null), stageEl = $state(null);
   let lastTrigger = null;
   let labels = $derived(Object.fromEntries(Object.entries(WIDGET_DEFS).map(([key, def]) => [key, t(...def.label)])));
   const key = blockKey;
@@ -142,7 +168,7 @@
     return [...blocks].reverse().flatMap(b => [{ block: b, depth }, ...(b.type === 'container' && !collapsed[key(b)] ? visibleLayers(b.children, depth + 1) : [])]);
   }
   function selectLayer(target) {
-    if (selected !== target) closePreview();
+    if (selected !== target) { closePreview(); expandedPart = ''; }
     selected = target;
     const parents = tree.filter(({ block: b }) => b.type === 'container' && findBlock(b.children, target));
     collapsed = { ...collapsed, ...Object.fromEntries(parents.map(({ block: b }) => [key(b), false])) };
@@ -307,9 +333,8 @@
     if (!await confirmDialog.ask(block.type === 'container' ? t('Xóa khung chứa và tất cả widget con?', 'Delete container and all child widgets?') : t('Xóa lớp này?', 'Delete this layer?'))) return;
     config = { ...config, blocks: removeBlock(config.blocks, target) };
     selected = parentKey || (config.blocks.length ? key(config.blocks[0]) : '');
-    popoverOpen = false;
   }
-  async function openPopover(targetKey, point = null, triggerEl = null) {
+  async function openPopover(targetKey, _point = null, triggerEl = null) {
     closePreview();
     if (selected !== targetKey) expandedPart = '';
     selectLayer(targetKey);
@@ -317,61 +342,18 @@
     if (!targetBlock) return;
     if (targetBlock.type === 'text' && popoverTab === 'details') popoverTab = 'style';
     lastTrigger = triggerEl || document.activeElement;
-    popoverDrag = null;
-    const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
-    const blockEl = stageEl ? [...stageEl.querySelectorAll('.block')].find(el => el.dataset.blockKey === targetKey) : null;
-    const rawRect = blockEl?.getBoundingClientRect();
-    const avoidRect = rawRect && rawRect.width > 0 && rawRect.height > 0
-      ? { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom }
-      : null;
-    const pw = Math.min(380, vw - 24), ph = Math.min(480, vh - 24);
-    popoverPos = placePopover(avoidRect, { width: pw, height: ph }, { width: vw, height: vh }, point);
-    popoverOpen = true;
+    await showPanel('properties', lastTrigger);
+    if (!narrow) popoverEl?.focus({ preventScroll: true });
+  }
+  async function closePopover(restoreFocus = false) {
+    panelTab = 'layers';
+    if (!restoreFocus) return;
     await tick();
-    if (popoverEl) {
-      const rect = popoverEl.getBoundingClientRect();
-      popoverPos = placePopover(avoidRect, { width: rect.width, height: rect.height }, { width: vw, height: vh }, point);
-      popoverEl.focus({ preventScroll: true });
-    }
+    if (lastTrigger?.isConnected && !lastTrigger.closest('[inert]')) lastTrigger.focus({ preventScroll: true });
+    else panelEl?.querySelector('.panel-tabs button')?.focus({ preventScroll: true });
   }
-  function closePopover(restoreFocus = false) {
-    if (!popoverOpen) return;
-    popoverOpen = false;
-    popoverDrag = null;
-    if (restoreFocus && lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
-  }
-  function startPopoverDrag(event) {
-    if (!event.isPrimary || event.button !== 0 || (window.innerWidth || 1280) <= 640) return;
-    if (event.target.closest?.('button, a, input, select, textarea')) return;
-    event.preventDefault();
-    popoverDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origX: popoverPos.x, origY: popoverPos.y };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-  function movePopoverDrag(event) {
-    if (!popoverDrag || event.pointerId !== popoverDrag.pointerId || !popoverEl) return;
-    const rect = popoverEl.getBoundingClientRect();
-    popoverPos = clampPopoverPos(
-      { x: popoverDrag.origX + (event.clientX - popoverDrag.startX), y: popoverDrag.origY + (event.clientY - popoverDrag.startY) },
-      { width: rect.width, height: rect.height },
-      { width: window.innerWidth || 1280, height: window.innerHeight || 800 }
-    );
-  }
-  function endPopoverDrag(event) {
-    if (popoverDrag && event.pointerId === popoverDrag.pointerId) popoverDrag = null;
-  }
-  $effect(() => {
-    if (!popoverOpen || !popoverEl) return;
-    void popoverTab;
-    void expandedPart;
-    tick().then(() => {
-      if (!popoverOpen || !popoverEl) return;
-      const rect = popoverEl.getBoundingClientRect();
-      popoverPos = clampPopoverPos(popoverPos, { width: rect.width, height: rect.height }, { width: window.innerWidth || 1280, height: window.innerHeight || 800 });
-    });
-  });
   async function openResolution() {
     if (resolutionOpen) { closeResolution(); return; }
-    closePopover();
     resolutionOpen = true;
     await tick();
     const trigger = resolutionTrigger.getBoundingClientRect();
@@ -386,13 +368,11 @@
   }
   function handleWindowPointerDown(event) {
     if (resolutionOpen && !resolutionPopover?.contains(event.target) && !resolutionTrigger?.contains(event.target)) closeResolution();
-    if (!popoverOpen || !popoverEl) return;
-    if (event.target.closest?.('dialog[open]') || popoverEl.contains(event.target)) return;
-    if (event.target.closest?.('.block-inspect-btn, .layer-inspect-btn')) return;
-    popoverOpen = false;
-    popoverDrag = null;
   }
   function handleWindowKeyDown(event) {
+    if (event.defaultPrevented) return;
+    panelKeys(event);
+    if (event.key === 'Escape' && sheetOpen && !document.querySelector('dialog[open]') && !resolutionOpen && !previewOpen) { event.preventDefault(); hidePanel(); return; }
     if (event.key === 'Escape' && previewOpen) {
       event.preventDefault();
       closePreview(true);
@@ -401,8 +381,10 @@
     if (event.key === 'Escape' && resolutionOpen && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       closeResolution(true);
+      return;
     }
-    if (event.key === 'Escape' && popoverOpen && !document.querySelector('dialog[open]')) {
+    if (event.key === 'Escape' && previewOnly && !document.querySelector('dialog[open]')) { event.preventDefault(); previewOnly = false; return; }
+    if (event.key === 'Escape' && panelOpen && panelTab === 'properties' && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       closePopover(true);
     }
@@ -464,11 +446,32 @@
       else setMessage('Đã lưu phiên bản trước; còn thay đổi chưa lưu.', 'Saved earlier revision; unsaved changes remain.', 'warning');
     } catch { setMessage(...displaySaveError(0)); } finally { busy = false; }
   }
-  async function close() { if (!config || (!resolutionPending && JSON.stringify(config) === saved) || await confirmDialog.ask(t('Bỏ các thay đổi chưa lưu?', 'Discard unsaved changes?'))) onclose(); }
+  async function close() { onclose(); }
+  $effect(() => { onguard(Boolean(dirty), busy); });
+  async function loadLayout() {
+    setMessage('');
+    try {
+      const response = await apiFetch(`/api/devices/${device.id}/display`, { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      const loaded = await response.json();
+      if (!validDisplayConfig(loaded)) throw new Error();
+      config = loaded; width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
+    } catch { setMessage('Không thể tải bố cục.', 'Could not load layout.'); }
+  }
   onMount(() => {
     const dismissPreview = event => {
       if (previewOpen && !previewEl?.contains(event.target) && !previewTrigger?.contains(event.target)) closePreview();
     };
+    const media = window.matchMedia('(max-width: 1023px)');
+    const syncNarrow = () => {
+      const restoreFocus = panelEl?.contains(document.activeElement);
+      narrow = media.matches;
+      if (narrow) {
+        panelOpen = false;
+        if (restoreFocus) { panelTrigger = panelButton; hidePanel(); }
+      }
+    };
+    syncNarrow(); media.addEventListener('change', syncNarrow);
     window.addEventListener('pointerdown', dismissPreview, true);
     previewScenarios = loadPreviewScenarios(device.id);
     fetch('/api/timezone').then(async r => {
@@ -478,13 +481,8 @@
       new Intl.DateTimeFormat('en', { timeZone: value.timezone });
       zone = value.timezone;
     }).catch(() => { zoneFailed = true; });
-    apiFetch(`/api/devices/${device.id}/display`, { cache:'no-store' }).then(async r => {
-      if (!r.ok) throw new Error();
-      const loaded = await r.json();
-      if (!validDisplayConfig(loaded)) throw new Error();
-      config = loaded; width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
-    }).catch(() => { setMessage('Không thể tải bố cục.', 'Could not load layout.'); });
-    return () => window.removeEventListener('pointerdown', dismissPreview, true);
+    loadLayout();
+    return () => { window.removeEventListener('pointerdown', dismissPreview, true); media.removeEventListener('change', syncNarrow); };
   });
 </script>
 
@@ -492,20 +490,23 @@
 
 <svelte:window onpointerdown={handleWindowPointerDown} onkeydown={handleWindowKeyDown} />
 
-<section class="editor" aria-labelledby="editor-title">
-  <header class="editor-header">
+<section class="editor" class:panel-open={panelOpen && !previewOnly} class:preview-mode={previewOnly} aria-labelledby="editor-title">
+  <header class="editor-header editor-controls" inert={sheetOpen}>
     <div>
       <div class="editor-title-row tw:flex tw:flex-wrap tw:items-center tw:gap-[0.6rem]">
-        <h3 id="editor-title">{t('Thiết kế:', 'Design:')} {device.name}</h3>
+        <h1 id="editor-title">{t('Thiết kế:', 'Design:')} {device.name}</h1>
         {#if config}
           <span class={dirty ? 'ui-pill ui-pill--warning' : 'ui-pill ui-pill--success'}>
             {dirty ? t('Chưa lưu thay đổi', 'Unsaved changes') : t('Đã đồng bộ', 'Synced')}
           </span>
         {/if}
       </div>
-      <p>{t('Bản xem trước dùng dữ liệu minh họa. Kéo khối để sắp xếp, nhấp chuột phải hoặc bấm ⚙ để chỉnh thuộc tính.', 'Preview uses sample data. Drag blocks to arrange, right-click or click ⚙ to edit properties.')}</p>
+      <p>{t('Thiết kế màn hình · Dữ liệu minh họa', 'Display designer · Sample data')}</p>
     </div>
-    <button class="secondary" type="button" onclick={close}>{t('Đóng', 'Close')}</button>
+    <div class="editor-actions">
+      <button class="secondary" type="button" disabled={busy} onclick={close}>{t('Quay lại', 'Back')}</button>
+      {#if config}<button class="save-button" type="button" disabled={busy} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button>{/if}
+    </div>
   </header>
 
   {#if message}<Banner kind={message.kind} text={t(...message.text)} />{/if}
@@ -515,36 +516,28 @@
       <span class="ui-spinner" aria-hidden="true"></span>
       <span>{t('Đang tải bố cục…', 'Loading layout…')}</span>
     </p>
+  {:else if !config && message}
+    <div class="editor-controls"><button class="secondary" type="button" onclick={loadLayout}>{t('Thử lại', 'Retry')}</button></div>
   {:else if config}
-    <nav class="mobile-panes" aria-label={t('Công cụ thiết kế', 'Design tools')}>
-      <button type="button" class="secondary" aria-pressed={mobilePane === 'canvas'} onclick={() => mobilePane = 'canvas'}>{t('Khung thiết kế', 'Design canvas')}</button>
-      <button type="button" class="secondary" aria-pressed={mobilePane === 'layers'} onclick={() => mobilePane = 'layers'}>{t('Lớp', 'Layers')}</button>
-      <button type="button" class="secondary" disabled={!block} onclick={(event) => { const r = event.currentTarget.getBoundingClientRect(); openPopover(selected, { x: r.left, y: r.bottom }, event.currentTarget); }}>{t('Thuộc tính', 'Properties')}</button>
+    <nav class="editor-toolbar editor-controls" aria-label={t('Công cụ thiết kế', 'Design tools')} inert={sheetOpen}>
+      <div class="tool-group">
+        <button class="secondary" type="button" aria-expanded={libraryOpen} onclick={(event) => { libraryOpen = !libraryOpen; showPanel('layers', event.currentTarget); }}><Icon name="plus" />{t('Thêm widget', 'Add widget')}</button>
+        <button bind:this={panelButton} class="secondary" type="button" aria-expanded={panelOpen && !previewOnly} onclick={(event) => { panelTrigger = event.currentTarget; if (panelOpen && !previewOnly) hidePanel(); else showPanel(panelTab, event.currentTarget); }}>{t('Panel', 'Panel')}</button>
+        <button bind:this={resolutionTrigger} class="secondary resolution-trigger" type="button" aria-haspopup="dialog" aria-expanded={resolutionOpen} onclick={openResolution}>{config.width ? `${config.width} × ${config.height}` : t('Kích thước xem trước: 16:9', 'Preview size: 16:9')}</button>
+      </div>
+      <div class="tool-group" role="group" aria-label={t('Thu phóng khung thiết kế', 'Canvas zoom')}>
+        <button class="secondary" type="button" aria-pressed={zoomMode === 'fit' && zoom === 1} onclick={() => { zoomMode = 'fit'; zoom = 1; }}>{t('Vừa màn hình', 'Fit screen')}</button>
+        <button class="secondary" type="button" aria-pressed={zoomMode === 'width' && zoom === 1} onclick={() => { zoomMode = 'width'; zoom = 1; }}>{t('Vừa chiều ngang', 'Fit width')}</button>
+        <button class="secondary" type="button" aria-label={t('Thu nhỏ', 'Zoom out')} disabled={zoom <= 0.5} onclick={() => zoom = Math.max(0.5, zoom - 0.25)}>−</button>
+        <output class="mono" aria-label={t('Mức thu phóng', 'Zoom level')}>{Math.round(zoom * 100)}%</output>
+        <button class="secondary" type="button" aria-label={t('Phóng to', 'Zoom in')} disabled={zoom >= 2} onclick={() => zoom = Math.min(2, zoom + 0.25)}>+</button>
+        <button class="secondary" type="button" aria-pressed={previewOnly} onclick={togglePreview}>{previewOnly ? t('Thoát xem trước', 'Exit preview') : t('Xem trước', 'Preview')}</button>
+      </div>
     </nav>
-    <div class="workspace" class:show-layers={mobilePane === 'layers'}>
-      <div class="stage" bind:this={stageEl}>
-        <div class="stage-toolbar tw:flex tw:flex-wrap tw:justify-between tw:items-center tw:gap-[0.75rem] tw:mb-[0.35rem]">
-          <div>
-            <strong>{t('Khung thiết kế', 'Design canvas')}</strong>
-            <button bind:this={resolutionTrigger} class="resolution-trigger" type="button" aria-label={`${t('Độ phân giải màn hình', 'Screen resolution')}: ${config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')}`} aria-haspopup="dialog" aria-expanded={resolutionOpen} onclick={openResolution}>
-              {config.width ? `${config.width} × ${config.height} px · ${grid.cols} × ${grid.rows}` : t('Chưa khai báo độ phân giải', 'No resolution set')} <span aria-hidden="true">⚙</span>
-            </button>
-          </div>
-          {#if config.width}
-            <div class="zoom-controls tw:flex tw:flex-wrap tw:items-center tw:gap-[0.35rem]" role="group" aria-label={t('Thu phóng khung thiết kế', 'Canvas zoom')}>
-              <button class="secondary" type="button" aria-pressed={zoomMode === 'width' && zoom === 1} onclick={() => { zoomMode = 'width'; zoom = 1; }}>{t('Vừa chiều ngang', 'Fit width')}</button>
-              <button class="secondary" type="button" aria-pressed={zoomMode === 'fit' && zoom === 1} onclick={() => { zoomMode = 'fit'; zoom = 1; }}>{t('Vừa màn hình', 'Fit screen')}</button>
-              <button class="secondary zoom-step" type="button" aria-label={t('Thu nhỏ', 'Zoom out')} disabled={zoom <= 0.5} onclick={() => zoom = Math.max(0.5, Math.round((zoom - 0.25) * 100) / 100)}>−</button>
-              <output class="mono" aria-label={t('Mức thu phóng', 'Zoom level')}>{Math.round(zoom * 100)}%</output>
-              <button class="secondary zoom-step" type="button" aria-label={t('Phóng to', 'Zoom in')} disabled={zoom >= 2} onclick={() => zoom = Math.min(2, Math.round((zoom + 0.25) * 100) / 100)}>+</button>
-            </div>
-          {/if}
-        </div>
-        {#if config.width}
-          <p class="stage-hint">{t('Thu phóng không thay đổi bố cục đã lưu. Khi phóng lớn, cuộn ngang để xem toàn bộ chiều rộng.', 'Zoom does not affect the saved layout. When zoomed in, scroll horizontally to view full width.')}</p>
-        {/if}
+    <div class="workspace">
+      <div class="stage" bind:this={stageEl} inert={sheetOpen}>
         {#if zone}
-          <DisplayCanvas {config} {zone} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} {statusPreview} {previewScenario} {previewOpen} onpreview={openPreview} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
+          <DisplayCanvas {config} {zone} bounded {previewOnly} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} {statusPreview} {previewScenario} {previewOpen} onpreview={openPreview} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
         {:else if zoneFailed}
           <p role="alert">{t('Không thể tải múi giờ; không thể hiển thị bản xem trước.', 'Could not load timezone; preview is unavailable.')}</p>
         {:else}
@@ -552,8 +545,16 @@
         {/if}
       </div>
 
-      <aside class="inspector" aria-label={t('Lớp', 'Layers')}>
-        <details class="widget-library">
+      <aside bind:this={panelEl} class="inspector editor-controls" hidden={!panelOpen || previewOnly} role={sheetOpen ? 'dialog' : 'complementary'} aria-modal={sheetOpen ? 'true' : undefined} aria-label={t('Công cụ thiết kế', 'Design tools')} tabindex="-1">
+        <div class="panel-heading">
+          <div class="panel-tabs" role="group" aria-label={t('Panel', 'Panel')}>
+            <button class="secondary" type="button" aria-pressed={panelTab === 'layers'} onclick={() => panelTab = 'layers'}>{t('Lớp', 'Layers')}</button>
+            <button class="secondary" type="button" aria-pressed={panelTab === 'properties'} onclick={() => { panelTab = 'properties'; }}>{t('Thuộc tính', 'Properties')}</button>
+          </div>
+          <button class="secondary" type="button" aria-label={t('Đóng panel', 'Close panel')} onclick={hidePanel}>×</button>
+        </div>
+        {#if panelTab === 'layers'}
+        <details class="widget-library" bind:open={libraryOpen}>
           <summary>{t('Thêm widget', 'Add widget')}</summary>
         <fieldset class="block-toggles">
           <legend>{t('Widget hiển thị', 'Display widgets')}</legend>
@@ -565,17 +566,17 @@
               </button>
             {/each}
           </div>
-        </fieldset>
-        </details>
-
-        <fieldset class="layer-panel">
-          <legend>{t('Lớp (trên cùng hiển thị trước)', 'Layers (top shown first)')}</legend>
           <div class="grid-2">
             <button class="secondary" type="button" onclick={() => add('text')}>{t('+ Thêm chữ', '+ Add text')}</button>
             <button class="secondary" type="button" onclick={() => add('rectangle')}>{t('+ Hình chữ nhật', '+ Rectangle')}</button>
           </div>
           <button class="secondary" type="button" disabled={tree.length >= 32} onclick={() => add('container')}>{t('+ Khung chứa', '+ Container')}</button>
           <p class="stage-hint">{t('Thêm widget vào khung đang chọn hoặc cùng cấp với widget đang chọn.', 'Widgets are added inside the selected container or beside the selected widget.')}</p>
+        </fieldset>
+        </details>
+
+        <fieldset class="layer-panel">
+          <legend>{t('Lớp (trên cùng hiển thị trước)', 'Layers (top shown first)')}</legend>
           <ul class="layer-list" aria-label={t('Danh sách lớp', 'Layer stack')}>
             {#each visibleLayers(config.blocks) as { block: b, depth } (key(b))}
               {@const k = key(b)}
@@ -613,74 +614,26 @@
           </div>
         </fieldset>
 
-      </aside>
         <div class="inspector-actions">
-          <button type="button" disabled={busy} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button>
-          <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; popoverOpen = false; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
+          <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
           <a class="public-link" href={`/display/${device.public_id}`} target="_blank" rel="noreferrer">{t('Mở màn hình công khai', 'Open public display')} ↗</a>
         </div>
-    </div>
-  {/if}
-
-  {#if resolutionOpen && config}
-    <div bind:this={resolutionPopover} class="resolution-popover" role="dialog" aria-label={t('Độ phân giải màn hình', 'Screen resolution')} tabindex="-1" style={`left:${resolutionPos.x}px;top:${resolutionPos.y}px`}>
-      <div class="resolution-head">
-        <strong>{t('Độ phân giải màn hình', 'Screen resolution')}</strong>
-        <button type="button" class="icon-mini-btn" aria-label={t('Đóng', 'Close')} onclick={() => closeResolution(true)}>×</button>
-      </div>
-      <div class="details-body">
-        <div class="preset-row" role="group" aria-label={t('Độ phân giải phổ biến', 'Common resolutions')}>
-          {#each resolutionPresets as preset (`${preset.width}x${preset.height}`)}
-            <button type="button" class="preset-chip mono" class:is-active={width === preset.width && height === preset.height} aria-pressed={width === preset.width && height === preset.height} onclick={() => { width = preset.width; height = preset.height; }}>{preset.width}×{preset.height}</button>
-          {/each}
-        </div>
-        <div class="grid-2">
-          <label>{t('Chiều rộng', 'Width')} <input type="number" min="1" max="8192" step="1" bind:value={width} /></label>
-          <label>{t('Chiều cao', 'Height')} <input type="number" min="1" max="8192" step="1" bind:value={height} /></label>
-        </div>
-        <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
-        <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{previewGrid.cols} × {previewGrid.rows}</span></p>
-        <SpacingControl target={config} {language} onchange={(next) => config = next} />
-      </div>
-    </div>
-  {/if}
-
-  {#if previewOpen && block?.type === 'status'}
-    <div bind:this={previewEl} class="preview-popover" role="dialog" aria-label={t('Trạng thái xem trước', 'Preview state')} tabindex="-1" style={`left:${previewPos.x}px;top:${previewPos.y}px`}>
-      <strong>{t('Trạng thái xem trước', 'Preview state')}</strong>
-      <div class="preview-options" role="group" aria-label={t('Trạng thái xem trước', 'Preview state')}>
-        {#each Object.entries(scenarioLabels) as [scenario, label] (scenario)}
-          <button type="button" class="secondary" aria-pressed={previewScenario === scenario} onclick={() => choosePreview(scenario)}>{t(...label)}</button>
-        {/each}
-      </div>
-      <p class="stage-hint">{t('Chỉ xem trước widget trạng thái đang chọn. Không thay đổi widget khác, dữ liệu thật hoặc bố cục đã lưu.', 'Previews only the selected status widget. Does not change other widgets, live data or the saved layout.')}</p>
-      <p class="stage-hint" role="status">{previewRemembered ? t('Tự nhớ trên trình duyệt này, riêng từng widget.', 'Remembered in this browser for each widget.') : t('Trình duyệt không cho lưu lựa chọn; chỉ giữ trong phiên này.', 'Browser storage unavailable; remembered only for this session.')}</p>
-    </div>
-  {/if}
-
-  {#if popoverOpen && block}
+        {:else}
+  {#if block}
     <div
       bind:this={popoverEl}
-      class="props-popover"
-      class:is-dragging={Boolean(popoverDrag)}
-      role="dialog"
-      aria-modal="false"
+      class="props-popover docked-properties"
+
       aria-label={`${t('Thuộc tính:', 'Properties:')} ${labels[block.type]}`}
       tabindex="-1"
-      style={`left:${popoverPos.x}px;top:${popoverPos.y}px`}
+
     >
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <header
         class="popover-head"
         title={t('Kéo để di chuyển', 'Drag to move')}
-        onpointerdown={startPopoverDrag}
-        onpointermove={movePopoverDrag}
-        onpointerup={endPopoverDrag}
-        onpointercancel={endPopoverDrag}
-        onlostpointercapture={endPopoverDrag}
       >
         <div class="popover-title">
-          <span class="popover-grip" aria-hidden="true">⋮⋮</span>
+
           <Icon name={widgetIcons[block.type]} />
           <strong>{labels[block.type]}</strong>
           {#if block.id}<span class="mono popover-id">#{block.id.slice(-4)}</span>{/if}
@@ -1070,9 +1023,53 @@
       </div>
     </div>
   {/if}
+          {#if !block}<p class="stage-hint">{t('Chọn widget trên canvas hoặc trong danh sách lớp để chỉnh thuộc tính.', 'Select a widget on the canvas or in Layers to edit its properties.')}</p>{/if}
+        {/if}
+      </aside>
+    </div>
+  {/if}
+
+  {#if resolutionOpen && config}
+    <div bind:this={resolutionPopover} class="resolution-popover editor-controls" role="dialog" aria-label={t('Độ phân giải màn hình', 'Screen resolution')} tabindex="-1" style={`left:${resolutionPos.x}px;top:${resolutionPos.y}px`}>
+      <div class="resolution-head">
+        <strong>{t('Độ phân giải màn hình', 'Screen resolution')}</strong>
+        <button type="button" class="icon-mini-btn" aria-label={t('Đóng', 'Close')} onclick={() => closeResolution(true)}>×</button>
+      </div>
+      <div class="details-body">
+        <div class="preset-row" role="group" aria-label={t('Độ phân giải phổ biến', 'Common resolutions')}>
+          {#each resolutionPresets as preset (`${preset.width}x${preset.height}`)}
+            <button type="button" class="preset-chip mono" class:is-active={width === preset.width && height === preset.height} aria-pressed={width === preset.width && height === preset.height} onclick={() => { width = preset.width; height = preset.height; }}>{preset.width}×{preset.height}</button>
+          {/each}
+        </div>
+        <div class="grid-2">
+          <label>{t('Chiều rộng', 'Width')} <input type="number" min="1" max="8192" step="1" bind:value={width} /></label>
+          <label>{t('Chiều cao', 'Height')} <input type="number" min="1" max="8192" step="1" bind:value={height} /></label>
+        </div>
+        <button class="secondary" type="button" onclick={() => applyResolution()}>{t('Áp dụng độ phân giải', 'Apply resolution')}</button>
+        <p class="grid-readonly">{t('Lưới tự động:', 'Auto grid:')} <span class="mono">{previewGrid.cols} × {previewGrid.rows}</span></p>
+        <SpacingControl target={config} {language} onchange={(next) => config = next} />
+      </div>
+    </div>
+  {/if}
+
+  {#if previewOpen && block?.type === 'status'}
+    <div bind:this={previewEl} class="preview-popover editor-controls" role="dialog" aria-label={t('Trạng thái xem trước', 'Preview state')} tabindex="-1" style={`left:${previewPos.x}px;top:${previewPos.y}px`}>
+      <strong>{t('Trạng thái xem trước', 'Preview state')}</strong>
+      <div class="preview-options" role="group" aria-label={t('Trạng thái xem trước', 'Preview state')}>
+        {#each Object.entries(scenarioLabels) as [scenario, label] (scenario)}
+          <button type="button" class="secondary" aria-pressed={previewScenario === scenario} onclick={() => choosePreview(scenario)}>{t(...label)}</button>
+        {/each}
+      </div>
+      <p class="stage-hint">{t('Chỉ xem trước widget trạng thái đang chọn. Không thay đổi widget khác, dữ liệu thật hoặc bố cục đã lưu.', 'Previews only the selected status widget. Does not change other widgets, live data or the saved layout.')}</p>
+      <p class="stage-hint" role="status">{previewRemembered ? t('Tự nhớ trên trình duyệt này, riêng từng widget.', 'Remembered in this browser for each widget.') : t('Trình duyệt không cho lưu lựa chọn; chỉ giữ trong phiên này.', 'Browser storage unavailable; remembered only for this session.')}</p>
+    </div>
+  {/if}
+
+
 </section>
 
 <style>
+  .editor-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .editor {
     margin-block: 1.5rem;
     padding: 1.4rem;
@@ -1093,10 +1090,6 @@
     border-bottom: 1px solid var(--border-subtle);
   }
 
-  .editor-header h3 {
-    margin: 0;
-    font-size: 1.2rem;
-  }
 
   .editor-header p {
     margin: 0.35rem 0 0;
@@ -1112,7 +1105,6 @@
   }
 
   .stage { min-width: 0; grid-column: 1; grid-row: 1 / span 2; }
-  .mobile-panes { display: none; }
 
   .stage-hint {
     margin: 0.2rem 0 0;
@@ -1175,28 +1167,9 @@
     padding: 0.72rem 0.95rem;
   }
 
-  .zoom-controls button {
-    min-height: 2.35rem;
-    padding: 0.35rem 0.7rem;
-    font-size: 0.84rem;
-  }
 
-  .zoom-controls .zoom-step {
-    min-width: 2.35rem;
-    padding-inline: 0.5rem;
-  }
 
-  .zoom-controls output {
-    min-width: 3.1rem;
-    text-align: center;
-    font-weight: 600;
-  }
 
-  .zoom-controls button[aria-pressed='true'] {
-    background: var(--accent);
-    color: var(--ink-on-accent);
-    border-color: var(--accent);
-  }
 
   .inspector {
     grid-column: 2;
@@ -1235,8 +1208,7 @@
   .toggle-grid button { min-width: 0; justify-content: flex-start; padding: 0.5rem; font-size: 0.8rem; }
   .toggle-grid button span { min-width: 0; }
   .toggle-grid { grid-template-columns: 1fr; }
-  .layer-panel > .grid-2 { grid-template-columns: 1fr; }
-  .toggle-grid button, .layer-panel > .grid-2 button { justify-content: flex-start; text-align: left; }
+  .toggle-grid button { justify-content: flex-start; text-align: left; }
   .layer-row.is-selected {
     border-color: var(--focus-ring, #2563eb);
     background: var(--accent-soft, #eef2ff);
@@ -1345,12 +1317,6 @@
     outline: none;
   }
 
-  .props-popover.is-dragging {
-    border-color: var(--accent);
-    box-shadow:
-      0 22px 48px -12px rgba(15, 23, 42, 0.32),
-      0 6px 16px -2px rgba(15, 23, 42, 0.14);
-  }
 
   .popover-head {
     display: flex;
@@ -1365,9 +1331,6 @@
     touch-action: none;
   }
 
-  .props-popover.is-dragging .popover-head {
-    cursor: grabbing;
-  }
 
   .popover-title {
     display: inline-flex;
@@ -1378,13 +1341,6 @@
     color: var(--ink-primary);
   }
 
-  .popover-grip {
-    font-size: 0.85rem;
-    letter-spacing: -0.1em;
-    color: var(--ink-muted);
-    line-height: 1;
-    flex-shrink: 0;
-  }
 
   .popover-id {
     font-size: 0.74rem;
@@ -1937,50 +1893,57 @@
     border-color: var(--accent);
   }
 
-  @media (max-width: 1080px) {
-    .workspace { grid-template-columns: minmax(0, 1fr) 17rem; gap: 0.75rem; }
-  }
-  @media (max-width: 760px) {
-    .mobile-panes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; margin-bottom: 0.75rem; }
-    .mobile-panes button { padding: 0.45rem 0.25rem; min-height: 44px; font-size: 0.8rem; }
-    .stage-toolbar { display: grid; }
-    .zoom-controls { gap: 0.2rem; }
-    .zoom-controls button { padding: 0.3rem 0.4rem; font-size: 0.75rem; }
-    .zoom-controls .zoom-step { min-width: 1.85rem; min-height: 2.5rem; }
-    .zoom-controls output { min-width: 2.5rem; font-size: 0.8rem; }
-    .mobile-panes button[aria-pressed='true'] { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
-    .workspace { display: block; }
-    .workspace:not(.show-layers) .inspector, .workspace.show-layers .stage { display: none; }
-    .inspector-actions { margin-top: 0.75rem; }
-    .inspector-actions .secondary, .inspector-actions .public-link { min-height: 2.5rem; }
-    .layer-list { max-height: 45dvh; }
-    .editor-header p, .stage-hint { font-size: 0.8rem; }
-  }
 
-  @media (max-width: 640px) {
-    .props-popover {
-      left: 0.75rem !important;
-      right: 0.75rem !important;
-      top: auto !important;
-      bottom: 0.75rem !important;
-      width: auto;
-      max-height: 75vh;
-    }
-    .popover-head {
-      cursor: default;
-      touch-action: auto;
-    }
-    .popover-grip {
-      display: none;
-    }
+  /* Workspace chrome stays independent from dashboard and canvas widget styles. */
+  .editor {
+    height: 100dvh; min-height: 24rem; margin: 0; padding: 0; border: 0;
+    border-radius: 0; box-shadow: none; background: var(--bg-canvas);
+    display: flex; flex-direction: column; overflow: hidden;
   }
+  .editor-header { flex: none; align-items: center; margin: 0; padding: 0.75rem 1.25rem; background: var(--bg-surface); gap: 0.75rem; }
+  .editor-header h1 { margin: 0; font-size: 1.1rem; line-height: 1.4; overflow-wrap: anywhere; }
+  .editor-header p { margin: 0.2rem 0 0; font-size: 0.8rem; }
+  .editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; flex: none; padding: 0.5rem 1.25rem; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); }
+  .tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  .tool-group output { min-width: 3rem; text-align: center; font-size: 0.8rem; }
+  .workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-items: stretch; overflow: hidden; }
+  .panel-open .workspace { grid-template-columns: minmax(0, 1fr) 20rem; }
+  .stage { min-height: 0; min-width: 0; grid-column: 1; grid-row: 1; display: flex; flex-direction: column; overflow: hidden; padding: 1rem; }
+  .inspector { min-width: 0; min-height: 0; overflow-y: auto; display: block; padding: 0.75rem; background: var(--bg-surface); border-left: 1px solid var(--border-subtle); }
+  .inspector[hidden] { display: none; }
+  .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+  .panel-tabs { display: flex; gap: 0.35rem; }
+  .editor-controls :global(button) { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.75rem; padding: 0.5rem 0.7rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--ink-secondary); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+  .editor-controls :global(button:hover:not(:disabled)) { background: var(--bg-subtle); border-color: var(--accent); }
+  .editor-controls :global(button:disabled) { opacity: 0.5; cursor: not-allowed; }
+  .editor-controls :global(button[aria-pressed='true']) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+  .editor-controls :global(button.danger), .editor-controls :global(button.is-danger) { color: var(--danger); border-color: var(--danger-border); }
+  .editor-header .save-button { background: var(--accent); color: var(--ink-on-accent); border-color: var(--accent); }
+  .editor-header .save-button:hover:not(:disabled) { background: var(--accent-hover); }
+  .editor-controls :global(input:not([type='checkbox']):not([type='radio']):not([type='color'])), .editor-controls :global(select), .editor-controls :global(textarea) { width: 100%; min-height: 2.75rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--ink-primary); font: inherit; font-size: 1rem; }
+  .editor-controls :global(label) { color: var(--ink-secondary); font-size: 0.85rem; line-height: 1.5; }
+  .resolution-trigger { display: inline-flex; }
+  .layer-list { max-height: none; padding: 0; list-style: none; }
+  .layer-panel { min-width: 0; margin: 0; }
+  .layer-bar { display: flex; flex-wrap: wrap; }
+  .layer-bar button { flex: 1; }
+  .inspector-actions { display: grid; gap: 0.5rem; margin-top: 1rem; }
+  .props-popover.docked-properties { position: static; width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+  .docked-properties .popover-head { cursor: default; touch-action: auto; flex-wrap: wrap; padding: 0.5rem 0; }
+  .docked-properties .popover-head-actions { flex-wrap: wrap; }
+  .docked-properties .popover-body { overflow: visible; max-height: none; padding: 0.75rem 0; }
+  .widget-library { margin-bottom: 0.75rem; }
+  .editor > :global(.ui-banner) { margin: 0; flex: none; }
+  @media (max-width: 1023px) {
+    .panel-open .workspace { grid-template-columns: minmax(0, 1fr); }
+    .inspector { position: fixed; z-index: 50; inset: 0 0 0 auto; width: min(24rem, 100%); padding: 1rem; box-shadow: -12px 0 60px rgba(15,23,42,0.25); }
+    .editor-header, .editor-toolbar { padding: 0.65rem 0.75rem; }
+    .stage { padding: 0.5rem; }
+    .editor-header h1 { font-size: 1rem; }
+    .editor-header p { display: none; }
+    .tool-group { gap: 0.3rem; }
+    .editor-controls :global(button) { font-size: 0.8rem; }
+  }
+  @media (max-height: 480px) { .editor { height: auto; min-height: 100dvh; overflow: visible; } .workspace { flex: none; height: 24rem; } }
 
-  @media (max-width: 540px) {
-    .editor {
-      padding: 1rem;
-    }
-    .grid-3, .coordinates {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
 </style>
