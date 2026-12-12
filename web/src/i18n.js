@@ -1,4 +1,5 @@
 const zhCN = {
+  'Select': '选择', 'Hand': '抓手', 'View': '查看', 'Pan view': '平移视图', 'Pan left': '向左平移', 'Pan right': '向右平移', 'Pan up': '向上平移', 'Pan down': '向下平移', 'Space + drag: pan · Alt + scroll: zoom': '空格 + 拖动：平移 · Alt + 滚动：缩放', 'Design workspace: Space-drag to pan, Alt-scroll to zoom; arrow keys pan when this region is focused.': '设计工作区：空格拖动可平移，Alt 滚动可缩放；聚焦此区域时方向键可平移。',
   'Preview': '预览', 'Panel': '面板', 'Close panel': '关闭面板', 'Preview size: 16:9': '预览尺寸：16:9', 'Display designer · Sample data': '显示屏设计 · 示例数据', 'Exit preview': '退出预览', 'Select a widget on the canvas or in Layers to edit its properties.': '在画布或图层中选择组件以编辑属性。',
   'Back': '返回', 'Back to devices': '返回设备列表', 'You do not have permission to design displays.': '您没有设计显示屏的权限。', 'You do not have permission to load data.': '您没有加载数据的权限。', 'Device not found.': '找不到设备。', 'Device has been revoked.': '设备已被撤销。', 'Could not load devices or rooms.': '无法加载设备或房间。',
   'Test source': '测试数据源', 'Testing…': '正在测试…', 'Testing source with the first employee.': '正在使用第一位员工测试数据源。',

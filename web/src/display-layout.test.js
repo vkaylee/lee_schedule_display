@@ -508,7 +508,7 @@ for (const selector of ['clock', 'clock-zone', 'clock-date', 'widget-eyebrow', '
   assert.match(widgetCss, new RegExp(`\\.${selector}\\s*\\{[^}]*font-size:\\s*calc\\([^;]*var\\(--w-font-scale, 1\\)`), `${selector} must scale`);
 }
 
-// ponytail: verifies SSR inline CSS variable emission and inheritance for DisplayCanvas and all 6 widget components; browser check verifies computed styles.
+import * as cameraHelpers from './editor-camera.js';
 function compileComponent(relPath, extraArgs = {}) {
   const raw = readFileSync(new URL(relPath, import.meta.url), 'utf8');
   let code = compile(raw, { generate: 'server' }).js.code
@@ -517,7 +517,8 @@ function compileComponent(relPath, extraArgs = {}) {
   const names = ['$'];
   const values = [server];
   for (const [pattern, name, value] of [
-    [/import \{([^}]+)\} from ['"]svelte['"];/, 'svelteLifecycle', { onMount() {} }],
+    [/import \{([^}]+)\} from ['"]svelte['"];/, 'svelteLifecycle', { onMount() {}, untrack: fn => fn() }],
+    [/import \{([^}]+)\} from ['"][^'"]*editor-camera\.js['"];/, 'cameraHelpers', cameraHelpers],
     [/import Icon from ['"][^'"]*Icon\.svelte['"];/, 'Icon', extraArgs.Icon],
     [/import WidgetNode from ['"][^'"]*WidgetNode\.svelte['"];/, 'WidgetNode', extraArgs.WidgetNode],
     [/import PresenceWidget from ['"]\.\/PresenceWidget\.svelte['"];/, 'PresenceWidget', extraArgs.PresenceWidget],
