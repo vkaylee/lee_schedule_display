@@ -889,6 +889,9 @@ const fixedRendered = render(DisplayCanvasComp, {
   }
 });
 assert.match(fixedRendered.body, /--cols:24;--rows:14;/);
+const canvasSource = readFileSync(new URL('./DisplayCanvas.svelte', import.meta.url), 'utf8');
+assert.match(canvasSource, /\.viewport\.fixed\s+\.canvas-size\s*\{[^}]*overflow:\s*hidden/);
+assert.match(canvasSource, /\.canvas\.editing\.fixed\s*\{[^}]*min-height:\s*0/);
 // ponytail: SSR checks markup and controls; browser checks computed layout and clipping.
 const visibleParts = {
   clock: { component: widgetComps.ClockWidget, props: { clock: new Date('2024-01-01T00:00:00Z'), zone: 'UTC' }, parts: { zone: 'clock-zone', date: 'clock-date' } },

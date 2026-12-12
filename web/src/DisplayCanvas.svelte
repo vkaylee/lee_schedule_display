@@ -234,6 +234,7 @@
     padding: 0.5rem;
   }
   .viewport.editing.fixed { overflow-x: auto; }
+  .viewport.fixed .canvas-size { overflow: hidden; }
   .viewport:not(.fixed) .canvas-size { width: 100%; }
 
   .viewport.fixed:not(.editing) { overflow: hidden; }
@@ -270,6 +271,8 @@
       linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
     background-size: calc(100% / var(--cols, 12)) calc(100% / var(--rows));
   }
+
+  .canvas.editing.fixed { min-height: 0; }
 
   @media (max-width: 600px) {
     .canvas { padding: 0.5rem; gap: 0.4rem; grid-template-rows: repeat(var(--rows), minmax(3.2rem, 1fr)); }
