@@ -775,6 +775,11 @@ assert.equal(validDisplayLayout([{ id: 'room_name', type: 'roomName', roomName: 
 const multilineRoomName = render(widgetComps.RoomWidget, { props: { block: { type: 'roomName', roomName: 'Building C\\nNorth Wing' }, roomData: null, language: 'en' } }).body;
 assert.match(multilineRoomName, /Building C[\s\S]*North Wing/);
 assert.doesNotMatch(multilineRoomName, /Building C[\s\S]*·/);
+const longStaticRoomName = render(widgetComps.RoomWidget, { props: { block: { type: 'roomName', roomName: 'First line\nSecond line\nA very long third line that should wrap within the available width' }, language: 'en' } }).body;
+assert.match(longStaticRoomName, /First line[\s\S]*Second line[\s\S]*A very long third line/);
+assert.doesNotMatch(longStaticRoomName, /tw:line-clamp-2/, 'static room names must not be limited to two lines');
+const dynamicRoomName = render(widgetComps.RoomWidget, { props: { block: { type: 'room', roomId: 1 }, roomData: { room: 'Meeting room' }, language: 'en' } }).body;
+assert.doesNotMatch(dynamicRoomName, /tw:line-clamp-2/, 'dynamic room names must not be limited to two lines');
 assert.match(editor, /<textarea rows="2" maxlength="128"[^>]*value=\\{block\\.roomName \\|\\| ''\\}[^>]*oninput=/, 'static room name editor accepts multiline text');
 assert.match(editor, /Displayed room name/);
 assert.match(standaloneRoomName, /widget-roomName\b/, 'static room widget exposes its type class');

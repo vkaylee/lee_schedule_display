@@ -15,7 +15,7 @@
     <span>{block.type === 'roomName' && block.eyebrowLabel !== undefined ? block.eyebrowLabel : t('PHÒNG HỌP', 'MEETING ROOM')}</span>
   </div>
 {/if}
-<h1 class="room-name tw:font-extrabold tw:leading-[1.25] tw:m-0 tw:line-clamp-2" class:static-room-name={block.type === 'roomName'}>{#each roomLines as line, index (index)}<span class="language-segment" class:static-room-line={block.type === 'roomName'}>{line}{#if block.type !== 'roomName' && index < roomLines.length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</h1>
+<h1 class="room-name tw:font-extrabold tw:leading-[1.25] tw:m-0" class:static-room-name={block.type === 'roomName'}>{#each roomLines as line, index (index)}<span class="language-segment" class:static-room-line={block.type === 'roomName'}>{line}{#if block.type !== 'roomName' && index < roomLines.length - 1}<span aria-hidden="true"> ·</span>{/if}</span> {/each}</h1>
 
 <style>
   :global(.block.widget-roomName) {
@@ -117,7 +117,6 @@
     font-size: calc(clamp(1.25rem, 4.4cqi, 3rem) * var(--w-font-scale, 1) * var(--p-name-scale, 1));
     letter-spacing: calc(-0.03em + var(--w-ls, 0) * 0.01em);
     color: var(--p-name-fg, var(--w-fg, var(--ink-primary, #0f172a)));
-    line-clamp: 2;
   }
   .language-segment { display: inline-block; max-width: 100%; vertical-align: top; }
   .static-room-name .static-room-line { display: block; }
