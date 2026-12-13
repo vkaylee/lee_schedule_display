@@ -321,6 +321,7 @@ const nestedStaticRoomTree = [
 ];
 const addMethod = editor.slice(editor.indexOf('  function add(type) {'), editor.indexOf('  function reorder('));
 const addStaticRoomName = new Function('validDisplayLayout', 'fitBlocksToGrid', 'updateBlock', 'roomBlocks', 'defaultDisplayLayout', 'nestedStaticRoomTree', 'layoutHelpers', `
+  let canEdit = true;
   const crypto = { getRandomValues: bytes => bytes.fill(1) };
   const t = (vi, en) => en;
   const setMessage = (vi, en) => { message = vi ? [vi, en] : null; };
@@ -341,6 +342,7 @@ assert.equal(addStaticRoomName.config.blocks[0].children[0].children[0].type, 'r
 const editorMutations = editor.slice(editor.indexOf('  function cleanBlock('), editor.indexOf('  function add('));
 const editStatus = new Function('validDisplayLayout', 'updateBlock', `
   let config = { blocks: [${JSON.stringify(inheritedStatus)}] };
+  let canEdit = true, roomsStatus = 'ready';
   let selected = 'status', block = config.blocks[0], editState = 'busy';
   const grid = { cols: 12, rows: 7 }, key = b => b.id || b.type;
   const setMessage = () => {};
@@ -383,6 +385,7 @@ const oversizedDraft = { blocks: [], padding: 'x'.repeat(32768) };
 const savedBeforeError = JSON.stringify({ blocks: [] });
 const saveDraft = new Function('apiFetch', 'hasInvalidRoomAssignment', 'validDisplayConfig', 'validPresenceBlocks', 'flattenBlocks', 'findBlock', 'updateBlock', 'key', `
   let config = ${JSON.stringify(oversizedDraft)}, saved = ${JSON.stringify(savedBeforeError)};
+  let canEdit = true, roomsStatus = 'ready';
   let busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
   const setMessage = (vi, en) => { message = en; };
   ${saveScript}
@@ -397,6 +400,7 @@ assert.match(rejectedDraft.message, /32 KiB/);
 // ponytail: exercises save state directly; add browser coverage when test-stack recreation is authorized.
 const bearerSave = new Function('apiFetch', 'flattenBlocks', 'findBlock', 'updateBlock', 'key', 'displaySaveError', `
   let config = { blocks: [{ type: 'presence', presence: { url: 'https://source', hasBearerToken: true } }] };
+  let canEdit = true, roomsStatus = 'ready';
   let saved = JSON.stringify(config), busy = false, message = '', resolutionPending = false, rooms = [], device = { id: 1 }, csrf = '';
   const setMessage = (vi, en) => { message = en; };
   const validDisplayConfig = () => true, validPresenceBlocks = () => true, hasInvalidRoomAssignment = () => false;
@@ -453,7 +457,7 @@ assert.match(editor, /Bearer token is transmitted unencrypted over HTTP and may 
 // ponytail: exercises request state directly; add browser coverage when authorized.
 const presenceTestScript = editor.slice(editor.indexOf('  async function testPresence()'), editor.indexOf('  function presenceTestError('));
 const presenceTestHarness = new Function('apiFetch', 'validPresenceBlocks', `
-  let isAdmin = true, testBusy = false, testResult = null, testId = 0, selected = 'presence';
+  let canEdit = true, isAdmin = true, testBusy = false, testResult = null, testId = 0, selected = 'presence';
   let device = { id: 7 }, csrf = 'csrf', block = { type: 'presence', presence: { employees: [{ id: '001' }], bearerToken: 'secret' } };
   let testDraft = JSON.stringify(block.presence);
   ${presenceTestScript}
@@ -481,7 +485,7 @@ assert.deepEqual(presenceDraft.get().testResult, { employeeId: '002', date: '202
 
 const roomSelect = editor.match(/<select\b[^>]*?onchange=\{\(e\) => replace\(selected, \{ roomId:[^]*?<\/select>/)?.[0];
 assert.ok(roomSelect, 'widget room select exists');
-const source = `<script>let { block, rooms } = $props(); const t = (vi, en) => en; const replace = () => {}; let selected = '';</script>${roomSelect}`;
+const source = `<script>let { block, rooms, roomsStatus = 'ready' } = $props(); const t = (vi, en) => en; const replace = () => {}; let selected = '';</script>${roomSelect}`;
 const compiled = compile(source, { generate: 'server' }).js.code;
 // eslint-disable-next-line svelte/no-svelte-internal -- test renders extracted template snippet compiled with generate:'server'
 const server = await import('svelte/internal/server');

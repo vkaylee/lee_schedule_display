@@ -1,10 +1,11 @@
 <script>
   import { apiFetch, displaySaveError } from './api.js';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   let confirmDialog = $state();
+  import { publicDisplayUrl } from './editor-access.js';
   import DisplayCanvas from './DisplayCanvas.svelte';
   import SpacingControl from './SpacingControl.svelte';
   import { setSpacing } from './display-layout.js';
@@ -33,10 +34,12 @@
     { id: 'warm', vi: 'Vàng ấm', en: 'Warm', bgColor: '#fffbeb', textColor: '#451a03', accentColor: '#d97706' },
     { id: 'crimson', vi: 'Đỏ hoa hồng', en: 'Rose', bgColor: '#fff1f2', textColor: '#4c0519', accentColor: '#e11d48' }
   ];
-  let { isAdmin = false, device, rooms = [], csrf, language = 'vi', onclose, onguard = () => {} } = $props();
+  let { canEdit = true, canReadPublicLink = false, roomsStatus = 'ready', onretryrooms = () => {}, isAdmin = false, device, rooms = [], csrf, language = 'vi', onclose, onguard = () => {} } = $props();
+  const publicUrl = $derived(publicDisplayUrl(device, canReadPublicLink));
   const t = (vi, en) => translate(vi, en, language);
   let config = $state(null), selected = $state('room'), message = $state(null), busy = $state(false), saved = $state('');
   let width = $state(''), height = $state('');
+  let layoutGeneration = 0;
   let resolutionPopover = $state(null), resolutionTrigger = $state(null), resolutionOpen = $state(false);
   let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
@@ -124,6 +127,13 @@
   let testBusy = $state(false), testResult = $state(null), testId = 0;
   let testDraft = $derived(JSON.stringify(block?.presence));
   $effect(() => {
+    if (!canEdit) {
+      layoutGeneration++;
+      testId++; testBusy = false; testResult = null;
+      previewOpen = false; resolutionOpen = false;
+    }
+  });
+  $effect(() => {
     selected; testDraft; device.id;
     testId++;
     testBusy = false;
@@ -131,6 +141,7 @@
   });
 
   async function testPresence() {
+    if (!canEdit) return;
     if (!isAdmin || testBusy || !block?.presence?.employees?.length || !validPresenceBlocks([block])) return;
     const id = ++testId, target = selected, draft = testDraft, deviceId = device.id;
     testBusy = true;
@@ -260,6 +271,7 @@
     return next;
   }
   function replace(type, updates) {
+    if (!canEdit || ('roomId' in updates && roomsStatus !== 'ready')) return;
     const blocks = updateBlock(config.blocks, type, b => cleanBlock(b, updates));
     const maxRows = config.width ? grid.rows : 24;
     if (validDisplayLayout(blocks, grid.cols, maxRows)) { config = { ...config, blocks }; setMessage(''); } else setMessage('Vị trí hoặc kích thước không hợp lệ.', 'Invalid position or size.');
@@ -310,6 +322,7 @@
     replace(selected, { stateParts });
   }
   function add(type) {
+    if (!canEdit) return;
     if (type === 'presence' && !isAdmin) return;
     if (tree.length >= 32) { setMessage('Đã đạt giới hạn 32 lớp.', 'Maximum of 32 layers reached.'); return; }
     const id = `layer_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`;
@@ -328,18 +341,21 @@
     selectLayer(key(layer)); popoverTab = type === 'presence' ? 'details' : 'style'; setMessage('');
   }
   function reorder(delta) {
+    if (!canEdit) return;
     config = { ...config, blocks: reorderBlock(config.blocks, selected, delta) };
   }
   function changeParent(parentKey) {
+    if (!canEdit) return;
     const blocks = reparentBlock(config.blocks, selected, parentKey, grid.cols, config.width ? grid.rows : 24);
     if (blocks === config.blocks) { setMessage('Không thể chuyển widget: kiểm tra giới hạn 4 cấp và khung cha.', 'Cannot move widget: check the 4-level limit and parent container.'); return; }
     config = { ...config, blocks }; selectLayer(selected); setMessage('');
   }
   async function removeSelectedLayer() {
+    if (!canEdit) return;
     if (!block) return;
     const target = selected;
     const parentKey = selectedNode?.parent ? key(selectedNode.parent) : '';
-    if (!await confirmDialog.ask(block.type === 'container' ? t('Xóa khung chứa và tất cả widget con?', 'Delete container and all child widgets?') : t('Xóa lớp này?', 'Delete this layer?'))) return;
+    if (!await confirmDialog.ask(block.type === 'container' ? t('Xóa khung chứa và tất cả widget con?', 'Delete container and all child widgets?') : t('Xóa lớp này?', 'Delete this layer?')) || !canEdit) return;
     config = { ...config, blocks: removeBlock(config.blocks, target) };
     selected = parentKey || (config.blocks.length ? key(config.blocks[0]) : '');
   }
@@ -365,6 +381,7 @@
     if (resolutionOpen) { closeResolution(); return; }
     resolutionOpen = true;
     await tick();
+    if (!canEdit || !resolutionOpen || !resolutionTrigger || !resolutionPopover) return;
     const trigger = resolutionTrigger.getBoundingClientRect();
     const panel = resolutionPopover.getBoundingClientRect();
     resolutionPos = clampPopoverPos({ x: trigger.left, y: trigger.bottom + 8 }, panel, { width: window.innerWidth, height: window.innerHeight });
@@ -379,6 +396,7 @@
     if (resolutionOpen && !resolutionPopover?.contains(event.target) && !resolutionTrigger?.contains(event.target)) closeResolution();
   }
   function handleWindowKeyDown(event) {
+    if (!canEdit) return;
     if (event.defaultPrevented) return;
     panelKeys(event);
     if (event.key === 'Escape' && sheetOpen && !document.querySelector('dialog[open]') && !resolutionOpen && !previewOpen) { event.preventDefault(); hidePanel(); return; }
@@ -400,6 +418,7 @@
   }
   function move(type, x, y) { selected = type; replace(type, { x:Math.max(0,x), y:Math.max(0,y) }); }
   function applyResolution(nextW = width, nextH = height) {
+    if (!canEdit) return;
     const w = Number(nextW), h = Number(nextH);
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 8192 || h > 8192) { setMessage('Nhập chiều rộng và chiều cao từ 1 đến 8192 pixel.', 'Enter width and height between 1 and 8192 pixels.'); return; }
     width = w; height = h;
@@ -411,11 +430,12 @@
     closeResolution(true);
   }
   async function save() {
+    if (!canEdit) return;
     if (resolutionPending) { setMessage('Áp dụng độ phân giải trước khi lưu.', 'Apply resolution before saving.', 'warning'); return; }
     if (!validDisplayConfig(config)) { setMessage('Cây widget không hợp lệ; kiểm tra kích thước, số lớp và độ sâu.', 'Invalid widget tree; check dimensions, node count and depth.'); return; }
     if (!validPresenceBlocks(config.blocks)) { setMessage('Kiểm tra danh sách nhân viên, URL HTTP/HTTPS và chu kỳ cập nhật.', 'Check employees, HTTP/HTTPS URL and refresh interval.'); return; }
     const savedBlocks = JSON.parse(saved).blocks;
-    if (hasInvalidRoomAssignment(config.blocks, rooms, savedBlocks)) { setMessage('Chọn phòng đang hoạt động hoặc bỏ chọn phòng không khả dụng.', 'Select an active room or clear the unavailable room.', 'warning'); return; }
+    if (hasInvalidRoomAssignment(config.blocks, roomsStatus === 'ready' ? rooms : [], savedBlocks)) { setMessage('Chọn phòng đang hoạt động hoặc bỏ chọn phòng không khả dụng.', 'Select an active room or clear the unavailable room.', 'warning'); return; }
     for (const { block: current } of flattenBlocks(config.blocks).filter(({ block: b }) => b.type === 'presence')) {
       const presence = current.presence;
       const previous = findBlock(savedBlocks, key(current))?.block.presence;
@@ -456,16 +476,22 @@
     } catch { setMessage(...displaySaveError(0)); } finally { busy = false; }
   }
   async function close() { onclose(); }
+  $effect(() => {
+    if (canEdit) untrack(() => { if (!config) loadLayout(); });
+  });
   $effect(() => { onguard(Boolean(dirty), busy); });
   async function loadLayout() {
+    if (!canEdit) return;
+    const generation = ++layoutGeneration;
     setMessage('');
     try {
       const response = await apiFetch(`/api/devices/${device.id}/display`, { cache: 'no-store' });
       if (!response.ok) throw new Error();
       const loaded = await response.json();
       if (!validDisplayConfig(loaded)) throw new Error();
+      if (!canEdit || generation !== layoutGeneration || config) return;
       config = loaded; width = config.width || ''; height = config.height || ''; saved = JSON.stringify(config);
-    } catch { setMessage('Không thể tải bố cục.', 'Could not load layout.'); }
+    } catch { if (canEdit && generation === layoutGeneration) setMessage('Không thể tải bố cục.', 'Could not load layout.'); }
   }
   onMount(() => {
     const dismissPreview = event => {
@@ -489,12 +515,11 @@
       new Intl.DateTimeFormat('en', { timeZone: value.timezone });
       zone = value.timezone;
     }).catch(() => { zoneFailed = true; });
-    loadLayout();
-    return () => { window.removeEventListener('pointerdown', dismissPreview, true); media.removeEventListener('change', syncNarrow); };
+    return () => { layoutGeneration++; window.removeEventListener('pointerdown', dismissPreview, true); media.removeEventListener('change', syncNarrow); };
   });
 </script>
 
-<ConfirmDialog bind:this={confirmDialog} {language} />
+{#if canEdit}<ConfirmDialog bind:this={confirmDialog} {language} />{/if}
 
 <svelte:window onpointerdown={handleWindowPointerDown} onkeydown={handleWindowKeyDown} />
 
@@ -559,7 +584,15 @@
     {#if !config && panelOpen}<aside class="empty-panel editor-controls">{@render identity()}</aside>{/if}
   {/if}
 
+  <div class="editor-notices" inert={sheetOpen}>
+  {#if roomsStatus !== 'ready'}
+    <div class="rooms-notice editor-controls" role="status">
+      <span>{t('Danh sách phòng chưa khả dụng. Liên kết hiện có được giữ; tạm khóa thay đổi phòng.', 'Room list unavailable. Existing links are preserved; room assignment is locked.')}</span>
+      {#if roomsStatus === 'error' || roomsStatus === 'forbidden'}<button type="button" onclick={onretryrooms}>{t('Thử lại', 'Retry')}</button>{/if}
+    </div>
+  {/if}
   {#if message}<Banner kind={message.kind} text={t(...message.text)} />{/if}
+  </div>
 
   {#if !config && !message}
     <p class="ui-loading" role="status">
@@ -589,7 +622,7 @@
     <div class="workspace">
       <div class="stage" bind:this={stageEl} inert={sheetOpen}>
         {#if zone}
-          <DisplayCanvas {config} {zone} bounded cameraEnabled={!narrow} {cameraTool} {cameraCommand} oncamerachange={(view) => cameraScale = view.scale} {previewOnly} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} {statusPreview} {previewScenario} {previewOpen} onpreview={openPreview} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
+          <DisplayCanvas {config} {zone} bounded interactionsEnabled={canEdit} cameraEnabled={!narrow} {cameraTool} {cameraCommand} oncamerachange={(view) => cameraScale = view.scale} {previewOnly} {zoomMode} {zoom} {selected} language={previewLanguage} data={previewData} statuses={previewStatuses} {statusPreview} {previewScenario} {previewOpen} onpreview={openPreview} scheduleNow={previewNow} editing onmove={move} onresize={(type,updates) => replace(type,updates)} oncancelresize={(type, updates) => { config = { ...config, blocks: updateBlock(config.blocks, type, current => ({ ...current, ...updates })) }; }} onselect={selectLayer} oninspect={(type, point) => openPopover(type, point)} />
         {:else if zoneFailed}
           <p role="alert">{t('Không thể tải múi giờ; không thể hiển thị bản xem trước.', 'Could not load timezone; preview is unavailable.')}</p>
         {:else}
@@ -675,8 +708,8 @@
         </fieldset>
 
         <div class="inspector-actions">
-          <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.'))) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
-          <a class="public-link" href={`/display/${device.public_id}`} target="_blank" rel="noreferrer">{t('Mở màn hình công khai', 'Open public display')} ↗</a>
+          <button class="secondary" type="button" onclick={async () => { if (await confirmDialog.ask(t('Thay bố cục hiện tại bằng mẫu mặc định? Các lựa chọn phòng sẽ bị xóa và cần chọn lại.', 'Replace current layout with default template? Room selections will be cleared and must be selected again.')) && canEdit) { config = { ...config, blocks: defaultLayoutForGrid(grid.cols, grid.rows) }; selected = 'room'; setMessage(''); } }}>{t('Dùng mẫu mặc định', 'Use default layout')}</button>
+          {#if publicUrl}<a class="public-link" href={publicUrl} target="_blank" rel="noreferrer">{t('Mở màn hình công khai', 'Open public display')} ↗</a>{/if}
         </div>
         {:else}
   {#if block}
@@ -760,7 +793,7 @@
           {/if}
           {#if roomBlocks.includes(block.type)}
             <label>{t('Phòng của widget', 'Widget room')}
-              <select value={String(block.roomId || '')} onchange={(e) => replace(selected, { roomId: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })}>
+              <select disabled={roomsStatus !== 'ready'} value={String(block.roomId || '')} onchange={(e) => replace(selected, { roomId: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })}>
                 <option value="">{t('Chọn phòng', 'Select room')}</option>
                 {#if block.roomId && !rooms.some(room => room.id === block.roomId && room.active)}
                   <option value={String(block.roomId)} disabled>{rooms.find(room => room.id === block.roomId)?.name || `#${block.roomId}`} — {t('Không khả dụng', 'Unavailable')}</option>
@@ -2010,7 +2043,9 @@
   .desktop.panel-open { grid-template-columns: 320px minmax(0, 1fr); }
   .desktop .workspace { display: contents; }
   .desktop .stage { grid-column: 2; grid-row: 2; padding: 0; }
-  .desktop > :global(.ui-banner) { grid-column: 2; grid-row: 1; }
+  .rooms-notice { padding: 0.65rem; background: var(--bg-surface); display: flex; align-items: center; gap: 0.5rem; }
+  .editor-notices { flex: none; min-width: 0; }
+  .desktop > .editor-notices { grid-column: 2; grid-row: 1; z-index: 5; }
   .desktop > .ui-loading, .desktop > .editor-controls { grid-column: 2; }
   .desktop .inspector, .desktop .empty-panel { grid-column: 1; grid-row: 1 / -1; border-left: 0; border-right: 1px solid var(--border-subtle); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
   .desktop .inspector[hidden] { display: none; }

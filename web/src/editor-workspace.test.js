@@ -43,7 +43,7 @@ test('canvas opening sheet captures active canvas control', async () => {
 
 test('handled Escape does not change editor state', () => {
   const run = new Function(`
-    let previewOnly = true;
+    let canEdit = true, previewOnly = true;
     const panelKeys = () => { throw new Error('handled event reached panel'); };
     ${keyFunction}
     handleWindowKeyDown({ key: 'Escape', defaultPrevented: true });
@@ -67,7 +67,7 @@ test('canvas Escape owns active interaction before window bubble listeners', () 
 
 test('Escape closes resolution before leaving preview', () => {
   const run = new Function(`
-    let sheetOpen = false, previewOnly = true, previewOpen = false, resolutionOpen = true, panelTab = 'layers';
+    let canEdit = true, sheetOpen = false, previewOnly = true, previewOpen = false, resolutionOpen = true, panelTab = 'layers';
     const document = { querySelector: () => null };
     const panelKeys = () => {}, hidePanel = () => {}, closePreview = () => {}, closePopover = () => {};
     const closeResolution = () => { resolutionOpen = false; };

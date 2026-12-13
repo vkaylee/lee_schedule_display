@@ -760,7 +760,7 @@
     </div>
   </main>
 {:else if editorId !== null}
-  {#key editorId}
+  {#key `${editorId}:${session.username}`}
     <DisplayEditorPage id={editorId} {session} {canReadRooms} {canManageDisplays} onguard={(dirty, saving) => { editorGuard = dirty; editorSaving = saving; }} onback={() => { if (!editorSaving) window.location.assign('/#devices'); }} />
   {/key}
 {:else}

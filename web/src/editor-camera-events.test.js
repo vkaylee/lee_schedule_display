@@ -10,7 +10,7 @@ function harness() {
   let captured = false;
   const node = { ownerDocument: { defaultView: win }, addEventListener: (name, fn) => handlers.set(name, fn), removeEventListener() {}, setPointerCapture() { captured = true; }, hasPointerCapture() { return captured; }, releasePointerCapture() { captured = false; }, getBoundingClientRect: () => ({ left: 320, top: 0 }) };
   const api = new Function('panCamera', 'zoomCamera', 'node', `
-    let cameraActive = true, cameraTool = 'hand', dragging = null, resizeStart = null;
+    let interactionsEnabled = true, cameraActive = true, cameraTool = 'hand', dragging = null, resizeStart = null;
     let camera = {x:20,y:30,scale:1}, cameraFit = true, panStart = null, panning = false, spaceHeld = false, viewportContentHeight = 800;
     const cancelResize = () => {}, cancelDrag = () => {};
     ${functions}
@@ -49,13 +49,27 @@ test('camera-mode transition cancels widget gestures, restoring active resize', 
   expect(effect).not.toBeNull();
   const result = new Function('$effect', 'untrack', `
     let cameraActive = false, resizeStart = { block: {x:2,y:3,w:4,h:5,id:'text'} }, dragging = {}, restored;
-    const resetPan = () => {}, key = block => block.id, onresize = (_id, value) => { restored = value; };
+    const resetPan = () => {}, key = block => block.id, oncancelresize = (_id, value) => { restored = value; };
     ${source.slice(source.indexOf('  function cancelResize('), source.indexOf('  function handleKeyNudge('))}
     const cancelDrag = () => { dragging = null; };
     ${effect[0]}
     return {resizeStart,dragging,restored};
   `)(fn => fn(), fn => fn());
   expect(result).toEqual({resizeStart:null,dragging:null,restored:{x:2,y:3,w:4,h:5}});
+});
+
+test('unlock never replays the last manual pan command', () => {
+  const commandFunction = source.slice(source.indexOf('  let lastCameraCommand'), source.indexOf('  const editingTarget'));
+  const h = new Function('untrack','panCamera','zoomCamera', `
+    let interactionsEnabled=true,cameraActive=true,cameraCommand={type:'pan',dx:80,dy:20},camera={x:0,y:0,scale:1},cameraFit=true;
+    let viewportContentWidth=1000,viewportContentHeight=800,run;
+    const $effect=fn=>{run=fn;},resetPan=()=>{},fitView=()=>{};
+    ${commandFunction}
+    return {apply:()=>run(),access:value=>{interactionsEnabled=value;},view:()=>camera};
+  `)(fn=>fn(),panCamera,zoomCamera);
+  h.apply(); expect(h.view()).toEqual({x:80,y:20,scale:1});
+  h.access(false);h.apply();h.access(true);h.apply();
+  expect(h.view()).toEqual({x:80,y:20,scale:1});
 });
 
 test('Space never consumes form controls and blur clears temporary hand', () => {

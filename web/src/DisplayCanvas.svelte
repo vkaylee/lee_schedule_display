@@ -6,7 +6,7 @@
   import { translate } from './i18n.js';
   import { WIDGET_DEFS } from './widgets/registry.js';
 
-  let { config, data, statuses = {}, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, bounded = false, cameraEnabled = false, cameraTool = 'select', cameraCommand = null, oncamerachange = () => {}, previewOnly = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, onselect = () => {}, oninspect = () => {} } = $props();
+  let { config, data, statuses = {}, statusPreview = null, previewScenario = 'busy', previewOpen = false, onpreview = () => {}, zone = 'UTC', clock = new Date(), scheduleNow = null, language = 'vi', stale = false, editing = false, bounded = false, interactionsEnabled = true, cameraEnabled = false, cameraTool = 'select', cameraCommand = null, oncamerachange = () => {}, previewOnly = false, selected = '', zoomMode = 'width', zoom = 1, onmove = () => {}, onresize = () => {}, oncancelresize = onresize, onselect = () => {}, oninspect = () => {} } = $props();
 
   const t = (vi, en) => translate(vi, en, language);
   let viewportWidth = $state(0), viewportContentWidth = $state(0), viewportContentHeight = $state(0), windowHeight = $state(0);
@@ -89,9 +89,11 @@
     if (cameraActive && cameraFit) untrack(fitView);
   });
   $effect(() => { if (cameraActive) oncamerachange({ ...camera }); });
+  let lastCameraCommand = null;
   $effect(() => {
     const command = cameraCommand;
-    if (!cameraActive || !command) return;
+    if (!interactionsEnabled || !cameraActive || !command || command === lastCameraCommand) return;
+    lastCameraCommand = command;
     untrack(() => {
       resetPan();
       if (command.type === 'fit') fitView();
@@ -112,7 +114,7 @@
   }
   function cameraEvents(node) {
     const down = event => {
-      if (!cameraActive || dragging || resizeStart || !event.isPrimary || !(event.button === 1 || (event.button === 0 && (cameraTool === 'hand' || spaceHeld)))) return;
+      if (!interactionsEnabled || !cameraActive || dragging || resizeStart || !event.isPrimary || !(event.button === 1 || (event.button === 0 && (cameraTool === 'hand' || spaceHeld)))) return;
       event.preventDefault(); event.stopImmediatePropagation();
       cameraFit = false;
       panStart = { node, pointer: event.pointerId, x: event.clientX, y: event.clientY, camera: { ...camera } };
@@ -132,7 +134,7 @@
       if (active.node.hasPointerCapture(active.pointer)) active.node.releasePointerCapture(active.pointer);
     };
     const wheel = event => {
-      if (!cameraActive || event.ctrlKey || event.metaKey || dragging || resizeStart || panStart) return;
+      if (!interactionsEnabled || !cameraActive || event.ctrlKey || event.metaKey || dragging || resizeStart || panStart) return;
       event.preventDefault();
       cameraFit = false;
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewportContentHeight : 1;
@@ -142,7 +144,7 @@
       } else camera = panCamera(camera, -event.deltaX * unit, -event.deltaY * unit);
     };
     const keydown = event => {
-      if (!cameraActive) return;
+      if (!interactionsEnabled || !cameraActive) return;
       if (event.key === 'Escape' && panStart) { camera = panStart.camera; resetPan(); event.preventDefault(); event.stopImmediatePropagation(); return; }
       if (editingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.code === 'Space') { event.preventDefault(); spaceHeld = true; }
@@ -167,6 +169,9 @@
     } };
   }
   $effect(() => { void cameraActive; untrack(() => { resetPan(); cancelResize(); cancelDrag(); }); });
+  $effect(() => {
+    if (!interactionsEnabled) untrack(() => { resetPan(); cancelResize(); cancelDrag(); });
+  });
   $effect(() => { void cameraTool; untrack(resetPan); });
   let scale = $derived(cameraActive ? camera.scale : canvasScale(frameWidth, frameHeight, editing && bounded ? viewportContentWidth : viewportWidth, editing ? (bounded ? viewportContentHeight : Math.max(280, windowHeight * 0.7)) : windowHeight, editing ? zoomMode : 'fit', editing ? zoom : 1));
 
@@ -232,7 +237,7 @@
     };
   }
   function startDrag(event, block, canvas, cols, rows) {
-    if (!editing || previewOnly) { event.preventDefault(); return; }
+    if (!interactionsEnabled || !editing || previewOnly) { event.preventDefault(); return; }
     event.stopPropagation();
     const cell = cellAt(canvas, event.clientX, event.clientY, cols, rows);
     onselect(key(block));
@@ -243,7 +248,7 @@
     event.dataTransfer.effectAllowed = 'move';
   }
   function startTouchDrag(event, block, canvas, cols, rows, allPointers = false) {
-    if (!editing || previewOnly || (!allPointers && event.pointerType !== 'touch') || !event.isPrimary || event.button !== 0 || dragging) return;
+    if (!interactionsEnabled || !editing || previewOnly || (!allPointers && event.pointerType !== 'touch') || !event.isPrimary || event.button !== 0 || dragging) return;
     event.preventDefault();
     event.stopPropagation();
     const cell = cellAt(canvas, event.clientX, event.clientY, cols, rows);
@@ -276,7 +281,7 @@
     if (previewOnly) { cancelResize(); cancelDrag(); }
   });
   function previewDrag(event) {
-    if (!editing || previewOnly || !dragging) return;
+    if (!interactionsEnabled || !editing || previewOnly || !dragging) return;
     event.preventDefault();
     event.stopPropagation();
     const { canvas, cols, rows } = dragging;
@@ -294,7 +299,7 @@
     dragPreview = null;
   }
   function startResize(event, block, edges, canvas, cols, rows) {
-    if (!editing || previewOnly || !event.isPrimary || event.button !== 0 || resizeStart) return;
+    if (!interactionsEnabled || !editing || previewOnly || !event.isPrimary || event.button !== 0 || resizeStart) return;
     event.preventDefault();
     event.stopPropagation();
     onselect(key(block));
@@ -316,10 +321,10 @@
     if (!resizeStart) return;
     const { block } = resizeStart;
     resizeStart = null;
-    onresize(key(block), { x:block.x, y:block.y, w:block.w, h:block.h });
+    oncancelresize(key(block), { x:block.x, y:block.y, w:block.w, h:block.h });
   }
   function handleKeyNudge(event, block, cols, rows) {
-    if (!editing || previewOnly) return;
+    if (!interactionsEnabled || !editing || previewOnly) return;
     if (event.key === 'F2' || (event.key === 'Enter' && event.shiftKey)) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
@@ -341,7 +346,7 @@
     }
   }
   function openInspect(event, block) {
-    if (!editing || previewOnly) return;
+    if (!interactionsEnabled || !editing || previewOnly) return;
     event.preventDefault();
     event.stopPropagation();
     const k = key(block);

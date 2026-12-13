@@ -71,7 +71,7 @@ test('toolbar drag ignores grid phase and rounds pointer displacement', () => {
   const start = source.slice(source.indexOf('  function startTouchDrag('), source.indexOf('  function finishTouchDrag('));
   const distance = source.slice(source.indexOf('  function cellAt('), source.indexOf('  function startDrag('));
   const create = new Function('getComputedStyle', 'gridCell', 'moveBlock', `
-    let editing = true, previewOnly = false, dragging = null, dragOffset, dragPreview;
+    let interactionsEnabled = true, editing = true, previewOnly = false, dragging = null, dragOffset, dragPreview;
     const key = block => block.id, onselect = () => {};
     ${distance}
     ${start}
