@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from 'bun:test';
-import { panCamera, zoomCamera } from './editor-camera.js';
+import { designPoint, panCamera, zoomCamera } from './editor-camera.js';
 
 const source = readFileSync(new URL('./DisplayCanvas.svelte', import.meta.url), 'utf8');
 function harness() {
   const functions = source.slice(source.indexOf('  const editingTarget'), source.indexOf('  $effect(() => { void cameraActive;'));
   const handlers = new Map(), windowHandlers = new Map();
-  const win = { addEventListener: (name, fn) => windowHandlers.set(name, fn), removeEventListener() {} };
+  const win = { addEventListener: (name, fn) => windowHandlers.set(name, fn), removeEventListener() {}, getComputedStyle: element => element.style || {} };
   let captured = false;
   const node = { ownerDocument: { defaultView: win }, addEventListener: (name, fn) => handlers.set(name, fn), removeEventListener() {}, setPointerCapture() { captured = true; }, hasPointerCapture() { return captured; }, releasePointerCapture() { captured = false; }, getBoundingClientRect: () => ({ left: 320, top: 0 }) };
   const api = new Function('panCamera', 'zoomCamera', 'node', `
@@ -15,7 +15,8 @@ function harness() {
     const cancelResize = () => {}, cancelDrag = () => {};
     ${functions}
     const action = cameraEvents(node);
-    return {view:()=>camera, fit:()=>cameraFit, pan:()=>panning, space:()=>spaceHeld, resetPan, destroy:action.destroy};
+    return {view:()=>camera, fit:()=>cameraFit, pan:()=>panning, space:()=>spaceHeld, resetPan, destroy:action.destroy,
+      set:values=>{ if ('camera' in values) camera=values.camera; if ('interactionsEnabled' in values) interactionsEnabled=values.interactionsEnabled; if ('cameraActive' in values) cameraActive=values.cameraActive; if ('dragging' in values) dragging=values.dragging; if ('resizeStart' in values) resizeStart=values.resizeStart; }};
   `)(panCamera, zoomCamera, node);
   const event = (values = {}) => ({ button: 0, isPrimary: true, pointerId: 1, clientX: 500, clientY: 200, target: { closest: () => null }, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...values });
   return { api, node, event, handlers, windowHandlers, captured: () => captured };
@@ -32,7 +33,7 @@ test('hand drag owns pointer before widgets, Escape restores view even with butt
   expect(h.api.view()).toEqual({x:20,y:30,scale:1});
   expect(escape.stopped && !h.captured() && !h.api.pan()).toBe(true);
 });
-test('wheel leaves browser zoom untouched and normal wheel only changes camera', () => {
+test('wheel zooms around pointer after pan and preserves browser zoom modifiers', () => {
   const h = harness();
   for (const modifier of ['ctrlKey','metaKey']) {
     const e = h.event({[modifier]:true,deltaY:100});
@@ -40,9 +41,65 @@ test('wheel leaves browser zoom untouched and normal wheel only changes camera',
     expect(e.prevented).toBeUndefined();
     expect(h.api.view()).toEqual({x:20,y:30,scale:1});
   }
-  h.handlers.get('wheel')(h.event({deltaX:30,deltaY:70,deltaMode:0}));
-  expect(h.api.view()).toEqual({x:-10,y:-40,scale:1});
+  h.api.set({camera:{x:-731,y:121,scale:0.5}});
+  const anchor = {x:180,y:200}, before = designPoint(h.api.view(),anchor);
+  const up = h.event({deltaX:30,deltaY:-70,deltaMode:0});
+  h.handlers.get('wheel')(up);
+  expect(up.prevented).toBe(true);
+  expect(h.api.view().scale).toBeCloseTo(0.5*Math.exp(0.14));
+  expect(designPoint(h.api.view(),anchor).x).toBeCloseTo(before.x);
+  expect(designPoint(h.api.view(),anchor).y).toBeCloseTo(before.y);
   expect(h.api.fit()).toBe(false);
+  h.handlers.get('wheel')(h.event({deltaY:70,deltaMode:0,altKey:true}));
+  expect(h.api.view().scale).toBeCloseTo(0.5);
+  expect(h.api.view().x).toBeCloseTo(-731);
+  expect(h.api.view().y).toBeCloseTo(121);
+});
+test('wheel normalizes pixel, line and page deltas and clamps manual zoom', () => {
+  for (const [deltaMode,deltaY] of [[0,80],[1,5],[2,0.1]]) {
+    const h=harness();
+    h.handlers.get('wheel')(h.event({deltaMode,deltaY}));
+    expect(h.api.view().scale).toBeCloseTo(Math.exp(-0.16));
+  }
+  for (const [deltaY,scale] of [[1000,0.1],[-1000,4]]) {
+    const h=harness();
+    h.handlers.get('wheel')(h.event({deltaMode:1,deltaY}));
+    expect(h.api.view().scale).toBe(scale);
+  }
+});
+test('zero or horizontal wheel and interactive targets keep camera and native behavior', () => {
+  for (const values of [{deltaY:0,deltaX:70},{deltaY:0,deltaX:0},{deltaY:70,target:{closest:()=>({})}}]) {
+    const h=harness(), e=h.event({deltaMode:0,...values});
+    h.handlers.get('wheel')(e);
+    expect(e.prevented).toBeUndefined();
+    expect(h.api.view()).toEqual({x:20,y:30,scale:1});
+    expect(h.api.fit()).toBe(true);
+  }
+});
+test('scrollable content inside workspace keeps native wheel without zoom', () => {
+  for (const style of [{overflowY:'auto'},{overflowX:'scroll'}]) {
+    const h=harness(), target={nodeType:1,style,parentElement:h.node,scrollHeight:200,clientHeight:100,scrollWidth:200,clientWidth:100,closest:()=>null};
+    const e=h.event({target,deltaY:70,deltaMode:0});
+    h.handlers.get('wheel')(e);
+    expect(e.prevented).toBeUndefined();
+    expect(h.api.view()).toEqual({x:20,y:30,scale:1});
+    expect(h.api.fit()).toBe(true);
+  }
+});
+test('wheel never interferes with disabled camera or active pointer gestures', () => {
+  for (const state of [{interactionsEnabled:false},{cameraActive:false},{dragging:{}},{resizeStart:{}}]) {
+    const h=harness(), e=h.event({deltaY:-80,deltaMode:0});
+    h.api.set(state); h.handlers.get('wheel')(e);
+    expect(e.prevented).toBeUndefined();
+    expect(h.api.view()).toEqual({x:20,y:30,scale:1});
+    expect(h.api.fit()).toBe(true);
+  }
+  const h=harness();
+  h.handlers.get('pointerdown')(h.event());
+  const e=h.event({deltaY:-80,deltaMode:0});
+  h.handlers.get('wheel')(e);
+  expect(e.prevented).toBeUndefined();
+  expect(h.api.view()).toEqual({x:20,y:30,scale:1});
 });
 test('camera-mode transition cancels widget gestures, restoring active resize', () => {
   const effect = source.match(/\$effect\(\(\) => \{ void cameraActive; untrack\(\(\) => \{ resetPan\(\); cancelResize\(\); cancelDrag\(\); \}\); \}\);/);

@@ -44,6 +44,13 @@
   let resolutionPos = $state({ x: 12, y: 12 });
   let zone = $state(''), zoneFailed = $state(false);
   let cameraTool = $state('select'), cameraScale = $state(1), cameraCommand = $state(null);
+  let cameraMore = $state(null);
+  function cameraMenuKeys(event) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault(); event.stopPropagation();
+    cameraMore.open = false;
+    cameraMore.querySelector('summary')?.focus();
+  }
   function commandCamera(type, values = {}) {
     cameraCommand = { id: (cameraCommand?.id || 0) + 1, type, ...values };
   }
@@ -77,8 +84,11 @@
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
   function togglePreview() {
+    const trigger = document.activeElement;
     previewOnly = !previewOnly;
-    closePreview(); closeResolution(); libraryOpen = false;
+    closePreview(); closeResolution(); closePopover(); libraryOpen = false;
+    if (previewOnly) cameraMore && (cameraMore.open = false);
+    tick().then(() => { if (trigger?.isConnected) trigger.focus({ preventScroll: true }); });
   }
   let previewScenarios = $state({});
   let previewOpen = $state(false), previewEl = $state(null), previewTrigger = null;
@@ -131,6 +141,7 @@
       layoutGeneration++;
       testId++; testBusy = false; testResult = null;
       previewOpen = false; resolutionOpen = false;
+      if (cameraMore) cameraMore.open = false;
     }
   });
   $effect(() => {
@@ -393,6 +404,7 @@
     if (restoreFocus) resolutionTrigger?.focus();
   }
   function handleWindowPointerDown(event) {
+    if (cameraMore?.open && !cameraMore.contains(event.target)) cameraMore.open = false;
     if (resolutionOpen && !resolutionPopover?.contains(event.target) && !resolutionTrigger?.contains(event.target)) closeResolution();
   }
   function handleWindowKeyDown(event) {
@@ -532,25 +544,33 @@
     </div>
   {/snippet}
   {#snippet cameraControls()}
-    <div class="camera-tools">
-      <div class="tool-group">
-        <button type="button" aria-pressed={cameraTool === 'select'} onclick={() => cameraTool = 'select'}>{t('Chọn', 'Select')}</button>
-        <button type="button" aria-pressed={cameraTool === 'hand'} onclick={() => cameraTool = 'hand'}>{t('Bàn tay', 'Hand')}</button>
-        <button type="button" onclick={togglePreview}>{previewOnly ? t('Thoát xem trước', 'Exit preview') : t('Xem trước', 'Preview')}</button>
+    <div class="camera-tools editor-controls" role="group" aria-label={t('Điều hướng thiết kế', 'Canvas navigation')}>
+      <div class="camera-group">
+        <button type="button" aria-label={t('Chọn', 'Select')} title={t('Chọn', 'Select')} aria-pressed={cameraTool === 'select'} onclick={() => cameraTool = 'select'}><Icon name="cursor" /></button>
+        <button type="button" aria-label={t('Bàn tay', 'Hand')} title={t('Bàn tay', 'Hand')} aria-pressed={cameraTool === 'hand'} onclick={() => cameraTool = 'hand'}><Icon name="hand" /></button>
       </div>
-      <div class="tool-group">
+      <div class="camera-group">
         <button type="button" aria-label={t('Thu nhỏ', 'Zoom out')} disabled={cameraScale <= 0.1} onclick={() => commandCamera('zoom', { scale: cameraScale / 1.25 })}>−</button>
         <label class="zoom-input"><span class="sr-only">{t('Mức thu phóng', 'Zoom level')}</span><input aria-label={t('Mức thu phóng', 'Zoom level')} type="number" min="10" max="400" step="1" value={Math.round(cameraScale * 100)} onchange={cameraPercent} />%</label>
         <button type="button" aria-label={t('Phóng to', 'Zoom in')} disabled={cameraScale >= 4} onclick={() => commandCamera('zoom', { scale: cameraScale * 1.25 })}>+</button>
-        <button type="button" onclick={() => commandCamera('zoom', { scale: 1 })}>100%</button>
-        <button type="button" onclick={() => commandCamera('fit')}>Fit</button>
+        <button type="button" title={t('Vừa màn hình', 'Fit screen')} onclick={() => commandCamera('fit')}>Fit</button>
       </div>
-      <div class="tool-group" role="group" aria-label={t('Di chuyển vùng nhìn', 'Pan view')}>
-        {#each [{ label: t('Sang trái', 'Pan left'), text: '←', dx: 80, dy: 0 }, { label: t('Lên trên', 'Pan up'), text: '↑', dx: 0, dy: 80 }, { label: t('Xuống dưới', 'Pan down'), text: '↓', dx: 0, dy: -80 }, { label: t('Sang phải', 'Pan right'), text: '→', dx: -80, dy: 0 }] as direction (direction.label)}
-          <button type="button" aria-label={direction.label} onclick={() => commandCamera('pan', direction)}>{direction.text}</button>
-        {/each}
+      <div class="camera-group">
+        <button type="button" aria-label={previewOnly ? t('Thoát xem trước', 'Exit preview') : t('Xem trước', 'Preview')} title={previewOnly ? t('Thoát xem trước', 'Exit preview') : t('Xem trước', 'Preview')} aria-pressed={previewOnly} onclick={togglePreview}><Icon name={previewOnly ? 'close' : 'eye'} /></button>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape and focusout dismiss this native disclosure without trapping focus.) -->
+        <details class="camera-more" bind:this={cameraMore} onkeydown={cameraMenuKeys} onfocusout={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
+          <summary aria-label={t('Thêm điều khiển', 'More controls')} title={t('Thêm điều khiển', 'More controls')}><Icon name="more" /></summary>
+          <div class="camera-options">
+            <button type="button" onclick={() => commandCamera('zoom', { scale: 1 })}>100%</button>
+            <div class="tool-group" role="group" aria-label={t('Di chuyển vùng nhìn', 'Pan view')}>
+              {#each [{ label: t('Sang trái', 'Pan left'), text: '←', dx: 80, dy: 0 }, { label: t('Lên trên', 'Pan up'), text: '↑', dx: 0, dy: 80 }, { label: t('Xuống dưới', 'Pan down'), text: '↓', dx: 0, dy: -80 }, { label: t('Sang phải', 'Pan right'), text: '→', dx: -80, dy: 0 }] as direction (direction.label)}
+                <button type="button" aria-label={direction.label} onclick={() => commandCamera('pan', direction)}>{direction.text}</button>
+              {/each}
+            </div>
+      <p>{t('Cuộn: thu phóng · Space + kéo: di chuyển', 'Scroll: zoom · Space + drag: pan')}</p>
+          </div>
+        </details>
       </div>
-      <p class="stage-hint">{t('Space + kéo: di chuyển · Alt + cuộn: thu phóng', 'Space + drag: pan · Alt + scroll: zoom')}</p>
     </div>
   {/snippet}
   {#if narrow}
@@ -577,8 +597,6 @@
     <nav class="desktop-rail editor-controls" aria-label={t('Công cụ thiết kế', 'Design tools')}>
       <button bind:this={panelButton} type="button" aria-label={t('Panel', 'Panel')} aria-expanded={panelOpen} onclick={(event) => { panelTrigger = event.currentTarget; if (panelOpen) hidePanel(); else showPanel(panelTab, event.currentTarget); }}>☰</button>
       <button type="button" disabled={busy} aria-label={t('Quay lại', 'Back')} onclick={close}>←</button>
-      <button type="button" onclick={() => commandCamera('fit')}>Fit</button>
-      <button type="button" aria-label={previewOnly ? t('Thoát xem trước', 'Exit preview') : t('Xem trước', 'Preview')} onclick={togglePreview}>{previewOnly ? '×' : t('Xem', 'View')}</button>
       <button type="button" disabled={busy || !config} onclick={save}>{t('Lưu', 'Save')}</button>
     </nav>
     {#if !config && panelOpen}<aside class="empty-panel editor-controls">{@render identity()}</aside>{/if}
@@ -628,6 +646,7 @@
         {:else}
           <p role="status">{t('Đang tải múi giờ…', 'Loading timezone…')}</p>
         {/if}
+        {#if !narrow}{@render cameraControls()}{/if}
       </div>
 
       <aside bind:this={panelEl} class="inspector editor-controls" hidden={!panelOpen || (narrow && previewOnly)} role={sheetOpen ? 'dialog' : 'complementary'} aria-modal={sheetOpen ? 'true' : undefined} aria-label={t('Công cụ thiết kế', 'Design tools')} tabindex="-1">
@@ -1119,7 +1138,7 @@
           {#if !block}<p class="stage-hint">{t('Chọn widget trên canvas hoặc trong danh sách lớp để chỉnh thuộc tính.', 'Select a widget on the canvas or in Layers to edit its properties.')}</p>{/if}
         {/if}
         </div>
-        {#if !narrow}<footer class="panel-footer"><div class="camera-scroll">{@render cameraControls()}</div><button class="save-button" type="button" disabled={busy || !config} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button></footer>{/if}
+        {#if !narrow}<footer class="panel-footer"><button class="save-button" type="button" disabled={busy || !config} onclick={save}>{busy ? t('Đang lưu…', 'Saving…') : t('Lưu thiết kế', 'Save layout')}</button></footer>{/if}
       </aside>
     </div>
   {/if}
@@ -2042,7 +2061,7 @@
   .desktop { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
   .desktop.panel-open { grid-template-columns: 320px minmax(0, 1fr); }
   .desktop .workspace { display: contents; }
-  .desktop .stage { grid-column: 2; grid-row: 2; padding: 0; }
+  .desktop .stage { position: relative; container-type: inline-size; grid-column: 2; grid-row: 2; padding: 0; }
   .rooms-notice { padding: 0.65rem; background: var(--bg-surface); display: flex; align-items: center; gap: 0.5rem; }
   .editor-notices { flex: none; min-width: 0; }
   .desktop > .editor-notices { grid-column: 2; grid-row: 1; z-index: 5; }
@@ -2060,8 +2079,7 @@
   .panel-add { padding: 0 12px 12px; }
   .desktop .panel-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px; border-block: 1px solid var(--border-subtle); }
   .desktop .panel-scroll[hidden] { display: none; }
-  .panel-footer { margin-top: auto; padding: 12px; max-height: 50%; box-sizing: border-box; min-height: 100px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-  .camera-scroll { min-height: 0; overflow-y: auto; }
+  .panel-footer { margin-top: auto; padding: 12px; box-sizing: border-box; flex-shrink: 0; display: flex; flex-direction: column; }
   .panel-footer > .save-button { flex: none; }
   @media (min-width: 1024px) and (max-height: 600px) {
     .panel-identity { padding-block: 8px; gap: 4px; }
@@ -2069,10 +2087,24 @@
     .panel-identity span { font-size: 0.7rem; }
     .panel-add { padding-bottom: 8px; }
   }
-  .camera-tools { display: grid; gap: 8px; }
-  .camera-tools .zoom-input { display: flex; align-items: center; width: 82px; }
-  .camera-tools .zoom-input input { width: 65px; min-width: 0; padding-inline: 4px; }
-  .camera-tools p { margin: 0; font-size: 0.75rem; }
+  .camera-tools { position: absolute; right: 16px; bottom: 16px; z-index: 9; display: flex; align-items: center; gap: 4px; padding: 6px; box-sizing: border-box; max-width: calc(100% - 32px); border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 12px); background: var(--bg-surface); box-shadow: 0 4px 18px rgb(15 23 42 / 12%); }
+  .camera-group { display: flex; align-items: center; gap: 2px; }
+  .camera-group + .camera-group { border-left: 1px solid var(--border-subtle); padding-left: 4px; }
+  .camera-tools.editor-controls button { min-width: 44px; width: 44px; padding: 6px; border-color: transparent; font-weight: 500; }
+  .camera-tools.editor-controls button[aria-pressed='true'] { border-color: var(--accent); }
+  .camera-tools .zoom-input { display: flex; align-items: center; width: 78px; flex: none; }
+  .camera-tools.editor-controls .zoom-input input { width: 60px; min-width: 0; padding-inline: 2px; border-color: transparent; text-align: right; font-size: 0.85rem; }
+  .camera-more { position: relative; }
+  .camera-more summary { display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; box-sizing: border-box; border-radius: var(--radius-sm); list-style: none; cursor: pointer; color: var(--ink-secondary); }
+  .camera-more summary::-webkit-details-marker { display: none; }
+  .camera-more summary:hover, .camera-more[open] summary { background: var(--bg-subtle); }
+  .camera-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .camera-more:focus-within .camera-options { display: grid; }
+  .camera-options { position: absolute; right: 0; bottom: calc(100% + 14px); width: 240px; max-height: min(300px, calc(100dvh - 110px)); overflow: auto; padding: 12px; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: var(--radius-md, 12px); background: var(--bg-surface); box-shadow: 0 4px 18px rgb(15 23 42 / 12%); display: grid; gap: 8px; }
+  .camera-options p { margin: 0; font-size: 0.75rem; color: var(--ink-secondary); line-height: 1.5; }
+  @container (max-width: 960px) {
+    .stage :global(.camera-mode > .selection-tools) { bottom: 88px; max-width: calc(100% - 24px); }
+  }
   .editor-controls :global(.save-button) { background: var(--accent); color: var(--ink-on-accent); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @media (max-height: 480px) and (max-width: 1023px) { .editor { height: auto; min-height: 100dvh; overflow: visible; } .workspace { flex: none; height: 24rem; } }

@@ -134,14 +134,17 @@
       if (active.node.hasPointerCapture(active.pointer)) active.node.releasePointerCapture(active.pointer);
     };
     const wheel = event => {
-      if (!interactionsEnabled || !cameraActive || event.ctrlKey || event.metaKey || dragging || resizeStart || panStart) return;
+      if (!interactionsEnabled || !cameraActive || event.ctrlKey || event.metaKey || dragging || resizeStart || panStart || !event.deltaY || editingTarget(event.target)) return;
+      for (let target = event.target; target && target !== node; target = target.parentElement) {
+        if (target.nodeType !== 1) continue;
+        const style = node.ownerDocument.defaultView.getComputedStyle(target);
+        if ((/(auto|scroll)/.test(style.overflowY) && target.scrollHeight > target.clientHeight) || (/(auto|scroll)/.test(style.overflowX) && target.scrollWidth > target.clientWidth)) return;
+      }
       event.preventDefault();
       cameraFit = false;
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewportContentHeight : 1;
-      if (event.altKey) {
-        const rect = node.getBoundingClientRect();
-        camera = zoomCamera(camera, camera.scale * Math.exp(-event.deltaY * unit * 0.002), { x: event.clientX - rect.left, y: event.clientY - rect.top });
-      } else camera = panCamera(camera, -event.deltaX * unit, -event.deltaY * unit);
+      const rect = node.getBoundingClientRect();
+      camera = zoomCamera(camera, camera.scale * Math.exp(-event.deltaY * unit * 0.002), { x: event.clientX - rect.left, y: event.clientY - rect.top });
     };
     const keydown = event => {
       if (!interactionsEnabled || !cameraActive) return;
@@ -397,14 +400,14 @@
   </div>
 {/if}
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focusable workspace supports keyboard pan without moving widgets.) -->
-<div class="viewport" class:camera-workspace={cameraActive} class:hand={cameraActive && (cameraTool === 'hand' || spaceHeld)} class:panning class:fixed={isFixed} class:editing class:bounded={editing && bounded} bind:clientWidth={viewportWidth} use:measureViewport use:cameraEvents tabindex={cameraActive ? 0 : undefined} role={cameraActive ? 'region' : undefined} aria-label={cameraActive ? t('Không gian thiết kế: Space kéo để di chuyển, Alt cuộn để thu phóng; phím mũi tên di chuyển khi vùng này được focus.', 'Design workspace: Space-drag to pan, Alt-scroll to zoom; arrow keys pan when this region is focused.') : undefined}>
+<div class="viewport" class:camera-workspace={cameraActive} class:hand={cameraActive && (cameraTool === 'hand' || spaceHeld)} class:panning class:fixed={isFixed} class:editing class:bounded={editing && bounded} bind:clientWidth={viewportWidth} use:measureViewport use:cameraEvents tabindex={cameraActive ? 0 : undefined} role={cameraActive ? 'region' : undefined} aria-label={cameraActive ? t('Không gian thiết kế: cuộn để thu phóng, Space kéo để di chuyển; phím mũi tên di chuyển khi vùng này được focus.', 'Design workspace: scroll to zoom, Space-drag to pan; arrow keys pan when this region is focused.') : undefined}>
 <div class="canvas-size tw:relative" use:observeSelection style={isFixed ? `width:${frameWidth * scale}px;height:${frameHeight * scale}px;${cameraActive ? `position:absolute;left:${camera.x}px;top:${camera.y}px;` : ''}` : ''}>
 {#if cameraActive}<span class="artboard-label">{frameWidth} × {frameHeight}</span>{/if}
 <div class="screen-frame" class:inset={screenMargin !== undefined} class:editing class:fixed={isFixed} style={screenMargin !== undefined ? `grid-template-columns:minmax(0,${marginEdges.left}px) minmax(0,1fr) minmax(0,${marginEdges.right}px);grid-template-rows:minmax(0,${marginEdges.top}px) minmax(0,1fr) minmax(0,${marginEdges.bottom}px);${isFixed ? `width:${frameWidth}px;height:${frameHeight}px;transform:scale(${scale});` : ''}` : ''}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="canvas" bind:this={canvas} use:warnScreenClipping class:editing={editing && !previewOnly} class:fixed={isFixed} class:inset={screenMargin !== undefined} class:has-spacing={!!config.spacing} style={`--cols:${colCount};--rows:${rowCount};${isFixed && screenMargin === undefined ? `width:${frameWidth}px;height:${frameHeight}px;transform:scale(${scale});` : ''}${spacingStyle(config.spacing?.padding === undefined ? undefined : { padding: config.spacing.padding })}` } ondragover={previewDrag} ondrop={drop}>
   {#each config.blocks as block (key(block))}
-    <WidgetNode {block} onclipping={reportClipping} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} editing={editing && !previewOnly} renderingPreview={editing && previewOnly} {selected} {overlayControls} fixed={isFixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
+    <WidgetNode {block} onclipping={reportClipping} parentGrid={canvas} cols={colCount} rows={rowCount} {data} {statuses} {statusPreview} {previewScenario} {previewOpen} {onpreview} {zone} {clock} {scheduleNow} {language} {stale} editing={editing && !previewOnly} renderingPreview={editing && previewOnly} {selected} overlayControls={overlayControls && !previewOnly} fixed={isFixed} {labels} {dragging} {dragPreview} {onselect} {startDrag} {startTouchDrag} {moveTouchDrag} {finishTouchDrag} {cancelTouchDrag} {cancelDrag} {previewDrag} {drop} {startResize} {updateResize} {finishResize} {cancelResize} {handleKeyNudge} {openInspect} />
   {/each}
 </div>
 </div>
@@ -426,6 +429,7 @@
   .canvas-container.camera-mode { position: relative; }
   .camera-mode > .clipping-notice { position: absolute; z-index: 8; top: 8px; right: 8px; max-width: min(28rem, calc(100% - 16px)); }
   .camera-mode > .selection-tools { position: absolute; z-index: 7; bottom: 12px; left: 12px; background: var(--bg-surface, #fff); border: 1px solid var(--border-subtle, #cbd5e1); border-radius: var(--radius-sm, 0.5rem); }
+  @media (max-height: 600px) { .camera-mode > .selection-tools { bottom: 76px; } }
   .viewport.editing.bounded.camera-workspace { position: relative; display: block; overflow: hidden; padding: 0; border: 0; border-radius: 0; background-image: radial-gradient(var(--border-strong, #94a3b8) 1px, transparent 1px); background-size: 24px 24px; touch-action: pinch-zoom; }
   .viewport.editing.bounded.camera-workspace .canvas-size { margin: 0; box-shadow: 0 4px 24px rgb(0 0 0 / 15%); outline: 1px solid var(--border-strong, #94a3b8); }
   .camera-workspace.hand { cursor: grab; }
